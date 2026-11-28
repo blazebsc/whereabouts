@@ -1,0 +1,100 @@
+package app.paralino.core.domain.location.history
+
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+/**
+ * Driving/travel summary computed on-device from E2E-decrypted history
+ * points. No backend, no routing service.
+ *
+ * A "moving segment" is the gap between two consecutive points where the
+ * device actually travelled (speed above [WALK_SPEED_MPS] and the points
+ * are more than [MIN_SEGMENT_METERS] apart — GPS jitter at rest is ignored).
+ */
+data class DrivingStats(
+    val distanceKm: Float,
+    val maxSpeedKmh: Int,
+    val movingMinutes: Int,
+) {
+    val hasData: Boolean get() = distanceKm > 0.1f || maxSpeedKmh > 0
+    val summaryText: String
+        get() = buildString {
+            if (distanceKm >= 0.1f) append(String.format(java.util.Locale.US, "%.1f km", distanceKm))
+            if (maxSpeedKmh > 0) {
+                if (isNotEmpty()) append(" · ")
+                append("max $maxSpeedKmh km/h")
+            }
+            if (movingMinutes > 0) {
+                if (isNotEmpty()) append(" · ")
+                append("$movingMinutes min moving")
+            }
+        }
+}
+
+object DrivingStatsCalculator {
+
+    data class Sample(val timeMs: Long, val lat: Double, val lng: Double, val speedMps: Float?)
+
+    fun calculate(samples: List<Sample>): DrivingStats {
+        val sorted = samples
+            .filter { !it.lat.isNaN() && !it.lng.isNaN() }
+            .sortedBy { it.timeMs }
+        if (sorted.size < 2) return DrivingStats(0f, 0, 0)
+
+        var distanceM = 0.0
+        var movingMs = 0L
+        var maxSpeed = 0f
+
+        for (sample in sorted) {
+            sample.speedMps?.let { if (it > maxSpeed) maxSpeed = it }
+        }
+
+        for (i in 1 until sorted.size) {
+            val prev = sorted[i - 1]
+            val cur = sorted[i]
+            val gapMs = cur.timeMs - prev.timeMs
+            if (gapMs <= 0 || gapMs > MAX_GAP_MS) continue // break in the data — don't bridge hours
+
+            val segMeters = distanceMetersDouble(prev, cur)
+            val segSpeed = if (gapMs > 0) (segMeters / gapMs * 1000).toFloat() else 0f
+
+            // only count as travel if actually moving (jitter at rest ignored)
+            if (segSpeed >= WALK_SPEED_MPS && segMeters >= MIN_SEGMENT_METERS) {
+                distanceM += segMeters
+                movingMs += gapMs
+            }
+        }
+
+        return DrivingStats(
+            distanceKm = (distanceM / 1000.0).toFloat(),
+            maxSpeedKmh = (maxSpeed * 3.6f).toInt(),
+            movingMinutes = (movingMs / 60_000L).toInt()
+        )
+    }
+
+    private fun distanceMeters(a: Sample, b: Sample): Float {
+        val r = 6_371_000.0
+        val dLat = Math.toRadians(b.lat - a.lat)
+        val dLng = Math.toRadians(b.lng - a.lng)
+        val h = sin(dLat / 2) * sin(dLat / 2) +
+            cos(Math.toRadians(a.lat)) * cos(Math.toRadians(b.lat)) *
+            sin(dLng / 2) * sin(dLng / 2)
+        return (2 * r * atan2(sqrt(h), sqrt(1 - h))).toFloat()
+    }
+
+    private fun distanceMetersDouble(a: Sample, b: Sample): Double {
+        val r = 6_371_000.0
+        val dLat = Math.toRadians(b.lat - a.lat)
+        val dLng = Math.toRadians(b.lng - a.lng)
+        val h = sin(dLat / 2) * sin(dLat / 2) +
+            cos(Math.toRadians(a.lat)) * cos(Math.toRadians(b.lat)) *
+            sin(dLng / 2) * sin(dLng / 2)
+        return 2 * r * atan2(sqrt(h), sqrt(1 - h))
+    }
+
+    private const val WALK_SPEED_MPS = 1.2f   // ~4.3 km/h
+    private const val MIN_SEGMENT_METERS = 25f
+    private const val MAX_GAP_MS = 10 * 60_000L
+}

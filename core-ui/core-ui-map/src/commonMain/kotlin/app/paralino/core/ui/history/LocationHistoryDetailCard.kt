@@ -67,6 +67,9 @@ import androidx.compose.ui.unit.sp
 import app.paralino.core.resources.moko.*
 import app.paralino.core.presentation.common.MemberActionType
 import app.paralino.core.presentation.history.LocationHistoryDataViewType
+import app.paralino.core.domain.location.history.DrivingStatsCalculator
+import app.paralino.core.utils.extensions.fromUTCtoInstant
+import app.paralino.core.utils.extensions.isoToLocalDateTime
 import app.paralino.core.models.location.LocationHistoryPointState
 import app.paralino.core.presentation.history.LocationHistoryScreenUiState
 import app.paralino.core.presentation.history.LocationHistoryUiEvent
@@ -137,6 +140,29 @@ fun LocationHistoryDetailCard(
         ) {
             // devices and view switcher
             AnimatedVisibility(visible = !isCollapsed) {
+                val drivingSamples = uiState.selectedLocations.flatMap { location ->
+                    when (location) {
+                        is LocationHistoryPointState.Cluster -> location.points
+                        is LocationHistoryPointState.Point -> listOf(location)
+                    }
+                }.mapNotNull { p ->
+                    val lat = p.lat ?: return@mapNotNull null
+                    val lng = p.lng ?: return@mapNotNull null
+                    val time = p.point.status.startTime.fromUTCtoInstant()?.toEpochMilliseconds() ?: return@mapNotNull null
+                    DrivingStatsCalculator.Sample(time, lat, lng, p.point.loc?.spd)
+                }
+                val drivingStats = DrivingStatsCalculator.calculate(drivingSamples)
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    if (drivingStats.hasData) {
+                        Text(
+                            text = drivingStats.summaryText,
+                            style = MaterialTheme.typography.overline,
+                            color = MaterialTheme.colors.onSurface.copy(alpha = 0.75f),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 4.dp)
+                        )
+                    }
                 Row(
                     modifier = Modifier
                         .padding(vertical = 6.dp),
@@ -225,6 +251,7 @@ fun LocationHistoryDetailCard(
                         )
                     }
                 }
+            }
             }
 
             Column(

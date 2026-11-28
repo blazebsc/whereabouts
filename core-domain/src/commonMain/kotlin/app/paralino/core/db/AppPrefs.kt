@@ -123,6 +123,8 @@ class AppPrefs(
         const val keyPlaceSearchLocation = "prefs.device.pleaseSearchLocation"
         const val keyMapTilerToken = "prefs.device.mapsTilerToken"
         const val keySosSmsNumbers = "prefs.device.sosSmsNumbers"
+        const val keyCheckInText = "prefs.device.checkInText"
+        const val keyCheckInUntil = "prefs.device.checkInUntil"
         const val keyMapTilerStylesToken = "prefs.device.mapTilerStylesToken"
         const val keySelfHostServerUrl = "prefs.device.selfHost.serverUrl"
         const val keySelfHostProjectId = "prefs.device.selfHost.projectId"
@@ -803,6 +805,27 @@ class AppPrefs(
                 provider.userSettings.remove(keyMapTilerToken)
             } else {
                 provider.userSettings.putString(keyMapTilerToken, value)
+            }
+        }
+
+    /** Current check-in status text; auto-expires at [checkInUntil]. */
+    var checkInText: String
+        get() = provider.userSettings.getStringOrNull(keyCheckInText) ?: ""
+        set(value) {
+            if (value.isBlank()) {
+                provider.userSettings.remove(keyCheckInText)
+            } else {
+                provider.userSettings.putString(keyCheckInText, value)
+            }
+        }
+
+    var checkInUntil: Long
+        get() = provider.userSettings.getLong(keyCheckInUntil, 0L)
+        set(value) {
+            if (value <= 0L) {
+                provider.userSettings.remove(keyCheckInUntil)
+            } else {
+                provider.userSettings.putLong(keyCheckInUntil, value)
             }
         }
 

@@ -294,6 +294,10 @@ class MapEventHandler(
                 eventChannel.trySend(MapHomeScreenEvent.TriggerSos)
             }
 
+            is MapHomeScreenUiEvent.OnCheckInClick -> {
+                eventChannel.trySend(MapHomeScreenEvent.SetCheckIn(event.text))
+            }
+
             MapHomeScreenUiEvent.OnSharingStartClick -> {
                 uiState.value.asReady()?.let {
                     eventChannel.trySend(OpenSharingStart(groupId = it.groupOrSpaceId.id))

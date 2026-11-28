@@ -230,6 +230,7 @@ sealed class MapHomeScreenEvent {
     data object OpenGroupCreateScreen : MapHomeScreenEvent()
     data object OpenSettings : MapHomeScreenEvent()
     data object TriggerSos : MapHomeScreenEvent()
+    data class SetCheckIn(val text: String?) : MapHomeScreenEvent()
     data object OpenMapProviderSettings : MapHomeScreenEvent()
     data class OpenGroupPicker(val showPersonalSpace: Boolean) : MapHomeScreenEvent()
     data object OpenPersonalSpace : MapHomeScreenEvent()
@@ -287,6 +288,7 @@ sealed interface MapHomeScreenUiEvent {
     data object OnSharingStartClick : MapHomeScreenUiEvent
     data object OnSettingsClick : MapHomeScreenUiEvent
     data object OnSosClick : MapHomeScreenUiEvent
+    data class OnCheckInClick(val text: String?) : MapHomeScreenUiEvent
     data object OnMapModeClick : MapHomeScreenUiEvent
     data object OnMapModeLongClick : MapHomeScreenUiEvent
     data object OnCloseFocusedItemClick : MapHomeScreenUiEvent

@@ -312,6 +312,9 @@ fun MapHomeSheetContent(
                         onSosClick = {
                             onEvent(MapHomeScreenUiEvent.OnSosClick)
                         },
+                        onCheckInClick = { text ->
+                            onEvent(MapHomeScreenUiEvent.OnCheckInClick(text))
+                        },
                         isPersonalSpace = readyState.isPersonalSpace,
                         canStopTracking = readyState.personalSpaceSharingContract != null && readyState.isPersonalSpace,
                         canStopSharing = readyState.selectedGroupSharingContract != null && !readyState.isPersonalSpace,
@@ -403,6 +406,7 @@ private fun SheetTabs(
 
 private fun LazyListScope.membersList(
     onSosClick: () -> Unit,
+    onCheckInClick: (String?) -> Unit,
     isPersonalSpace: Boolean,
     canStopSharing: Boolean,
     canStopTracking: Boolean,
@@ -414,6 +418,9 @@ private fun LazyListScope.membersList(
     onOpenSettings: () -> Unit,
     stopLocationSharing: () -> Unit,
 ) {
+    this.item(key = "checkin_button") {
+        CheckInButton(onClick = onCheckInClick)
+    }
     this.item(key = "sos_button") {
         SosButton(onClick = onSosClick)
     }
@@ -798,6 +805,95 @@ private fun SosButton(onClick: () -> Unit) {
             text = stringResource(MR.strings.sos_button_trigger),
             color = Color(0xFFD14B28),
             fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+            style = MaterialTheme.typography.body1
+        )
+    }
+    Spacer(modifier = Modifier.height(8.dp))
+}
+
+/**
+ * Check-in row — sets a status text that rides the encrypted device status
+ * to every member. Tapping opens the editor; an active check-in can be
+ * cleared from the same dialog.
+ */
+@Composable
+private fun CheckInButton(onClick: (String?) -> Unit) {
+    var showEditor by remember { androidx.compose.runtime.mutableStateOf(false) }
+    var text by remember { androidx.compose.runtime.mutableStateOf("") }
+
+    if (showEditor) {
+        androidx.compose.ui.window.Dialog(onDismissRequest = { showEditor = false }) {
+            Column(
+                modifier = Modifier
+                    .background(MaterialTheme.colors.surface, RoundedCornerShape(16.dp))
+                    .padding(22.dp)
+            ) {
+                Text(
+                    text = stringResource(MR.strings.checkin_editor_title),
+                    style = MaterialTheme.typography.h6,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                androidx.compose.material.OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    placeholder = { Text(stringResource(MR.strings.checkin_editor_placeholder)) },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(modifier = Modifier.height(14.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    Text(
+                        text = stringResource(MR.strings.checkin_clear),
+                        modifier = Modifier
+                            .clickable {
+                                text = ""
+                                onClick(null)
+                                showEditor = false
+                            }
+                            .padding(10.dp),
+                        color = MaterialTheme.colors.onSurface.copy(alpha = 0.7f)
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = stringResource(MR.strings.button_confirm),
+                        modifier = Modifier
+                            .clickable {
+                                onClick(text.takeIf { it.isNotBlank() })
+                                showEditor = false
+                            }
+                            .padding(10.dp),
+                        color = MaterialTheme.colors.primary,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colors.primary.copy(alpha = 0.08f))
+            .clickable {
+                text = ""
+                showEditor = true
+            }
+            .padding(vertical = 14.dp, horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            painter = CoreAppIcons.ChatBubbleList.asPainterResource(),
+            contentDescription = null,
+            tint = MaterialTheme.colors.primary,
+            modifier = Modifier.size(22.dp)
+        )
+        Spacer(modifier = Modifier.width(12.dp))
+        Text(
+            text = stringResource(MR.strings.checkin_button),
+            color = MaterialTheme.colors.primary,
+            fontWeight = FontWeight.SemiBold,
             style = MaterialTheme.typography.body1
         )
     }

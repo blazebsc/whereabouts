@@ -1,5 +1,6 @@
 package app.paralino.core.domain.location
 
+import app.paralino.core.db.AppPrefs
 import app.paralino.core.models.base.GroupOrSpaceId
 import app.paralino.core.models.location.LocationPerformanceType
 import app.paralino.core.models.location.LocationSharingContract
@@ -18,7 +19,8 @@ class MemberDeviceStatusProvider(
     private val locationSharingManager: LocationSharingManager,
     private val deviceApiProvider: IDeviceApiProvider,
     private val locationPerformanceManager: LocationPerformanceManager,
-    private val valueFormatter: IValueFormatter
+    private val valueFormatter: IValueFormatter,
+    private val appPrefs: AppPrefs
 ) {
 
     private suspend fun getStatusType(
@@ -91,6 +93,7 @@ class MemberDeviceStatusProvider(
             carrier = if (sharingNetwork && networkType != null && networkType != NetworkType.WIFI) {
                 connectionStatusProvider.getCarrierName()
             } else null,
+            checkIn = appPrefs.checkInText.takeIf { it.isNotBlank() && appPrefs.checkInUntil > nowUTC().toEpochMilliseconds() },
             status = getStatusType(groupId, sharingContract).fullKey
         )
     }

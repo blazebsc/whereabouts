@@ -160,7 +160,8 @@ class MapStateMapper(
             members = buildMembersData(
                 groupOrSpace = groupOrSpace,
                 groupPlanConfig = planConfig,
-                previousState = previousState
+                previousState = previousState,
+                myLocation = myLocation
             ),
             places = placesData,
             myLocation = myLocation,
@@ -273,7 +274,8 @@ class MapStateMapper(
     private fun buildMembersData(
         groupOrSpace: GroupWithMembersOrUserSpace,
         groupPlanConfig: PlanConfig,
-        previousState: MapHomeScreenState.Ready?
+        previousState: MapHomeScreenState.Ready?,
+        myLocation: LocationUpdateDataFromDevice?
     ): List<GroupMemberItemStateWithOneLocation> {
 
         return when (groupOrSpace) {
@@ -283,7 +285,8 @@ class MapStateMapper(
                     groupId = groupOrSpace.group.id,
                     ownerUserId = groupOrSpace.group.ownerUserId,
                     groupPlanConfig = groupPlanConfig,
-                    previousState = previousState
+                    previousState = previousState,
+                    myLocation = myLocation
                 )
             }
 
@@ -302,7 +305,8 @@ class MapStateMapper(
         groupId: String,
         ownerUserId: String,
         groupPlanConfig: PlanConfig,
-        previousState: MapHomeScreenState.Ready?
+        previousState: MapHomeScreenState.Ready?,
+        myLocation: LocationUpdateDataFromDevice?
     ): List<GroupMemberItemStateWithOneLocation> {
         return groupMembers.flatMap { member ->
             val memberState = GroupMemberState(
@@ -352,6 +356,8 @@ class MapStateMapper(
                         previousState = previousStateForLocation
                     )
 
+                    val distanceFromMeText = distanceFromMeText(myLocation, location)
+
                     GroupMemberItemStateWithOneLocation(
                         memberState = memberState,
                         actions = actions,
@@ -364,7 +370,8 @@ class MapStateMapper(
                             currentDevice = location.deviceId == appPrefs.deviceId,
                             showSpeedAndElevation = true,
                             visibility = locationVisibility,
-                            formatter = valueFormatter
+                            formatter = valueFormatter,
+                            distanceFromMeText = distanceFromMeText(myLocation, location)
                         ),
                         isHighlighted = memberState.isCurrentUser,
                         isCollapsedOrMinimized = false
@@ -702,4 +709,37 @@ class MapStateMapper(
             ?: MapHomeScreenFocusType.ALL_PRIVACY_ZONES.takeIf { markers.any { it.pinType == MapPinType.PRIVACY_ZONE && !it.hidden } }
             ?: MapHomeScreenFocusType.NONE
     }
-} 
+
+    /**
+     * Straight-line distance + rough travel-time estimate from my position.
+     * Deliberately no routing service — it's an approximation, not a route.
+     */
+    private fun distanceFromMeText(
+        myLocation: LocationUpdateDataFromDevice?,
+        location: MemberLocation
+    ): String? {
+        val my = myLocation ?: return null
+        val theirs = location.locationData.data ?: return null
+        if (location.groupOrSpaceId.isPersonalSpace) return null
+
+        val results = FloatArray(1)
+        android.location.Location.distanceBetween(
+            my.lat, my.lng, theirs.lat, theirs.lng, results
+        )
+        val meters = results.first()
+        if (meters < 50) return null // it's you-are-here distance, not interesting
+
+        val distanceKm = meters / 1000.0
+        val distanceText = if (distanceKm < 10) {
+            String.format(java.util.Locale.US, "%.1f km", distanceKm)
+        } else {
+            "${distanceKm.toInt()} km"
+        }
+
+        // assume ~45 km/h average — rough, on purpose
+        val minutes = (distanceKm / 45.0 * 60).toInt()
+        val etaText = if (minutes < 60) "$minutes min" else "${minutes / 60} h ${minutes % 60} min"
+
+        return "≈ $etaText · $distanceText"
+    }
+}

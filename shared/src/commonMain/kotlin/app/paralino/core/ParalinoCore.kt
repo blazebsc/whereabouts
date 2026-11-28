@@ -404,7 +404,7 @@ val coreModule = module {
     single { BillingRefreshMonitor() }
     single { NetworkQualityMonitor() }
     single { AppAccountStateMonitor(get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
-    single { MemberDeviceStatusProvider(get(), get(), get(), get()) }
+    single { MemberDeviceStatusProvider(get(), get(), get(), get(), get()) }
     single { LocationPayloadProvider(get(), get(), get(), get(), get(), get(), get(), get(), get()) }
     single { MemberDeviceStatusProcessor(get(), get(), get(), get(), get(), get(), get()) }
     single { RevokeDeviceActiveStatusUseCase(get(), get(), get(), get(), get()) }

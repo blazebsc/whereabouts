@@ -926,10 +926,12 @@ fun FlowRowScope.GroupMemberDeviceDataRowContent(
     GroupMemberDeviceDataRowContent(
         batteryLevel = state?.visibleBatteryLevel?.takeIf { isBatteryVisible },
         isBatteryCharging = state?.isBatteryCharging ?: false,
+        checkIn = state?.checkIn,
         networkType = state?.networkType,
         signalStrength = state?.signalStrength,
         wifiSsid = state?.wifiSsid,
         carrier = state?.carrier,
+        distanceFromMeText = state?.distanceFromMeText,
         speed = state?.speed,
         elevation = state?.elevation
     )
@@ -939,24 +941,38 @@ fun FlowRowScope.GroupMemberDeviceDataRowContent(
 fun FlowRowScope.GroupMemberDeviceDataRowContent(
     batteryLevel: Int?,
     isBatteryCharging: Boolean,
+    checkIn: String? = null,
     networkType: NetworkType?,
     signalStrength: NetworkSignalStrength?,
     wifiSsid: String? = null,
     carrier: String? = null,
+    distanceFromMeText: String? = null,
     speed: String? = null,
     elevation: String? = null
 ) {
     val isNetworkVisible = networkType != null
+    val isCheckInVisible = !checkIn.isNullOrBlank()
+    val isDistanceVisible = !distanceFromMeText.isNullOrBlank()
     val isSpeedVisible = speed != null
     val isElevationVisible = elevation != null
     val isBatteryVisible = batteryLevel != null
 
-    if (isNetworkVisible || isBatteryVisible) {
+    if (isCheckInVisible || isNetworkVisible || isBatteryVisible) {
         Row(
             modifier = Modifier.align(alignment = Alignment.CenterVertically),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.Start),
         ) {
+            if (isCheckInVisible) {
+                Text(
+                    text = "\uD83D\uDCAC ${checkIn}",
+                    style = MaterialTheme.typography.overline.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colors.onSurface,
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+            }
             if (isBatteryVisible) {
                 Row(
                     modifier = Modifier,
@@ -1019,10 +1035,18 @@ fun FlowRowScope.GroupMemberDeviceDataRowContent(
                     )
                 }
             }
+
+            if (isDistanceVisible) {
+                Text(
+                    text = distanceFromMeText.orEmpty(),
+                    style = MaterialTheme.typography.overline.copy(letterSpacing = 0.1.sp),
+                    color = MaterialTheme.colors.onSurface.copy(alpha = 0.75f)
+                )
+            }
         }
     }
 
-    if ((isBatteryVisible || isNetworkVisible) && (isSpeedVisible || isElevationVisible)) {
+    if ((isCheckInVisible || isBatteryVisible || isNetworkVisible) && (isSpeedVisible || isElevationVisible)) {
         Box(
             modifier = Modifier
                 .align(alignment = Alignment.CenterVertically)

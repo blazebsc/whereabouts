@@ -737,6 +737,10 @@
     <string name="location_sharing_button_start_groups">Start sharing</string>
     <string name="sos_button_trigger">SOS</string>
     <string name="sos_confirm_title">Trigger SOS?</string>
+    <string name="checkin_button">Check in</string>
+    <string name="checkin_editor_title">Check in</string>
+    <string name="checkin_editor_placeholder">At the office, out for a walk…</string>
+    <string name="checkin_clear">Clear</string>
     <string name="sos_confirm_message">All group members will be alerted immediately. If configured, your emergency contacts will be texted your location.</string>
     <string name="sos_confirm_confirm">Trigger SOS</string>
     <string name="location_sharing_button_start_personal">Start tracking</string>

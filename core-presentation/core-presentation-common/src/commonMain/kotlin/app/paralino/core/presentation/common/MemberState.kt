@@ -180,6 +180,7 @@ data class GroupMemberItemLocationState constructor(
     val signalStrength: NetworkSignalStrength?,
     val wifiSsid: String? = null,
     val carrier: String? = null,
+    val checkIn: String? = null,
     val canEdit: Boolean,
     val currentDevice: Boolean,
     val visibility: MemberLocationVisibilityType,
@@ -196,7 +197,8 @@ data class GroupMemberItemLocationState constructor(
         currentDevice: Boolean,
         showSpeedAndElevation: Boolean,
         visibility: MemberLocationVisibilityType,
-        formatter: IValueFormatter
+        formatter: IValueFormatter,
+        distanceFromMeText: String? = null
     ) : this(
         locationId = memberLocation.id,
         deviceId = memberLocation.deviceId,
@@ -228,10 +230,11 @@ data class GroupMemberItemLocationState constructor(
         signalStrength = memberLocation.status.data?.signalStrength,
         wifiSsid = memberLocation.status.data?.wifiSsid,
         carrier = memberLocation.status.data?.carrier,
+        checkIn = memberLocation.status.data?.checkIn,
         canEdit = canEdit,
         currentDevice = currentDevice,
         visibility = visibility,
-        distanceFromMeText = null,
+        distanceFromMeText = distanceFromMeText,
         atPlace = null,
         isLikelyInaccurate = memberLocation.locationData.data?.isLikelyInaccurate == true,
     )

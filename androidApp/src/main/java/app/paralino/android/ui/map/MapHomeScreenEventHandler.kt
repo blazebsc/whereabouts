@@ -7,6 +7,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.LifecycleStartEffect
 import app.paralino.android.notification.rememberNotificationsPermissionHandler
 import app.paralino.android.safety.ISafetyManager
+import app.paralino.core.db.AppPrefs
 import app.paralino.android.tracking.rememberLocationPermissionHandler
 import app.paralino.android.ui.main.MainAppState
 import app.paralino.android.ui.navigation.AppScreen
@@ -23,6 +24,9 @@ import app.paralino.core.utils.extensions.openNavigation
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import org.koin.core.context.GlobalContext
+
+// check-ins auto-expire after 8 hours (Life360-style)
+private const val CHECK_IN_DURATION_MS = 8L * 60 * 60 * 1000
 
 @Composable
 internal fun MapHomeScreenEventHandler(
@@ -156,6 +160,18 @@ internal fun MapHomeScreenEventHandler(
 
                 MapHomeScreenEvent.TriggerSos -> {
                     GlobalContext.get().get<ISafetyManager>().triggerSos()
+                }
+
+                is MapHomeScreenEvent.SetCheckIn -> {
+                    val appPrefs = GlobalContext.get().get<AppPrefs>()
+                    val text = event.text
+                    if (text.isNullOrBlank()) {
+                        appPrefs.checkInText = ""
+                        appPrefs.checkInUntil = 0L
+                    } else {
+                        appPrefs.checkInText = text
+                        appPrefs.checkInUntil = System.currentTimeMillis() + CHECK_IN_DURATION_MS
+                    }
                 }
 
                 MapHomeScreenEvent.OpenMapProviderSettings -> {

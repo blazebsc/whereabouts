@@ -64,6 +64,7 @@ data class MemberDeviceStatus constructor(
     val status: String? = null,
     val wifiSsid: String? = null,
     val carrier: String? = null,
+    val checkIn: String? = null,
 ) {
     val statusType: MemberDeviceStatusType? get() = MemberDeviceStatusType.fromFullKey(status)
     val networkType: NetworkType? get() = NetworkType.fromKey(network)
