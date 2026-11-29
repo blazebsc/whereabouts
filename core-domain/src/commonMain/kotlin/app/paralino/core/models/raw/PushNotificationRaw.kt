@@ -100,7 +100,8 @@ enum class PushNotificationType constructor(val key: String) {
     LOCATION_REQUEST("location_request"),
     LOCATION_FOCUS("location_focus"),
 
-    SOS("sos");
+    SOS("sos"),
+    STATUS_CHANGE("status_change");
 
     companion object {
         fun fromKey(key: String?): PushNotificationType? {

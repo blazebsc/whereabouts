@@ -81,6 +81,7 @@ import app.paralino.core.domain.notifications.processors.LocationRequestNotifica
 import app.paralino.core.domain.notifications.processors.LocationSharingStartedNotificationsProcessor
 import app.paralino.core.domain.notifications.processors.LowBatteryNotificationProcessor
 import app.paralino.core.domain.notifications.processors.SosNotificationProcessor
+import app.paralino.core.domain.notifications.processors.StatusChangeNotificationProcessor
 import app.paralino.core.domain.notifications.processors.NotificationPreCheckProcessor
 import app.paralino.core.domain.notifications.processors.PlaceActivityNotificationProcessor
 import app.paralino.core.domain.notifications.processors.PlaceCreatedNotificationProcessor
@@ -406,7 +407,7 @@ val coreModule = module {
     single { AppAccountStateMonitor(get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
     single { MemberDeviceStatusProvider(get(), get(), get(), get(), get()) }
     single { LocationPayloadProvider(get(), get(), get(), get(), get(), get(), get(), get(), get()) }
-    single { MemberDeviceStatusProcessor(get(), get(), get(), get(), get(), get(), get()) }
+    single { MemberDeviceStatusProcessor(get(), get(), get(), get(), get(), get(), get(), get(), get()) }
     single { RevokeDeviceActiveStatusUseCase(get(), get(), get(), get(), get()) }
     single { UserCryptoKeyRefreshUseCase(get(), get(), get(), get()) }
 
@@ -445,6 +446,7 @@ val coreModule = module {
             get(), // placePresenter
             get(), // groupPresenter
             get(), // sosPresenter
+            get(), // statusChangeNotificationProcessor
             get(), // docApi
             get(), // preRefreshUseCase
             get(), // personalSpaceRefresh
@@ -465,6 +467,7 @@ val coreModule = module {
     factory { LocationRequestNotificationProcessor(get(), get(), get(), get(), get(), get(), get()) }
     factory { LowBatteryNotificationProcessor(get(), get(), get(), get()) }
     factory { SosNotificationProcessor(get(), get(), get()) }
+    factory { StatusChangeNotificationProcessor(get(), get(), get()) }
 
     single { LocationPerformanceManager(get(), get(), get()) }
     single { StopSharingLocationUseCase(get(), get(), get()) }

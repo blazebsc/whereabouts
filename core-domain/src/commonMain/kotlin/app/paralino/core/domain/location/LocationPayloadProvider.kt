@@ -73,7 +73,8 @@ class LocationPayloadProvider(
             is LocationPayloadStatus.Success -> {
                 val status = memberDeviceStatusProvider.getStatus(
                     groupId = groupId,
-                    contract = contract
+                    contract = contract,
+                    currentSpeedMps = data?.speed
                 )
                 val adjustedLocationData = safeLet(data, contract) { data, contract ->
                     val zoneResult = if (!groupId.isPersonalSpace) {

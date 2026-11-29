@@ -72,7 +72,8 @@ class MemberDeviceStatusProvider(
 
     suspend fun getStatus(
         groupId: GroupOrSpaceId,
-        contract: LocationSharingContract? = null
+        contract: LocationSharingContract? = null,
+        currentSpeedMps: Float? = null
     ): MemberDeviceStatus {
         val sharingContract = contract ?: locationSharingManager.getUnfilteredContractForGroupOnce(groupId)
         val validContract = sharingContract?.asValidContract()
@@ -80,6 +81,7 @@ class MemberDeviceStatusProvider(
         val sharingNetwork = validContract?.shareNetwork == true
         val connectionStatusProvider = deviceApiProvider.connectionStatusProvider
         val networkType = if (sharingNetwork) connectionStatusProvider.initAndGetStatus().networkType else null
+        val isDriving = updateDrivingSamples(currentSpeedMps)
         return MemberDeviceStatus(
             timeUTC = valueFormatter.currentTimeForApi(),
             tz = TimeZone.currentSystemDefault().offsetAt(nowUTC()).toString(),
@@ -94,7 +96,45 @@ class MemberDeviceStatusProvider(
                 connectionStatusProvider.getCarrierName()
             } else null,
             checkIn = appPrefs.checkInText.takeIf { it.isNotBlank() && appPrefs.checkInUntil > nowUTC().toEpochMilliseconds() },
+            isDriving = isDriving,
             status = getStatusType(groupId, sharingContract).fullKey
         )
+    }
+
+    /**
+     * Sustained-speed driving detection from the last 10 minutes of GPS fixes:
+     * driving = at least [DRIVING_SAMPLES_REQUIRED] of the last
+     * [DRIVING_SAMPLES_WINDOW] fixes above [DRIVING_SPEED_MPS].
+     */
+    private fun updateDrivingSamples(currentSpeedMps: Float?): Boolean {
+        // constants: 15 mph ≈ 6.7 m/s driving threshold; Life360 arms trips at
+        // 15 mph sustained over 5 location points (automotiveTripStart config)
+        val now = nowUTC().toEpochMilliseconds()
+        val samples = appPrefs.drivingSpeedSamples.split(",")
+            .mapNotNull {
+                val pair = it.split(":")
+                if (pair.size == 2) {
+                    val ts = pair[0].toLongOrNull() ?: return@mapNotNull null
+                    val spd = pair[1].toFloatOrNull() ?: return@mapNotNull null
+                    ts to spd
+                } else null
+            }
+            .filter { (ts, _) -> now - ts < 10 * 60_000L }
+            .toMutableList()
+
+        if (currentSpeedMps != null) {
+            samples.add(now to currentSpeedMps)
+        }
+
+        val pruned = samples.sortedBy { it.first }.takeLast(10)
+        appPrefs.drivingSpeedSamples = pruned.joinToString(",") { "${it.first}:${it.second}" }
+
+        val moving = pruned.count { it.second >= DRIVING_SPEED_MPS }
+        return pruned.size >= DRIVING_SAMPLES_REQUIRED && moving >= DRIVING_SAMPLES_REQUIRED
+    }
+
+    companion object {
+        const val DRIVING_SPEED_MPS = 6.7f
+        const val DRIVING_SAMPLES_REQUIRED = 4
     }
 }

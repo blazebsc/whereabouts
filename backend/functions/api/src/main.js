@@ -40,7 +40,7 @@ import { groupUpdate, groupDelete, groupBlock, memberBlock } from "./routes/grou
 import { accountDelete, accountChangeEmail, userDeviceDelete } from "./routes/account.js";
 import { alertsBatteryUpdateGroup, alertsBatteryUpdateSpace } from "./routes/batteryAlerts.js";
 import { focusMember, focusGroup, focusDevice, focusSpace, refreshMember, refreshDevice } from "./routes/ping.js";
-import { eventsPlaces, eventsBatteryGroup, eventsBatterySpace } from "./routes/pingEvents.js";
+import { eventsPlaces, eventsBatteryGroup, eventsBatterySpace, eventsStatus } from "./routes/pingEvents.js";
 import { sosTrigger } from "./routes/sos.js";
 import { placesSearch } from "./routes/placesSearch.js";
 import { historyUpload, historyReadGroup, historyReadPersonal, historyUpdateGroup, historyUpdatePersonal, historyDeleteGroup, historyDeletePersonal } from "./routes/history.js";
@@ -93,6 +93,7 @@ const ROUTES = {
   "POST /sos": sosTrigger,
   "POST /ping/events/battery/group": eventsBatteryGroup,
   "POST /ping/events/battery/space": eventsBatterySpace,
+  "POST /ping/events/status": eventsStatus,
 
   // history
   "POST /history-upload/history": historyUpload,

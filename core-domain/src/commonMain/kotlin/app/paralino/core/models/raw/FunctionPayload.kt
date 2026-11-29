@@ -380,6 +380,12 @@ data class PersonalBatteryAlertPayload constructor(
 )
 
 @Serializable
+data class StatusEventPayload constructor(
+    val groupId: String,
+    val statusKey: String
+)
+
+@Serializable
 data class PersonalCodeReadPayload(
     val keyId: String
 )

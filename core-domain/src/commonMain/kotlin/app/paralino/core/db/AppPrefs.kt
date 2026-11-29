@@ -125,6 +125,7 @@ class AppPrefs(
         const val keySosSmsNumbers = "prefs.device.sosSmsNumbers"
         const val keyCheckInText = "prefs.device.checkInText"
         const val keyCheckInUntil = "prefs.device.checkInUntil"
+        const val keyDrivingSamples = "prefs.device.drivingSpeedSamples"
         const val keyMapTilerStylesToken = "prefs.device.mapTilerStylesToken"
         const val keySelfHostServerUrl = "prefs.device.selfHost.serverUrl"
         const val keySelfHostProjectId = "prefs.device.selfHost.projectId"
@@ -828,6 +829,33 @@ class AppPrefs(
                 provider.userSettings.putLong(keyCheckInUntil, value)
             }
         }
+
+    /**
+     * Recent speed samples for driving detection: CSV of "millis:metersPerSecond".
+     * Written by the location pipeline, pruned to the last 10 minutes.
+     */
+    var drivingSpeedSamples: String
+        get() = provider.userSettings.getStringOrNull(keyDrivingSamples) ?: ""
+        set(value) {
+            if (value.isBlank()) {
+                provider.userSettings.remove(keyDrivingSamples)
+            } else {
+                provider.userSettings.putString(keyDrivingSamples, value)
+            }
+        }
+
+    /** Emergency contact numbers (comma-separated) texted on SOS/crash escalation. */
+    /** Last device-status key pushed to the group (per group id), for change detection. */
+    fun lastPushedStatus(groupId: String): String?
+        = provider.userSettings.getStringOrNull("prefs.device.lastPushedStatus_" + groupId)
+
+    fun setLastPushedStatus(groupId: String, statusKey: String, atMillis: Long) {
+        provider.userSettings.putString("prefs.device.lastPushedStatus_" + groupId, statusKey)
+        provider.userSettings.putLong("prefs.device.lastPushedStatus_" + groupId + "_t", atMillis)
+    }
+
+    fun lastPushedStatusTime(groupId: String): Long
+        = provider.userSettings.getLong("prefs.device.lastPushedStatus_" + groupId + "_t", 0L)
 
     /** Emergency contact numbers (comma-separated) texted on SOS/crash escalation. */
     var sosSmsNumbers: String

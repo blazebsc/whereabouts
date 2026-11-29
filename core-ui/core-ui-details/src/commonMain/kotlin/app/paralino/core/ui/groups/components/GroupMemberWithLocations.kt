@@ -927,6 +927,7 @@ fun FlowRowScope.GroupMemberDeviceDataRowContent(
         batteryLevel = state?.visibleBatteryLevel?.takeIf { isBatteryVisible },
         isBatteryCharging = state?.isBatteryCharging ?: false,
         checkIn = state?.checkIn,
+        isDriving = state?.isDriving == true,
         networkType = state?.networkType,
         signalStrength = state?.signalStrength,
         wifiSsid = state?.wifiSsid,
@@ -942,6 +943,7 @@ fun FlowRowScope.GroupMemberDeviceDataRowContent(
     batteryLevel: Int?,
     isBatteryCharging: Boolean,
     checkIn: String? = null,
+    isDriving: Boolean = false,
     networkType: NetworkType?,
     signalStrength: NetworkSignalStrength?,
     wifiSsid: String? = null,
@@ -953,16 +955,25 @@ fun FlowRowScope.GroupMemberDeviceDataRowContent(
     val isNetworkVisible = networkType != null
     val isCheckInVisible = !checkIn.isNullOrBlank()
     val isDistanceVisible = !distanceFromMeText.isNullOrBlank()
+    val isDrivingVisible = isDriving
     val isSpeedVisible = speed != null
     val isElevationVisible = elevation != null
     val isBatteryVisible = batteryLevel != null
 
-    if (isCheckInVisible || isNetworkVisible || isBatteryVisible) {
+    if (isDrivingVisible || isCheckInVisible || isNetworkVisible || isBatteryVisible) {
         Row(
             modifier = Modifier.align(alignment = Alignment.CenterVertically),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.Start),
         ) {
+            if (isDrivingVisible) {
+                Text(
+                    text = "\uD83D\uDE97 Driving",
+                    style = MaterialTheme.typography.overline.copy(fontWeight = FontWeight.SemiBold),
+                    color = AppColors.accent,
+                    maxLines = 1
+                )
+            }
             if (isCheckInVisible) {
                 Text(
                     text = "\uD83D\uDCAC ${checkIn}",

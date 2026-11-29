@@ -112,3 +112,25 @@ export async function eventsBatterySpace({ req, res, log, user }) {
   await fanOut(log, [user.id], "personal_low_battery_alert", "normal", content);
   return ok(res, {});
 }
+
+/** POST /ping/events/status — "member's device status changed" (GPS off, sharing off, …) */
+export async function eventsStatus({ req, res, log, user }) {
+  const body = readBody(req);
+  // StatusEventPayload { groupId, statusKey }
+  if (typeof body?.groupId !== "string" || !body.groupId ||
+      typeof body?.statusKey !== "string" || !body.statusKey) {
+    return fail(res, 400, "validation_error", "Missing groupId or statusKey");
+  }
+
+  const others = await groupMembersExcept(body.groupId, user.id);
+
+  const content = JSON.stringify({
+    memberUserId: user.id,
+    groupId: body.groupId,
+    statusKey: body.statusKey,
+    triggerAt: new Date().toISOString(),
+  });
+
+  await fanOut(log, others, "status_change", "normal", content);
+  return ok(res, {});
+}

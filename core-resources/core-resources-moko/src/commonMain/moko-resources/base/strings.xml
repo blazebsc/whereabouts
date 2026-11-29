@@ -738,6 +738,12 @@
     <string name="sos_button_trigger">SOS</string>
     <string name="sos_confirm_title">Trigger SOS?</string>
     <string name="checkin_button">Check in</string>
+    <string name="status_change_notification" note="Member device status change as in: Blake's phone: location sharing turned off">%1$s: %2$s</string>
+    <string name="status_change_sharing_off">location sharing turned off</string>
+    <string name="status_change_gps_off">GPS turned off</string>
+    <string name="status_change_permissions_missing">location permissions revoked</string>
+    <string name="status_change_sharing_on">location sharing turned back on</string>
+    <string name="status_change_battery_saver">battery saver is on (updates will be sparse)</string>
     <string name="checkin_editor_title">Check in</string>
     <string name="checkin_editor_placeholder">At the office, out for a walk…</string>
     <string name="checkin_clear">Clear</string>
