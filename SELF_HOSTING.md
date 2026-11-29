@@ -94,6 +94,20 @@ Clients pick it up on their next config refresh and the "MapLibre Premium"
 provider + MapTiler styles appear in Settings → Map provider. Without the
 variable everyone gets the free OpenFreeMap styles and keyless satellite.
 
+### Optional: app self-update channel
+
+Set two variables the same way and older clients get a "new version"
+prompt on launch (downloaded through the app's built-in updater):
+
+```
+  Key:   APP_LATEST_VERSION_CODE    Value: 110
+  Key:   APP_DOWNLOAD_URL           Value: https://github.com/blazebsc/whereabouts/releases/latest/download/Whereabouts-latest.apk
+```
+
+Bump `APP_LATEST_VERSION_CODE` whenever you publish a new APK. Unset = no
+prompts. Members can also check manually: Settings → General → Check for
+updates.
+
 ### 8. Serve the config endpoint
 
 Copy `backend/public-api/config.json` to any static file server.
