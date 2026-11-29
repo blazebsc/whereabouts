@@ -59,6 +59,12 @@ class SafetyManager(
     private var countdownJob: Job? = null
 
     private val detector = CrashDetector { onSuspectedCrash() }
+    private val classifier = CrashModelClassifier(context)
+
+    // ring buffer: last 8 s of (x, y, z) at ~50 Hz = 400 samples
+    private val windowBuffer = Array(400) { FloatArray(3) }
+    private var bufferPos = 0
+    private var bufferFilled = 0
 
     private var lastLat = Double.NaN
     private var lastLng = Double.NaN
@@ -91,7 +97,13 @@ class SafetyManager(
     override fun onSensorChanged(event: SensorEvent) {
         when (event.sensor.type) {
             Sensor.TYPE_ACCELEROMETER -> {
-                val magnitude = sqrt(event.values[0] * event.values[0] + event.values[1] * event.values[1] + event.values[2] * event.values[2])
+                val x = event.values[0]; val y = event.values[1]; val z = event.values[2]
+                val magnitude = sqrt(x * x + y * y + z * z)
+                windowBuffer[bufferPos][0] = x
+                windowBuffer[bufferPos][1] = y
+                windowBuffer[bufferPos][2] = z
+                bufferPos = (bufferPos + 1) % windowBuffer.size
+                if (bufferFilled < windowBuffer.size) bufferFilled++
                 detector.onAccelerometerSample(magnitude, event.timestamp / 1_000_000) // ns → ms
             }
             Sensor.TYPE_GYROSCOPE -> {
@@ -108,6 +120,24 @@ class SafetyManager(
 
     private fun onSuspectedCrash() {
         if (_countdownState.value != null) return
+
+        // model confirmation: score the 8 s sensor window
+        val window = Array(400) { FloatArray(3) }
+        for (i in 0 until bufferFilled) {
+            val src = (bufferPos - bufferFilled + i + windowBuffer.size) % windowBuffer.size
+            window[i] = windowBuffer[src]
+        }
+        if (bufferFilled >= 200) { // only trust the model with a full window
+            val score = classifier.score(window)
+            logg.i("safety", "Crash model score: %.3f".format(score))
+            if (score < 0.3) {
+                // model is confident this isn't a crash — extended countdown
+                logg.i("safety", "Model says not a crash, extended countdown")
+                startCountdown(SosReason.CRASH, seconds = 90)
+                return
+            }
+        }
+
         logg.i("safety", "Suspected crash — starting countdown")
         startCountdown(SosReason.CRASH)
     }

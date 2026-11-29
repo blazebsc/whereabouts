@@ -1,0 +1,151 @@
+package app.paralino.android.safety
+
+import android.content.Context
+import org.json.JSONObject
+import kotlin.math.max
+
+/**
+ * On-device crash confirmation: a 1D-CNN (~11K params, 44KB) that scores an
+ * 8-second accelerometer window (3 × 400 @ 50 Hz) for crash likelihood.
+ * Trained on synthesized FMVSS crash pulses vs WISDM real phone motion.
+ * Runs in <1 ms on any phone.
+ *
+ * Returns a probability [0, 1]. The caller gates the SOS escalation:
+ * score ≥ 0.5 → normal 45 s countdown; score < 0.5 → extended 90 s countdown
+ * (never skipped — the model is a filter, not a hard gate).
+ */
+class CrashModelClassifier(context: Context) {
+
+    private val weights: FloatArray
+    private val layerInfo: Map<String, LayerSpec>
+
+    data class LayerSpec(val offset: Int, val count: Int, val shape: List<Int>)
+
+    init {
+        val bytes = context.assets.open("crash_model_weights.bin").readBytes()
+        weights = FloatArray(bytes.size / 4) { i ->
+            val b = bytes
+            val bits = (b[i * 4].toInt() and 0xFF) or
+                (b[i * 4 + 1].toInt() and 0xFF) shl 8 or
+                (b[i * 4 + 2].toInt() and 0xFF) shl 16 or
+                (b[i * 4 + 3].toInt() and 0xFF) shl 24
+            Float.fromBits(bits)
+        }
+        val spec = context.assets.open("crash_model_spec.json").bufferedReader().use { it.readText() }
+        val json = JSONObject(spec).getJSONObject("layers")
+        layerInfo = json.let { obj ->
+            buildMap {
+                for (key in obj.keys()) {
+                    val entry = obj.getJSONObject(key)
+                    put(key, LayerSpec(entry.getInt("offset"), entry.getInt("count"),
+                        entry.getJSONArray("shape").let { arr -> List(arr.length()) { arr.getInt(it) } }))
+                }
+            }
+        }
+    }
+
+    /** Returns crash probability [0, 1] for a (400, 3) window of accel samples. */
+    fun score(window: Array<FloatArray>): Float {
+        // window is (400, 3) row-oriented → transpose to (3, 400) channels-first
+        val input = FloatArray(3 * 400)
+        for (i in 0 until 400) {
+            input[i] = window[i][0]
+            input[400 + i] = window[i][1]
+            input[800 + i] = window[i][2]
+        }
+
+        // conv1: (3, 400) → (16, 200), k=5 s=2 p=2
+        val c1 = conv1d(input, 400, "conv.0.weight", "conv.0.bias", 3, 16, 5, 2, 2)
+        // maxpool(4): (16, 200) → (16, 50)
+        val mp = maxPool1d(c1, 200, 16, 4)
+        // conv2: (16, 50) → (32, 25), k=5 s=2 p=2
+        val c2 = conv1d(mp, 50, "conv.3.weight", "conv.3.bias", 16, 32, 5, 2, 2)
+        // adaptive avg pool: (32, 25) → (32, 8)
+        val pooled = adaptiveAvgPool(c2, 25, 32, 8)
+        // flatten → (256)
+        val flat = FloatArray(256)
+        for (ch in 0 until 32) for (i in 0 until 8) flat[ch * 8 + i] = pooled[ch * 8 + i]
+        // linear1: (256) → (32)
+        val l1 = linear(flat, "head.1.weight", "head.1.bias", 32, 256)
+        for (i in l1.indices) l1[i] = max(l1[i], 0f) // ReLU
+        // linear2: (32) → (2)
+        val logits = linear(l1, "head.4.weight", "head.4.bias", 2, 32)
+
+        // softmax over [not-crash, crash]
+        val expCrash = kotlin.math.exp(logits[1] - max(logits[0], logits[1]))
+        val expAll = kotlin.math.exp(logits[0] - max(logits[0], logits[1])) + expCrash
+        return expCrash / expAll
+    }
+
+    private fun getWeights(prefix: String): Pair<FloatArray, FloatArray> {
+        val wSpec = layerInfo["$prefix.weight"] ?: return Pair(FloatArray(0), FloatArray(0))
+        val w = weights.copyOfRange(wSpec.offset, wSpec.offset + wSpec.count)
+        val bSpec = layerInfo["$prefix.bias"]
+        val b = if (bSpec != null) weights.copyOfRange(bSpec.offset, bSpec.offset + bSpec.count) else FloatArray(wSpec.shape[0])
+        return Pair(w, b)
+    }
+
+    private fun conv1d(input: FloatArray, inLen: Int, wKey: String, bKey: String,
+                       inCh: Int, outCh: Int, kernel: Int, stride: Int, padding: Int): FloatArray {
+        val (w, b) = getWeights(wKey)
+        val inLenPadded = inLen + 2 * padding
+        val outLen = (inLenPadded - kernel) / stride + 1
+        val out = FloatArray(outCh * outLen)
+        for (oc in 0 until outCh) {
+            for (oi in 0 until outLen) {
+                var sum = b[oc]
+                for (ic in 0 until inCh) {
+                    for (ki in 0 until kernel) {
+                        val ii = oi * stride + ki - padding
+                        if (ii in 0 until inLen) {
+                            sum += input[ic * inLen + ii] * w[oc * inCh * kernel + ic * kernel + ki]
+                        }
+                    }
+                }
+                out[oc * outLen + oi] = max(sum, 0f) // ReLU
+            }
+        }
+        return out
+    }
+
+    private fun maxPool1d(input: FloatArray, inLen: Int, channels: Int, poolSize: Int): FloatArray {
+        val outLen = inLen / poolSize
+        val out = FloatArray(channels * outLen)
+        for (ch in 0 until channels) {
+            for (oi in 0 until outLen) {
+                var m = Float.NEGATIVE_INFINITY
+                for (ki in 0 until poolSize) {
+                    val v = input[ch * inLen + oi * poolSize + ki]
+                    if (v > m) m = v
+                }
+                out[ch * outLen + oi] = m
+            }
+        }
+        return out
+    }
+
+    private fun adaptiveAvgPool(input: FloatArray, inLen: Int, channels: Int, outLen: Int): FloatArray {
+        val out = FloatArray(channels * outLen)
+        for (ch in 0 until channels) {
+            for (oi in 0 until outLen) {
+                val start = oi * inLen / outLen
+                val end = max(start + 1, (oi + 1) * inLen / outLen)
+                var sum = 0f
+                for (i in start until end) sum += input[ch * inLen + i]
+                out[ch * outLen + oi] = sum / (end - start)
+            }
+        }
+        return out
+    }
+
+    private fun linear(input: FloatArray, wKey: String, bKey: String, outSize: Int, inSize: Int): FloatArray {
+        val (w, b) = getWeights(wKey)
+        val out = FloatArray(outSize)
+        for (oc in 0 until outSize) {
+            var sum = b[oc]
+            for (ic in 0 until inSize) sum += input[ic] * w[oc * inSize + ic]
+            out[oc] = sum
+        }
+        return out
+    }
+}

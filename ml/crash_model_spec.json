@@ -1,0 +1,66 @@
+{
+ "layers": {
+  "conv.0.weight": {
+   "offset": 0,
+   "count": 240,
+   "shape": [
+    16,
+    3,
+    5
+   ]
+  },
+  "conv.0.bias": {
+   "offset": 240,
+   "count": 16,
+   "shape": [
+    16
+   ]
+  },
+  "conv.3.weight": {
+   "offset": 256,
+   "count": 2560,
+   "shape": [
+    32,
+    16,
+    5
+   ]
+  },
+  "conv.3.bias": {
+   "offset": 2816,
+   "count": 32,
+   "shape": [
+    32
+   ]
+  },
+  "head.1.weight": {
+   "offset": 2848,
+   "count": 8192,
+   "shape": [
+    32,
+    256
+   ]
+  },
+  "head.1.bias": {
+   "offset": 11040,
+   "count": 32,
+   "shape": [
+    32
+   ]
+  },
+  "head.4.weight": {
+   "offset": 11072,
+   "count": 64,
+   "shape": [
+    2,
+    32
+   ]
+  },
+  "head.4.bias": {
+   "offset": 11136,
+   "count": 2,
+   "shape": [
+    2
+   ]
+  }
+ }
+}
