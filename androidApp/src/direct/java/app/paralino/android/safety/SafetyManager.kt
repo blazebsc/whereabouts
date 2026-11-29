@@ -1,6 +1,15 @@
 package app.paralino.android.safety
 
 import android.Manifest
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Intent
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
+import app.paralino.android.R
+import app.paralino.android.safety.SosCountdownActivity
 import android.content.Context
 import android.content.pm.PackageManager
 import android.hardware.Sensor
@@ -8,7 +17,6 @@ import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.telephony.SmsManager
-import androidx.core.content.ContextCompat
 import app.paralino.android.tracking.LocationInitHandler
 import app.paralino.core.db.AppPrefs
 import app.paralino.core.logg
@@ -56,6 +64,7 @@ class SafetyManager(
     private var lastLng = Double.NaN
 
     init {
+        registerCountdownChannel()
         // accelerometer for impact detection + gyroscope/barometer for the
         // anti-coaster discriminators (sustained rotation, altitude swings)
         for (type in intArrayOf(Sensor.TYPE_ACCELEROMETER, Sensor.TYPE_GYROSCOPE, Sensor.TYPE_PRESSURE)) {
@@ -103,11 +112,26 @@ class SafetyManager(
         startCountdown(SosReason.CRASH)
     }
 
+    private fun registerCountdownChannel() {
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return
+        if (manager.getNotificationChannel(COUNTDOWN_CHANNEL_ID) != null) return
+        val channel = NotificationChannel(
+            COUNTDOWN_CHANNEL_ID,
+            "Crash countdown",
+            NotificationManager.IMPORTANCE_HIGH
+        ).apply {
+            setBypassDnd(true)
+            enableVibration(true)
+        }
+        manager.createNotificationChannel(channel)
+    }
+
     // ---- countdown ----
 
     private fun startCountdown(reason: SosReason, seconds: Int = CRASH_COUNTDOWN_SECONDS) {
         countdownJob?.cancel()
         escalationReason = reason
+        showCountdownNotification(reason)
         countdownJob = scope.defaultIOScope.launch {
             for (left in seconds downTo 1) {
                 _countdownState.value = SosCountdown(secondsLeft = left, reason = reason)
@@ -117,9 +141,49 @@ class SafetyManager(
         }
     }
 
+    /**
+     * Alarm notification whose full-screen intent launches the countdown
+     * activity — visible over any app and on the lock screen. Without this
+     * the countdown would run invisibly and escalate with no way to cancel.
+     */
+    private fun showCountdownNotification(reason: SosReason) {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            logg.w("safety", "No notification permission — countdown runs without visible surface")
+            return
+        }
+
+        val intent = Intent(context, SosCountdownActivity::class.java)
+        val fullScreenIntent = PendingIntent.getActivity(
+            context, 1, intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val title = when (reason) {
+            SosReason.CRASH -> "Possible crash detected"
+            SosReason.MANUAL -> "SOS countdown"
+        }
+        val notification = NotificationCompat.Builder(context, COUNTDOWN_CHANNEL_ID)
+            .setContentTitle(title)
+            .setContentText("SOS will be sent unless you respond")
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setSmallIcon(R.drawable.ic_notification_icon)
+            .setOngoing(true)
+            .setAutoCancel(false)
+            .setFullScreenIntent(fullScreenIntent, true)
+            .build()
+
+        androidx.core.app.NotificationManagerCompat.from(context).notify(COUNTDOWN_NOTIFICATION_ID, notification)
+    }
+
+    private fun dismissCountdownNotification() {
+        androidx.core.app.NotificationManagerCompat.from(context).cancel(COUNTDOWN_NOTIFICATION_ID)
+    }
+
     override fun cancelCountdown() {
         countdownJob?.cancel()
         countdownJob = null
+        dismissCountdownNotification()
         _countdownState.value = null
         escalationReason = null
         detector.resetAfterEscalation()
@@ -136,6 +200,7 @@ class SafetyManager(
 
     private suspend fun escalate() {
         val reason = escalationReason ?: SosReason.MANUAL
+        dismissCountdownNotification()
         _countdownState.value = SosCountdown(secondsLeft = 0, reason = reason)
 
         logg.i("safety", "Escalating SOS ($reason)")
@@ -191,5 +256,7 @@ class SafetyManager(
 
     companion object {
         const val CRASH_COUNTDOWN_SECONDS = 45
+        const val COUNTDOWN_CHANNEL_ID = "sos_countdown_channel"
+        const val COUNTDOWN_NOTIFICATION_ID = 4242
     }
 }

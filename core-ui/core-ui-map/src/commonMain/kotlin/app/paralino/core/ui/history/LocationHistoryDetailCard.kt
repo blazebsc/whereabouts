@@ -68,6 +68,7 @@ import app.paralino.core.resources.moko.*
 import app.paralino.core.presentation.common.MemberActionType
 import app.paralino.core.presentation.history.LocationHistoryDataViewType
 import app.paralino.core.domain.location.history.DrivingStatsCalculator
+import app.paralino.core.domain.location.history.TripSegmenter
 import app.paralino.core.utils.extensions.fromUTCtoInstant
 import app.paralino.core.utils.extensions.isoToLocalDateTime
 import app.paralino.core.models.location.LocationHistoryPointState
@@ -152,6 +153,7 @@ fun LocationHistoryDetailCard(
                     DrivingStatsCalculator.Sample(time, lat, lng, p.point.loc?.spd)
                 }
                 val drivingStats = DrivingStatsCalculator.calculate(drivingSamples)
+                val trips = TripSegmenter.calculate(drivingSamples)
                 Column(modifier = Modifier.fillMaxWidth()) {
                     if (drivingStats.hasData) {
                         Text(
@@ -161,6 +163,16 @@ fun LocationHistoryDetailCard(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp, vertical = 4.dp)
+                        )
+                    }
+                    trips.forEachIndexed { index, trip ->
+                        Text(
+                            text = "Trip ${index + 1}: ${trip.durationMin} min · ${String.format(java.util.Locale.US, "%.1f", trip.distanceKm)} km · max ${trip.maxSpeedKmh} km/h",
+                            style = MaterialTheme.typography.overline,
+                            color = MaterialTheme.colors.onSurface.copy(alpha = 0.85f),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 2.dp)
                         )
                     }
                 Row(
