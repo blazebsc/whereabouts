@@ -29,9 +29,6 @@ import app.paralino.core.provider.CoreAppClass
 import app.paralino.core.provider.ICoroutineScopeProvider
 import app.paralino.core.provider.IDeviceApiProvider
 import app.paralino.core.repo.LocationSharingManager
-import io.sentry.Sentry
-import io.sentry.android.core.SentryAndroid
-import io.sentry.protocol.User
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -78,7 +75,6 @@ class AppClass : CoreAppClass(), ICoroutineScopeProvider, DefaultLifecycleObserv
         instance = this
         CoreAppClass.instance = this
 
-        initCrashReporting()
         ParalinoCore.init(
             { androidContext(this@AppClass) },
             KoinSetup.modules
@@ -123,16 +119,6 @@ class AppClass : CoreAppClass(), ICoroutineScopeProvider, DefaultLifecycleObserv
         }
     }
 
-    private fun initCrashReporting() {
-        SentryAndroid.init(this) {
-            it.isSendDefaultPii = false
-            it.isEnableUserInteractionTracing = false
-            it.isAttachScreenshot = false
-            it.isAttachViewHierarchy = false
-            it.isEnabled = AppPrefs.instance.errorReporting
-        }
-    }
-
     private fun initBackgroundServices() {
         combine(
             locationSharingManager.sharingStatus,
@@ -159,9 +145,6 @@ class AppClass : CoreAppClass(), ICoroutineScopeProvider, DefaultLifecycleObserv
 
     override fun onResume(owner: LifecycleOwner) {
         coreAppManager.onAppActive()
-        Sentry.configureScope {
-            it.user = (it.user ?: User()).apply { id = appPrefs.errorReportingID }
-        }
     }
 
     override fun onPause(owner: LifecycleOwner) {

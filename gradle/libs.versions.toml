@@ -27,7 +27,6 @@ constraintlayoutCompose = "1.1.2"
 navigation3 = "1.2.0"
 accompanist = "0.37.3"
 aboutLibraries = "15.3.0"
-sentry = "8.62.0"
 playServicesLocation = "21.4.0"
 mapsGoogleCompose = "9.0.1"
 mapsMapLibreCompose = "0.20.0"
@@ -89,7 +88,6 @@ accompanist-permissions = { group = "com.google.accompanist", name = "accompanis
 aboutLibraries-core = { module = "com.mikepenz:aboutlibraries-core", version.ref = "aboutLibraries" }
 aboutLibraries-compose-core = { module = "com.mikepenz:aboutlibraries-compose-core", version.ref = "aboutLibraries" }
 aboutLibraries-compose-m2 = { module = "com.mikepenz:aboutlibraries-compose", version.ref = "aboutLibraries" }
-sentry-android = { group = "io.sentry", name = "sentry-android", version.ref = "sentry" }
 play-services-location = { group = "com.google.android.gms", name = "play-services-location", version.ref = "playServicesLocation" }
 maps-google-compose = { group = "com.google.maps.android", name = "maps-compose", version.ref = "mapsGoogleCompose" }
 maps-google-compose-utils = { group = "com.google.maps.android", name = "maps-compose-utils", version.ref = "mapsGoogleCompose" }

@@ -1,13 +1,13 @@
 package app.paralino.android.provider
 
 import app.paralino.core.db.AppPrefs
+import app.paralino.core.logg
 import app.paralino.core.provider.ICrashReportingLogr
 import app.paralino.core.provider.LogPriority
 import app.paralino.core.repo.base.AppConfigRepository
 import app.paralino.core.utils.exceptions.InternalConnectionException
 import app.paralino.core.utils.exceptions.MissingGroupKeyException
 import app.paralino.core.utils.exceptions.RemoteConnectionException
-import io.sentry.Sentry
 import kotlinx.coroutines.CancellationException
 import java.net.ConnectException
 import java.net.SocketTimeoutException
@@ -39,8 +39,7 @@ class CrashReportingLogr(
                 && t !is CancellationException
                 && t !is RemoteConnectionException
 
-        if (exceptionAllowed) {
-            Sentry.captureException(t!!)
-        }
+        // fork: no remote crash reporting — errors stay in logcat
+        logg.e(tag = "crash_reporting", message = message, t = t)
     }
 }

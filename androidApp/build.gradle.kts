@@ -53,7 +53,6 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         val userProps = loadUserProperties(rootProject.rootDir)
-        resValue("string", "glitchTipDSN", userProps?.getProperty("glitchTipDSNAndroid") ?: "")
 
         // room schema export
         javaCompileOptions {
@@ -286,7 +285,6 @@ dependencies {
     directImplementation(libs.unifiedPush.connector)
 
     implementation(libs.nanoid)
-    implementation(libs.sentry.android)
 
     implementation(project(path = ":parasodium"))
     implementation(project(path = ":appwrite-android"))
