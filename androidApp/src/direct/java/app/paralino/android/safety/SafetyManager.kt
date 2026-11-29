@@ -59,7 +59,20 @@ class SafetyManager(
     private var countdownJob: Job? = null
 
     private val detector = CrashDetector { onSuspectedCrash() }
-    private val classifier = CrashModelClassifier(context)
+    private val classifier = run {
+        // prefer a downloaded model update over the bundled asset
+        val updated = java.io.File(context.filesDir, "crash_model_update.bin")
+        if (updated.exists() && updated.length() > 0) {
+            try {
+                CrashModelClassifier.fromFile(context, updated.absolutePath)
+            } catch (e: Exception) {
+                logg.w("safety", "Downloaded model failed to load, using bundled: ${e.message}")
+                CrashModelClassifier(context)
+            }
+        } else {
+            CrashModelClassifier(context)
+        }
+    }
 
     // ring buffer: last 8 s of (x, y, z) at ~50 Hz = 400 samples
     private val windowBuffer = Array(400) { FloatArray(3) }
@@ -68,6 +81,7 @@ class SafetyManager(
 
     private var lastLat = Double.NaN
     private var lastLng = Double.NaN
+    private var lastSpeed = 0f
 
     init {
         registerCountdownChannel()
@@ -86,6 +100,7 @@ class SafetyManager(
                 val speed = loc.speed ?: 0f
                 lastLat = loc.lat
                 lastLng = loc.lng
+                lastSpeed = speed
                 detector.onSpeedSample(speed)
                 detector.onLocationSample(speed, loc.lat, loc.lng, System.currentTimeMillis())
             }
@@ -95,6 +110,7 @@ class SafetyManager(
     // ---- CrashDetector callbacks ----
 
     override fun onSensorChanged(event: SensorEvent) {
+        val ts = System.currentTimeMillis()
         when (event.sensor.type) {
             Sensor.TYPE_ACCELEROMETER -> {
                 val x = event.values[0]; val y = event.values[1]; val z = event.values[2]
@@ -104,17 +120,28 @@ class SafetyManager(
                 windowBuffer[bufferPos][2] = z
                 bufferPos = (bufferPos + 1) % windowBuffer.size
                 if (bufferFilled < windowBuffer.size) bufferFilled++
-                detector.onAccelerometerSample(magnitude, event.timestamp / 1_000_000) // ns → ms
+                detector.onAccelerometerSample(magnitude, event.timestamp / 1_000_000)
+                recordingWriter?.let { w ->
+                    w.write("$ts,$x,$y,$z,$lastGyroX,$lastGyroY,$lastGyroZ,$lastPressure,$lastSpeed")
+                    w.newLine()
+                }
             }
             Sensor.TYPE_GYROSCOPE -> {
-                val omega = sqrt(event.values[0] * event.values[0] + event.values[1] * event.values[1] + event.values[2] * event.values[2])
+                lastGyroX = event.values[0]; lastGyroY = event.values[1]; lastGyroZ = event.values[2]
+                val omega = sqrt(lastGyroX * lastGyroX + lastGyroY * lastGyroY + lastGyroZ * lastGyroZ)
                 detector.onGyroscopeSample(omega, event.timestamp / 1_000_000)
             }
             Sensor.TYPE_PRESSURE -> {
-                detector.onPressureSample(event.values.firstOrNull() ?: return, event.timestamp / 1_000_000)
+                lastPressure = event.values.firstOrNull() ?: return
+                detector.onPressureSample(lastPressure, event.timestamp / 1_000_000)
             }
         }
     }
+
+    private var lastGyroX = 0f
+    private var lastGyroY = 0f
+    private var lastGyroZ = 0f
+    private var lastPressure = 0f
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
 
@@ -155,6 +182,32 @@ class SafetyManager(
         }
         manager.createNotificationChannel(channel)
     }
+
+    // ---- sensor data recording for model training ----
+
+    private var recordingWriter: java.io.BufferedWriter? = null
+    private var recordingFile: java.io.File? = null
+
+    override fun startRecording() {
+        if (recordingWriter != null) return
+        val dir = context.getExternalFilesDir("safety_data") ?: return
+        recordingFile = java.io.File(dir, "safety_${System.currentTimeMillis()}.csv")
+        recordingWriter = recordingFile!!.bufferedWriter()
+        recordingWriter!!.write("timestamp_ms,accel_x,accel_y,accel_z,gyro_x,gyro_y,gyro_z,pressure_pa,speed_mps")
+        recordingWriter!!.newLine()
+        logg.i("safety", "Recording started: ${recordingFile!!.name}")
+    }
+
+    override fun stopRecording() {
+        recordingWriter?.flush()
+        recordingWriter?.close()
+        recordingWriter = null
+        logg.i("safety", "Recording stopped")
+    }
+
+    override val isRecording: Boolean get() = recordingWriter != null
+
+    override val recordingFilePath: String? get() = recordingFile?.absolutePath
 
     // ---- countdown ----
 

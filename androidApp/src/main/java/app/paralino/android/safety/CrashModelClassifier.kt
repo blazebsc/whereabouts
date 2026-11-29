@@ -14,15 +14,26 @@ import kotlin.math.max
  * score ≥ 0.5 → normal 45 s countdown; score < 0.5 → extended 90 s countdown
  * (never skipped — the model is a filter, not a hard gate).
  */
-class CrashModelClassifier(context: Context) {
+class CrashModelClassifier(context: Context, modelPath: String? = null) {
 
     private val weights: FloatArray
     private val layerInfo: Map<String, LayerSpec>
 
     data class LayerSpec(val offset: Int, val count: Int, val shape: List<Int>)
 
+    companion object {
+        fun fromFile(context: Context, path: String): CrashModelClassifier {
+            // loads a downloaded model update from the files dir
+            return CrashModelClassifier(context, path)
+        }
+    }
+
     init {
-        val bytes = context.assets.open("crash_model_weights.bin").readBytes()
+        val bytes = if (modelPath != null) {
+            java.io.File(modelPath).readBytes()
+        } else {
+            context.assets.open("crash_model_weights.bin").readBytes()
+        }
         weights = FloatArray(bytes.size / 4) { i ->
             val b = bytes
             val bits = (b[i * 4].toInt() and 0xFF) or

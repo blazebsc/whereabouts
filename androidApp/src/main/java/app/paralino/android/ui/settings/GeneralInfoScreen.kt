@@ -136,6 +136,7 @@ fun GeneralInfoScreen(
         val scope = rememberCoroutineScope()
         val appUpdateManager = remember { GlobalContext.get().get<IAppUpdateManager>() }
         val safetyManager = remember { GlobalContext.get().get<ISafetyManager>() }
+        val countdown by safetyManager.countdownState.collectAsState()
         val appPrefs = remember { GlobalContext.get().get<AppPrefs>() }
         val updateStatus by appUpdateManager.updateState.collectAsState()
         var isCheckingUpdate by remember { mutableStateOf(false) }
@@ -208,6 +209,10 @@ fun GeneralInfoScreen(
                     }
                 }
 
+                countdown?.let { cd ->
+                    SosCountdownBanner(secondsLeft = cd.secondsLeft, reason = cd.reason, onImOk = { safetyManager.cancelCountdown() })
+                }
+                SosRecordingRow(safetyManager, context, scope)
                 SosSmsSettingsRow(
                     appPrefs = appPrefs,
                     context = context,
@@ -312,6 +317,42 @@ private fun SosSmsSettingsRow(appPrefs: AppPrefs, context: android.content.Conte
                     }) { Text("Save") }
                 }
             }
+        }
+    }
+}
+
+/** Safety data recording toggle + share for model retraining. */
+@Composable
+private fun SosRecordingRow(safetyManager: ISafetyManager, context: android.content.Context, scope: kotlinx.coroutines.CoroutineScope) {
+    var isRecording by remember { mutableStateOf(safetyManager.isRecording) }
+
+    SettingsActionItem(
+        name = if (isRecording) "Stop & share sensor recording" else "Record safety data",
+        description = if (isRecording) "Recording sensor data for training — tap to stop and share"
+        else "Record accelerometer/gyro data while driving to improve the model",
+        icon = CoreAppIcons.Sync.asPainterResource(),
+        type = if (isRecording) SettingsActionItemType.Loading else SettingsActionItemType.Link
+    ) {
+        if (isRecording) {
+            safetyManager.stopRecording()
+            isRecording = false
+            // share the CSV
+            val file = safetyManager.recordingFilePath?.let { java.io.File(it) }
+            if (file != null && file.exists() && file.length() > 0) {
+                val uri = androidx.core.content.FileProvider.getUriForFile(
+                    context, "${context.packageName}.fileprovider", file
+                )
+                val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                    type = "text/csv"
+                    putExtra(android.content.Intent.EXTRA_STREAM, uri)
+                    addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                context.startActivity(android.content.Intent.createChooser(intent, "Share safety data"))
+            }
+        } else {
+            safetyManager.startRecording()
+            isRecording = true
+            Toast.makeText(context, "Recording started — drive normally, tap to stop", Toast.LENGTH_SHORT).show()
         }
     }
 }

@@ -126,6 +126,7 @@ class AppPrefs(
         const val keyCheckInText = "prefs.device.checkInText"
         const val keyCheckInUntil = "prefs.device.checkInUntil"
         const val keyDrivingSamples = "prefs.device.drivingSpeedSamples"
+        const val keySafetyRecording = "prefs.device.safetyRecording"
         const val keyMapTilerStylesToken = "prefs.device.mapTilerStylesToken"
         const val keySelfHostServerUrl = "prefs.device.selfHost.serverUrl"
         const val keySelfHostProjectId = "prefs.device.selfHost.projectId"
@@ -843,6 +844,11 @@ class AppPrefs(
                 provider.userSettings.putString(keyDrivingSamples, value)
             }
         }
+
+    /** Safety sensor data recording for model training. */
+    var safetyRecording: Boolean
+        get() = provider.userSettings.getBoolean(keySafetyRecording, false)
+        set(value) = provider.userSettings.putBoolean(keySafetyRecording, value)
 
     /** Emergency contact numbers (comma-separated) texted on SOS/crash escalation. */
     /** Last device-status key pushed to the group (per group id), for change detection. */

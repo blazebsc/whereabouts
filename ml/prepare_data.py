@@ -18,6 +18,25 @@ already gated on impact + delta-v + stillness; the synthetic crashes must
 therefore also contain those signatures (they do: pulse + delta-v + post-
 impact stillness are part of the synthesis).
 """
+io
+import math
+import random
+import tarfile
+import urllib.request
+import numpy as np
+
+SEED = 42
+random.seed(SEED)
+np.random.seed(SEED)
+
+FS = 50                 # model sample rate (Hz) — matches real phone accelerometer
+WINDOW_SEC = 8          # 4 s pre-impact + 4 s post
+WINDOW = FS * WINDOW_SEC
+GRAVITY = 9.81
+
+WISDM_URL = "https://www.cis.fordham.edu/wisdm/includes/datasets/latest/WISDM_ar_latest.tar.gz"
+WISDM_LOCAL = "/tmp/opencode/wisdm.tar.gz"
+
 import io
 import math
 import random

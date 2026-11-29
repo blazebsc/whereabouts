@@ -18,4 +18,10 @@ interface ISafetyManager {
 
     /** User confirmed they're fine — cancels a pending crash escalation. */
     fun cancelCountdown()
+
+    /** Sensor data recording for model retraining. */
+    fun startRecording()
+    fun stopRecording()
+    val isRecording: Boolean
+    val recordingFilePath: String?
 }
