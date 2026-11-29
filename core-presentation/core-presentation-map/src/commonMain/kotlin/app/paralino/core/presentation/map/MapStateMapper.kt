@@ -356,7 +356,11 @@ class MapStateMapper(
                         previousState = previousStateForLocation
                     )
 
-                    val distanceFromMeText = distanceFromMeText(myLocation, location)
+                    val distanceFromMeText = if (location.deviceId == appPrefs.deviceId) {
+                        null // your own row — 54m of GPS jitter isn't interesting
+                    } else {
+                        distanceFromMeText(myLocation, location)
+                    }
 
                     GroupMemberItemStateWithOneLocation(
                         memberState = memberState,

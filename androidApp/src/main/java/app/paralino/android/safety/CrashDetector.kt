@@ -45,14 +45,32 @@ class CrashDetector(
 
     private var escalated = false
 
+    /** Gyroscope |ω| in rad/s — sustained rotation during the confirm window rejects (coaster). */
+    private var rotationActiveAt = 0L
+
+    /** Pressure samples (Pa) across the confirm window — altitude swing rejects (coaster hills). */
+    private var pressureAtImpact = Float.NaN
+
     /** GPS speed + position sample. Drives arming, delta-v and stillness. */
     fun onLocationSample(speedMps: Float, lat: Double, lng: Double, timeMs: Long) {
         if (escalated) return
+
+        // faster than highway — not driving (plane, train); disarm
+        if (speedMps > MAX_SPEED_MPS) {
+            disarm()
+            return
+        }
 
         // impact pending: confirm via delta-v + stillness
         if (impactAt != 0L) {
             val sinceImpact = timeMs - impactAt
             if (sinceImpact > CONFIRM_WINDOW_MS) {
+                resetImpact()
+                return
+            }
+
+            // sustained rotation since the impact — coaster ride, not a crash
+            if (timeMs - rotationActiveAt < ROTATION_SUSTAIN_MS) {
                 resetImpact()
                 return
             }
@@ -110,6 +128,32 @@ class CrashDetector(
     }
 
     /**
+     * Gyroscope magnitude |ω| in rad/s. Sustained rotation across the
+     * confirmation window rejects the impact — coaster loops/spins keep
+     * rotating; a car impact doesn't.
+     */
+    fun onGyroscopeSample(angularSpeedRadPerS: Float, timeMs: Long) {
+        rotationActiveAt = if (angularSpeedRadPerS > ROTATION_RAD_PER_S) timeMs else 0L
+    }
+
+    /** Barometer sample in Pa. Altitude swing across the confirm window rejects (coaster hills). */
+    fun onPressureSample(pressurePa: Float, timeMs: Long) {
+        if (impactAt == 0L) {
+            if (pressurePa.isNaN() || pressurePa <= 0) return
+            pressureAtImpact = pressurePa
+            return
+        }
+        if (pressureAtImpact.isNaN() || pressurePa <= 0) return
+
+        // ~8 Pa per meter near sea level; > 12m of altitude swing in the
+        // confirm window = not a car on a road
+        val altitudeDeltaM = (pressureAtImpact - pressurePa) / 8.0f
+        if (kotlin.math.abs(altitudeDeltaM) > ALTITUDE_SWING_M) {
+            resetImpact()
+        }
+    }
+
+    /**
      * Accelerometer magnitude (m/s²) including gravity, ~20-50Hz.
      * A sample far outside the driving band opens an impact window;
      * [onLocationSample] then confirms or rejects it.
@@ -122,6 +166,7 @@ class CrashDetector(
             speedBeforeImpact = lastSpeed
             impactLat = Double.NaN
             impactLng = Double.NaN
+            pressureAtImpact = Float.NaN
         }
     }
 
@@ -152,6 +197,8 @@ class CrashDetector(
         impactLat = Double.NaN
         impactLng = Double.NaN
         speedBeforeImpact = 0f
+        pressureAtImpact = Float.NaN
+        rotationActiveAt = 0L
     }
 
     private fun distanceMeters(lat1: Double, lng1: Double, lat2: Double, lng2: Double): Float {
@@ -171,6 +218,7 @@ class CrashDetector(
         const val ARM_DURATION_MS = 30_000L   // sustained driving before armed
         const val PARK_SPEED_MPS = 2f         // below this = not driving
         const val PARK_DURATION_MS = 60_000L
+        const val MAX_SPEED_MPS = 53.6f       // ~120 mph — faster than that isn't driving
 
         // impact
         const val IMPACT_G = 3.5f             // |a| >= 3.5g — well above potholes/curbs
@@ -182,6 +230,11 @@ class CrashDetector(
         // stillness
         const val STILLNESS_WINDOW_MS = 6_000L
         const val STILLNESS_DRIFT_M = 25f
+
+        // anti-coaster discriminators
+        const val ROTATION_RAD_PER_S = 1.0f   // sustained |ω| above this = spinning
+        const val ROTATION_SUSTAIN_MS = 3_000L
+        const val ALTITUDE_SWING_M = 12f      // barometer swing across confirm window
 
         const val GRAVITY = 9.81f
     }

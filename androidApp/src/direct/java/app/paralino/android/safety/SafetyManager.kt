@@ -56,9 +56,12 @@ class SafetyManager(
     private var lastLng = Double.NaN
 
     init {
-        // accelerometer for impact detection
-        sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)?.let {
-            sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME)
+        // accelerometer for impact detection + gyroscope/barometer for the
+        // anti-coaster discriminators (sustained rotation, altitude swings)
+        for (type in intArrayOf(Sensor.TYPE_ACCELEROMETER, Sensor.TYPE_GYROSCOPE, Sensor.TYPE_PRESSURE)) {
+            sensorManager.getDefaultSensor(type)?.let {
+                sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME)
+            }
         }
 
         // GPS speed + position from the app's own tracking pipeline
@@ -77,8 +80,19 @@ class SafetyManager(
     // ---- CrashDetector callbacks ----
 
     override fun onSensorChanged(event: SensorEvent) {
-        val magnitude = sqrt(event.values[0] * event.values[0] + event.values[1] * event.values[1] + event.values[2] * event.values[2])
-        detector.onAccelerometerSample(magnitude, event.timestamp / 1_000_000) // ns → ms
+        when (event.sensor.type) {
+            Sensor.TYPE_ACCELEROMETER -> {
+                val magnitude = sqrt(event.values[0] * event.values[0] + event.values[1] * event.values[1] + event.values[2] * event.values[2])
+                detector.onAccelerometerSample(magnitude, event.timestamp / 1_000_000) // ns → ms
+            }
+            Sensor.TYPE_GYROSCOPE -> {
+                val omega = sqrt(event.values[0] * event.values[0] + event.values[1] * event.values[1] + event.values[2] * event.values[2])
+                detector.onGyroscopeSample(omega, event.timestamp / 1_000_000)
+            }
+            Sensor.TYPE_PRESSURE -> {
+                detector.onPressureSample(event.values.firstOrNull() ?: return, event.timestamp / 1_000_000)
+            }
+        }
     }
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}

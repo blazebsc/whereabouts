@@ -9,8 +9,10 @@ import android.net.NetworkCapabilities
 import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.Build
+import android.telephony.SubscriptionManager
 import android.telephony.TelephonyManager
 import androidx.core.content.ContextCompat
+import app.paralino.core.logg
 import app.paralino.core.models.AppBuildConfig
 import app.paralino.core.provider.ConnectedWifi
 import app.paralino.core.provider.IConnectionStatusProvider
@@ -169,8 +171,27 @@ class ConnectionStatusProvider constructor(
             } else false
             if (!hasDangerousPermission && !hasSystemPermission) return null
 
-            val telephonyManager = context.getSystemService(Context.TELEPHONY_SERVICE) as TelephonyManager
-            return telephonyManager.networkOperatorName?.takeIf { it.isNotBlank() }
+            // dual SIM: label each INSTALLED subscription with its own name
+            // (displayName is what the user called it — "Skinny", "Spark" — and
+            // distinguishes MVNOs that share one radio network). Subscriptions
+            // without a slot are dormant eSIM profiles, not reachable lines.
+            val names = linkedSetOf<String>()
+            val subscriptionManager = context.getSystemService(SubscriptionManager::class.java)
+            val subs = subscriptionManager.activeSubscriptionInfoList.orEmpty()
+            for (sub in subs) {
+                if (sub.simSlotIndex < 0) continue // not installed in a slot
+                val label = sub.displayName?.toString()
+                    ?.takeIf { it.isNotBlank() }
+                    ?: sub.carrierName?.toString()?.takeIf { it != "No service" }
+                if (label != null) names.add(label)
+            }
+            if (names.isEmpty()) {
+                val telephonyManager = context.getSystemService(Context.TELEPHONY_SERVICE) as TelephonyManager
+                telephonyManager.networkOperatorName?.takeIf { it.isNotBlank() }?.let { names.add(it) }
+            }
+            val result = names.joinToString(" + ").takeIf { it.isNotBlank() }
+            logg.d("safety", "Carrier names computed: '$result' from ${subs.size} subs (slots: ${subs.map { it.simSlotIndex }})")
+            return result
         } catch (e: Exception) {
             return null
         }

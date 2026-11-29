@@ -42,18 +42,24 @@ class CrashDetectorTest {
         assertEquals(0, escalatedCount)
     }
 
-    /** the flagship false-positive: high G oscillations at speed, but the
-     *  ride keeps moving — no delta-v, no stillness */
+    /** the flagship false-positive: high G oscillations at speed, sustained
+     *  rotation, big altitude swings, and the ride keeps moving —
+     *  no delta-v, no stillness, spinning + climbing the whole time */
     @Test
     fun rollerCoaster_doesNotEscalate() {
         driveAt(12f, 35) // arm: ~43 km/h sustained
         assertTrue(detector.isArmed)
-        // 60s of coaster: violent G swings (0.2g..4g) while still moving 10-15 m/s
+        // 60s of coaster: violent G swings (0.2g..4g), spinning hard,
+        // climbing/dropping 40m per cycle, while still moving 10-15 m/s
         var g = 1.0f
+        var pressure = 101_325f
         repeat(120) {
             g = if (g > 2f) 0.3f else 3.8f // oscillate between near-freefall and 3.8g
             speed(if (g > 2f) 15f else 11f) // ride keeps moving
             accel(g)
+            detector.onGyroscopeSample(2.5f, now) // sustained rotation — spinning
+            pressure += if (it % 2 == 0) -160f else 160f // ±20m altitude swings
+            detector.onPressureSample(pressure, now)
             // position keeps changing fast (ride travels ~10m/500ms)
             tick(500)
             detector.onLocationSample(
