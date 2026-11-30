@@ -10,7 +10,14 @@ print("device:", device)
 
 
 class CrashCNN(nn.Module):
-    """1D-CNN over a (3, 400) sensor window @ 50 Hz. ~44K params.
+    """1D-CNN over a (3, 400) accelerometer window @ 50 Hz. ~44K params.
+
+    3 channels: accel xyz only. A 6-channel variant (accel+gyro) was tried
+    against this — gyro from vehicle-mounted IMUs (VZCrash peaks ~59 rad/s)
+    does not transfer to phone mounts and consistently WORSENED the
+    recall/neg_acc frontier (87-94% vs 97.3% neg_acc at 100% recall). The
+    6ch pipeline lives in prepare_data.py + git history; train slices the
+    6ch dataset to accel so the multisensor/S23 negatives still contribute.
 
     Channel sizes chosen by scale_experiment.py: the 4x variant gained
     +0.5 crash recall over the 11K model; the 16x variant overfit and
@@ -44,9 +51,9 @@ def main():
     torch.manual_seed(42)
     np.random.seed(42)
     data = np.load("/home/blake7/Documents/GitHub/paralino/ml/dataset.npz")
-    train_x = torch.from_numpy(data["train_x"])  # (N, 3, 200)
+    train_x = torch.from_numpy(data["train_x"][:, :3].copy())  # accel only — see CrashCNN docstring  # (N, 3, 200)
     train_y = torch.from_numpy(data["train_y"])
-    val_x = torch.from_numpy(data["val_x"])
+    val_x = torch.from_numpy(data["val_x"][:, :3].copy())  # accel only
     val_y = torch.from_numpy(data["val_y"])
     print(f"train {len(train_y)} ({sum(train_y).item()} crash)  val {len(val_y)} ({sum(val_y).item()} crash)")
 
@@ -102,19 +109,10 @@ def main():
     print("saved crash_cnn.pt")
 
     # export for Kotlin: flatten all weights into one binary + a JSON header.
-    # The decision threshold is baked in as a crash-logit bias offset: Kotlin
-    # fires at p' >= 0.5, which equals raw p >= 0.15 — the threshold sweep's
-    # knee (100% recall on 786 real held-out crashes, 97.3% neg accuracy).
-    # A missed crash is a safety failure; an extra false alarm is a dismissed
-    # countdown, so recall wins the trade. The saved .pt stays raw/unshifted.
-    DECISION_THRESHOLD = 0.15
-    import json, math
+    # RAW weights only — bake_threshold.py sweeps the val set and bakes the
+    # recall-favoring operating point afterwards (data-driven, not hardcoded).
+    import json
     state = model.state_dict()
-    # trigger when raw z1 - z0 >= log(t/(1-t)); Kotlin fires when z1' - z0 >= 0,
-    # so the offset is the NEGATIVE of the log-odds (log(t/(1-t)) is negative
-    # for t < 0.5 and must RAISE the crash logit)
-    with torch.no_grad():
-        state["head.4.bias"][1] -= math.log(DECISION_THRESHOLD / (1 - DECISION_THRESHOLD))
     layers = {}
     flat = np.array([], dtype=np.float32)
     for name, tensor in state.items():

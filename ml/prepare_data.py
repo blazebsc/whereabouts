@@ -1,61 +1,34 @@
 #!/usr/bin/env python3
-import io
 """
 Builds the crash-confirmation training set.
 
-Positive class  : synthesized vehicle-crash sensor windows built from the
-                  published FMVSS 208/214 crash-pulse corridors (real crash
-                  physics specs: 20-28 G haversine deceleration over 80-120 ms,
-                  vehicle structural ringing, mount low-pass, random phone
-                  orientation), embedded in simulated driving context.
-Negative classes: real phone motion (WISDM v1.1 — walking/jogging/stairs/
-                  sitting/standing at 20 Hz) + synthetic hard negatives
-                  (pothole, hard brake, phone drop, bumpy road, door slam —
-                  the exact false-positive set).
+Channels: 6 — accel xyz (m/s²) + gyro xyz (rad/s), (6, 400) @ 50 Hz.
 
-Output: train.pt / val.pt — dicts of windows (N,3,200 float32 @25 Hz) + labels.
+Positive class  : REAL crashes from VZCrash (100 Hz vehicle IMU, downsampled)
+                  with mount-softness augmentation (axis permute, low-pass,
+                  cross-axis bleed) to bridge vehicle-IMU → phone gap, plus a
+                  small set of synthesized FMVSS phone-mount pulses.
+Negative classes: VZCrash near-miss + normal-driving events (the hard set),
+                  real S23 phone recordings, synthetic hard negatives
+                  (pothole, hard brake, phone drop, bumpy road, door slam).
+
+WISDM is dropped: no gyroscope, and the detector only runs while driving.
 The model is a CONFIRMATION layer for the rule-based detector, which has
-already gated on impact + delta-v + stillness; the synthetic crashes must
-therefore also contain those signatures (they do: pulse + delta-v + post-
-impact stillness are part of the synthesis).
+already gated on impact + delta-v + stillness.
 """
-io
 import math
 import random
-import tarfile
-import urllib.request
 import numpy as np
 
 SEED = 42
 random.seed(SEED)
 np.random.seed(SEED)
 
-FS = 50                 # model sample rate (Hz) — matches real phone accelerometer
+FS = 50                 # model sample rate (Hz) — matches real phone sensors
 WINDOW_SEC = 8          # 4 s pre-impact + 4 s post
 WINDOW = FS * WINDOW_SEC
 GRAVITY = 9.81
-
-WISDM_URL = "https://www.cis.fordham.edu/wisdm/includes/datasets/latest/WISDM_ar_latest.tar.gz"
-WISDM_LOCAL = "/tmp/opencode/wisdm.tar.gz"
-
-import io
-import math
-import random
-import tarfile
-import urllib.request
-import numpy as np
-
-SEED = 42
-random.seed(SEED)
-np.random.seed(SEED)
-
-FS = 50                 # model sample rate (Hz) — matches real phone accelerometer
-WINDOW_SEC = 8          # 4 s pre-impact + 4 s post
-WINDOW = FS * WINDOW_SEC
-GRAVITY = 9.81
-
-WISDM_URL = "https://www.cis.fordham.edu/wisdm/includes/datasets/latest/WISDM_ar_latest.tar.gz"
-WISDM_LOCAL = "/tmp/opencode/wisdm.tar.gz"
+CH = 6                  # accel xyz + gyro xyz
 
 
 # ---------------------------------------------------------------- utilities
@@ -84,14 +57,61 @@ def add_gravity_and_noise(sig, rotation, noise_g=0.04):
 
 
 def downmix(sig):
-    """(N,3) → (3,N) transposed view for windowing."""
+    """(N,C) → (C,N) transposed view for windowing."""
     return sig.T.copy()
 
 
-def windows_from(signal_3xn, window=WINDOW, stride=WINDOW // 2):
+def gyro_context(n):
+    """Plausible phone gyro context: slow drift + sensor noise (rad/s)."""
+    t = np.arange(n) / FS
+    g = np.random.normal(0, 0.08, (n, 3))
+    g += 0.1 * np.sin(2 * np.pi * 0.3 * t + random.uniform(0, 6))[:, None]
+    return g
+
+
+def gyro_impact(n, pos, mag):
+    """Damped rotational transient at an impact (rad/s), like a phone being
+    knocked about in its mount."""
+    g = gyro_context(n)
+    tail = n - pos
+    for ax in range(3):
+        t = np.arange(tail) / FS
+        g[pos:, ax] += (mag * random.uniform(0.3, 1.0) * random.choice([-1, 1])
+                        * np.exp(-t / 0.15) * np.sin(2 * np.pi * random.uniform(8, 15) * t))
+    return g
+
+
+def augment_mount(acc, gyro):
+    """Simulate phone-mount effects on vehicle-IMU data: random axis
+    permutation with sign flips, soft-mount low-pass, cross-axis bleed,
+    and gyro AMPLITUDE scaling — the chassis IMU whips at tens of rad/s
+    in a crash (median peak 59 rad/s in VZCrash) while a phone in a mount
+    sees a fraction of that. Without the scale-down the model learns
+    "huge gyro = crash" and misses phone-scale crashes.
+    The low-pass kernel maxes at 3 samples (60 ms @ 50 Hz): a real mount
+    sits near 15-30 ms, and heavier smoothing erases the crash pulse."""
+    perm = random.sample(range(3), 3)
+    signs = [random.choice([-1, 1]) for _ in range(3)]
+
+    def xf(sig):
+        out = sig[:, perm] * signs
+        k = random.choice([1, 1, 2, 3])
+        if k > 1:
+            sm = np.zeros_like(out)
+            for i in range(k):
+                sm += np.roll(out, i, axis=0)
+            out = sm / k
+        bleed = random.uniform(0, 0.1)  # cross-axis leak
+        return out + bleed * np.roll(out, 1, axis=1)
+
+    gscale = random.uniform(0.1, 0.6)
+    return xf(acc), xf(gyro) * gscale
+
+
+def windows_from(signal_Cn, window=WINDOW, stride=WINDOW // 2):
     out = []
-    for start in range(0, len(signal_3xn[0]) - window + 1, stride):
-        out.append(signal_3xn[:, start:start + window])
+    for start in range(0, len(signal_Cn[0]) - window + 1, stride):
+        out.append(signal_Cn[:, start:start + window])
     return out
 
 
@@ -242,15 +262,13 @@ def load_wisdm():
 
 # ------------------------------------------------------------------ dataset
 def build_dataset():
-    wisdm = load_wisdm()
-
     train_x, train_y = [], []
     val_x, val_y = [], []
 
-    def add(sig_3xn, label, split="train"):
-        if sig_3xn.shape[0] > sig_3xn.shape[1]:
-            sig_3xn = sig_3xn.T  # (N, 3) row-oriented → (3, N)
-        for w in windows_from(sig_3xn):
+    def add(sig_Cn, label, split="train"):
+        if sig_Cn.shape[0] not in (3, 6) or sig_Cn.shape[0] > sig_Cn.shape[1]:
+            sig_Cn = sig_Cn.T  # (N, C) row-oriented → (C, N)
+        for w in windows_from(sig_Cn):
             (train_x if split == "train" else val_x).append(w)
             (train_y if split == "train" else val_y).append(label)
 
@@ -258,19 +276,9 @@ def build_dataset():
         cut = int(len(sig[0]) * train_frac)
         return sig[:, :cut], sig[:, cut:]
 
-    # ---- negatives: real WISDM daily-life motion (80/20 split per activity)
-    for activity, arr in wisdm.items():
-        # resample each axis independently (arr is (N,3))
-        sig = np.stack([resample(arr[:, ax], 20, FS) for ax in range(3)])  # (3,N)
-        tr, va = split_sig(sig)
-        for w in windows_from(tr):
-            train_x.append(w)
-            train_y.append(0)
-        for w in windows_from(va):
-            val_x.append(w)
-            val_y.append(0)
-
     # ---- negatives: synthetic hard negatives (the false-positive set)
+    # accel synthesized as before; gyro is plain context (negatives don't
+    # need event-correlated rotation)
     hard = [
         synth_pothole(driving_context(WINDOW_SEC)),
         synth_hard_brake(driving_context(WINDOW_SEC)),
@@ -280,10 +288,14 @@ def build_dataset():
     ]
     for i, sig in enumerate(hard):
         # jitter the context so no two are identical
-        add(sig + np.random.normal(0, 0.05 * GRAVITY, sig.shape), 0)
-        add(sig + np.random.normal(0, 0.05 * GRAVITY, sig.shape), 0, "val")
+        acc = sig + np.random.normal(0, 0.05 * GRAVITY, sig.shape)
+        ev6 = np.hstack([acc, gyro_context(len(acc))])
+        add(ev6.T, 0)
+        acc2 = sig + np.random.normal(0, 0.05 * GRAVITY, sig.shape)
+        ev6b = np.hstack([acc2, gyro_context(len(acc2))])
+        add(ev6b.T, 0, "val")
 
-    # ---- negatives: REAL driving data from the S23 (drive_home.csv)
+    # ---- negatives: REAL driving data from the S23 (6-channel CSVs)
     import csv as csv_mod
     for csv_file in ("drive_home.csv", "drive_trip.csv"):
         try:
@@ -291,14 +303,14 @@ def build_dataset():
             with open(csv_file) as f:
                 for r in csv_mod.DictReader(f):
                     try:
-                        rows.append([
-                            float(r["accel_x"]), float(r["accel_y"]), float(r["accel_z"])
-                        ])
+                        rows.append([float(r[c]) for c in
+                                     ("accel_x", "accel_y", "accel_z",
+                                      "gyro_x", "gyro_y", "gyro_z")])
                     except (ValueError, KeyError):
                         pass
             if len(rows) < WINDOW:
                 continue
-            sig = np.array(rows, dtype=np.float32).T  # (3, N)
+            sig = np.array(rows, dtype=np.float32).T  # (6, N)
             tr, va = split_sig(sig)
             for w in windows_from(tr):
                 train_x.append(w)
@@ -309,36 +321,99 @@ def build_dataset():
         except Exception:
             pass
 
+    # ---- negatives: REAL phone-in-vehicle (multisensor dataset, Galaxy S10
+    # on a windshield mount in a VW Golf). Accelerometer.csv is LINEAR accel
+    # in m/s² (gravity stripped) — add Gravity.csv back so the channels match
+    # everything else; gyro is rad/s. ~217 Hz → 50 Hz.
+    def load_multisensor():
+        import csv as csv_mod
+        import glob as glob_mod
+        events = []
+        for acc_fn in sorted(glob_mod.glob("multisensor/VW_Golf/urban/rec*_Accelerometer.csv")):
+            rec = acc_fn.replace("_Accelerometer.csv", "")
+            grv_fn = rec + "_Gravity.csv"
+            try:
+                def load_cols(fn):
+                    t, xyz = [], []
+                    with open(fn) as f:
+                        for r in csv_mod.DictReader(f):
+                            t.append(float(r["seconds_elapsed"]))
+                            xyz.append([float(r["x"]), float(r["y"]), float(r["z"])])
+                    return np.array(t), np.array(xyz, dtype=np.float32)
+
+                ta, acc_lin = load_cols(acc_fn)
+                tg, grav = load_cols(grv_fn)
+                # grid the faster stream onto the slower one's timestamps
+                total = np.stack([
+                    acc_lin[:, k] + np.interp(ta, tg, grav[:, k]) for k in range(3)
+                ], axis=1)  # (N, 3) m/s² incl. gravity
+                tg2, gyro = load_cols(rec + "_Gyroscope.csv")
+                gyro = np.stack([
+                    np.interp(ta, tg2, gyro[:, k]) for k in range(3)
+                ], axis=1)  # (N, 3) rad/s
+                # ~217 Hz → 50 Hz by block-averaging blocks of 4 (ceil-trimmed)
+                n = (len(total) // 4) * 4
+                ev6 = np.hstack([
+                    total[:n].reshape(-1, 4, 3).mean(axis=1),
+                    gyro[:n].reshape(-1, 4, 3).mean(axis=1),
+                ])
+                events.append(ev6)
+            except Exception as e:
+                print(f"  multisensor {rec}: skipped ({e})")
+        return events
+
+    ms_events = load_multisensor()
+    print(f"  multisensor: {len(ms_events)} events, "
+          f"{sum(len(e) for e in ms_events) / 50:.0f} s total")
+    for ev6 in ms_events:
+        tr, va = split_sig(ev6.T.copy())
+        for w in windows_from(tr):
+            train_x.append(w)
+            train_y.append(0)
+        for w in windows_from(va):
+            val_x.append(w)
+            val_y.append(0)
+
     # ---- VZCrash: REAL crashes + real near-miss/normal-driving negatives
-    # 100 Hz vehicle-mounted IMU in g, 16 s events; downsample to 50 Hz m/s².
-    # Crash windows are centered on the peak |accel| sample; negatives use
-    # strided windows. Validation split uses the dataset's own val files.
+    # 100 Hz vehicle-mounted IMU (accel in g, gyro in deg/s), 16 s events;
+    # downsample to 50 Hz (m/s², rad/s). Mount augmentation bridges the
+    # vehicle-IMU → phone gap. Crash windows are centered on the peak
+    # |accel| sample; negatives use strided windows. Validation uses the
+    # dataset's own val files.
     def vzcrash_events(split, max_neg_events=None):
         import glob as glob_mod
         import pyarrow as pa
         files = sorted(glob_mod.glob(f"vzcrash/data/{split}-*.parquet"))
         crashes, negs = [], []
-        for fp in files:
-            tbl = pq_read.read_table(fp, columns=["label", "gsensor"])
-            lab = np.asarray(tbl["label"].to_pylist(), dtype=np.int64)
-            col = tbl["gsensor"].combine_chunks()
+
+        def nested_events(col):
+            """list<fixed_size_list<float32,3>> → iterator of (N,3) arrays."""
+            col = col.combine_chunks()
+            if isinstance(col, pa.ChunkedArray):
+                col = pa.concat_arrays(col.chunks)
             try:
-                # list<fixed_size_list<float32,3>> — slice events via offsets
-                if isinstance(col, pa.ChunkedArray):
-                    col = pa.concat_arrays(col.chunks)
                 offs = np.asarray(col.offsets)
                 flat = (col.flatten().flatten()
                         .to_numpy(zero_copy_only=False)
                         .astype(np.float32).reshape(-1, 3))
-                events = ((flat[offs[i]:offs[i + 1]], i) for i in range(len(offs) - 1))
+                return ((flat[offs[i]:offs[i + 1]] for i in range(len(offs) - 1)), True)
             except Exception:
-                events = ((np.asarray(x, dtype=np.float32), i)
-                          for i, x in enumerate(tbl["gsensor"].to_pylist()))
-            for arr, i in events:
+                return ((np.asarray(x, dtype=np.float32) for x in col.to_pylist()), False)
+
+        for fp in files:
+            tbl = pq_read.read_table(fp, columns=["label", "gsensor", "gyro"])
+            lab = np.asarray(tbl["label"].to_pylist(), dtype=np.int64)
+            accs, _ = nested_events(tbl["gsensor"])
+            gyros, _ = nested_events(tbl["gyro"])
+            for i, (arr, garr) in enumerate(zip(accs, gyros)):
                 if arr.ndim != 2 or arr.shape[0] < WINDOW * 2:
                     continue
-                ev = (arr[0::2] + arr[1::2]) * 0.5 * GRAVITY  # 100→50 Hz, g→m/s²
-                (crashes if lab[i] == 0 else negs).append(ev)
+                if garr.shape != arr.shape:
+                    continue
+                acc = (arr[0::2] + arr[1::2]) * 0.5 * GRAVITY       # 100→50 Hz, g→m/s²
+                gyr = (garr[0::2] + garr[1::2]) * 0.5 * (math.pi / 180)  # deg/s → rad/s
+                ev6 = np.hstack([acc, gyr])  # (N, 6)
+                (crashes if lab[i] == 0 else negs).append(ev6)
         if max_neg_events is not None and len(negs) > max_neg_events:
             rng = random.Random(SEED)
             rng.shuffle(negs)
@@ -350,15 +425,23 @@ def build_dataset():
     def add_vzcrash(split, max_neg_events=None, frac=1.0):
         crashes, negs = vzcrash_events(split, max_neg_events)
         print(f"  vzcrash {split}: {len(crashes)} crash events, {len(negs)} negative events")
-        for ev in crashes:
-            pk = int(np.argmax(np.abs(ev).max(axis=1)))
-            start = min(max(0, pk - WINDOW // 2), len(ev) - WINDOW)
-            w = ev[start:start + WINDOW].T.copy()
+        # augmentation is TRAIN-ONLY: val stays clean so metrics are
+        # comparable across runs and measure standard VZCrash performance
+        for ev6 in crashes:
+            pk = int(np.argmax(np.abs(ev6[:, :3]).max(axis=1)))
+            start = min(max(0, pk - WINDOW // 2), len(ev6) - WINDOW)
+            w = ev6[start:start + WINDOW]
+            if split == "train" and random.random() <= 0.5:
+                acc, gyr = augment_mount(w[:, :3], w[:, 3:])
+                w = np.hstack([acc, gyr])
             if random.random() <= frac:
-                (train_x if split == "train" else val_x).append(w)
+                (train_x if split == "train" else val_x).append(w.T.copy())
                 (train_y if split == "train" else val_y).append(1)
-        for ev in negs:
-            for w in windows_from(ev.T.copy())[:2]:
+        for ev6 in negs:
+            if split == "train" and random.random() <= 0.5:
+                acc, gyr = augment_mount(ev6[:, :3], ev6[:, 3:])
+                ev6 = np.hstack([acc, gyr])
+            for w in windows_from(ev6.T.copy())[:2]:
                 if random.random() <= frac:
                     (train_x if split == "train" else val_x).append(w)
                     (train_y if split == "train" else val_y).append(0)
@@ -366,20 +449,20 @@ def build_dataset():
     add_vzcrash("train", max_neg_events=62000)
     add_vzcrash("validation", frac=0.15)  # sample val to keep the npz small
 
-    # ---- positives: synthetic phone-mount crash pulses (domain bridge —
-    # VZCrash IMUs are vehicle-mounted; the app runs on a phone)
+    # ---- positives: synthetic phone-mount crash pulses (extra domain bridge)
     for i in range(600):
         ctx = driving_context(WINDOW_SEC)
         pulse = crash_pulse()
-        # vary peak
-        sig = embed_impact(ctx, FS, pulse * random.uniform(0.8, 1.3))
-        add(sig + np.random.normal(0, 0.04 * GRAVITY, sig.shape), 1,
-            "val" if i % 5 == 0 else "train")
+        acc = embed_impact(ctx, FS, pulse * random.uniform(0.8, 1.3))
+        gyr = gyro_impact(len(acc), len(acc) // 2, random.uniform(2.0, 6.0))
+        ev6 = np.hstack([acc + np.random.normal(0, 0.04 * GRAVITY, acc.shape), gyr])
+        add(ev6.T, 1, "val" if i % 5 == 0 else "train")
 
     # ---- extra negatives: driving with NO event (context only)
     for i in range(200):
-        add(driving_context(WINDOW_SEC) + np.random.normal(0, 0.05 * GRAVITY, (WINDOW, 3)),
-            0, "val" if i % 5 == 0 else "train")
+        acc = driving_context(WINDOW_SEC) + np.random.normal(0, 0.05 * GRAVITY, (WINDOW, 3))
+        ev6 = np.hstack([acc, gyro_context(len(acc))])
+        add(ev6.T, 0, "val" if i % 5 == 0 else "train")
 
     # shuffle (train only)
     idx = list(range(len(train_x)))
