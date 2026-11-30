@@ -60,9 +60,11 @@ class SafetyManager(
 
     private val detector = CrashDetector { onSuspectedCrash() }
     private val classifier = run {
-        // prefer a downloaded model update over the bundled asset
+        // prefer a downloaded model update over the bundled asset — but only
+        // if its size matches the bundled spec (a wrong-size file would
+        // otherwise throw at score time, mid-incident)
         val updated = java.io.File(context.filesDir, "crash_model_update.bin")
-        if (updated.exists() && updated.length() > 0) {
+        if (updated.exists() && updated.length() == CrashModelUpdater.expectedBytes(context).toLong()) {
             try {
                 CrashModelClassifier.fromFile(context, updated.absolutePath)
             } catch (e: Exception) {
@@ -70,6 +72,9 @@ class SafetyManager(
                 CrashModelClassifier(context)
             }
         } else {
+            if (updated.exists()) {
+                logg.w("safety", "Downloaded model size mismatch — ignoring, using bundled")
+            }
             CrashModelClassifier(context)
         }
     }

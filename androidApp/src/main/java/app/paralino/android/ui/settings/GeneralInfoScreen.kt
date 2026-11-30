@@ -40,6 +40,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import app.paralino.android.BuildConfig
+import app.paralino.android.safety.CrashModelUpdater
 import app.paralino.android.safety.ISafetyManager
 import app.paralino.android.safety.SosReason
 import app.paralino.android.ui.main.MainAppState
@@ -213,6 +214,7 @@ fun GeneralInfoScreen(
                     SosCountdownBanner(secondsLeft = cd.secondsLeft, reason = cd.reason, onImOk = { safetyManager.cancelCountdown() })
                 }
                 SosRecordingRow(safetyManager, context, scope)
+                CrashModelRow(context, scope)
                 SosSmsSettingsRow(
                     appPrefs = appPrefs,
                     context = context,
@@ -354,5 +356,89 @@ private fun SosRecordingRow(safetyManager: ISafetyManager, context: android.cont
             isRecording = true
             Toast.makeText(context, "Recording started — drive normally, tap to stop", Toast.LENGTH_SHORT).show()
         }
+    }
+}
+
+/** Crash-model update row: pull from the default HF repo or a custom URL,
+ *  or reset to the bundled model. Swap takes effect on next app start. */
+@Composable
+private fun CrashModelRow(context: android.content.Context, scope: kotlinx.coroutines.CoroutineScope) {
+    var showDialog by remember { mutableStateOf(false) }
+    var url by remember { mutableStateOf(CrashModelUpdater.DEFAULT_MODEL_URL) }
+    var busy by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var isCustom by remember { mutableStateOf(CrashModelUpdater.hasCustomModel(context)) }
+
+    SettingsActionItem(
+        name = "Crash model",
+        description = if (isCustom) "Custom model installed (tap to manage)"
+        else "Bundled model (tap to check for updates or use a custom one)",
+        icon = CoreAppIcons.Sync.asPainterResource(),
+        type = SettingsActionItemType.Link
+    ) {
+        showDialog = true
+    }
+
+    if (showDialog) {
+        androidx.compose.material.AlertDialog(
+            onDismissRequest = { if (!busy) showDialog = false },
+            title = { Text("Crash model") },
+            text = {
+                Column {
+                    Text(
+                        if (isCustom) "A custom model is installed. It takes effect on app start."
+                        else "Using the bundled model. Download an update or paste any compatible model URL.",
+                        style = MaterialTheme.typography.body2
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    OutlinedTextField(
+                        value = url,
+                        onValueChange = { url = it },
+                        label = { Text("Model URL") },
+                        singleLine = true,
+                        enabled = !busy,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    message?.let {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(it, color = MaterialTheme.colors.error, style = MaterialTheme.typography.body2)
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = !busy && url.isNotBlank(),
+                    onClick = {
+                        busy = true
+                        message = null
+                        scope.launch {
+                            val error = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                CrashModelUpdater.downloadAndInstall(context, url.trim())
+                            }
+                            busy = false
+                            if (error == null) {
+                                isCustom = true
+                                message = "Installed. Takes effect on next app start."
+                            } else {
+                                message = error
+                            }
+                        }
+                    }
+                ) {
+                    Text(if (busy) "Downloading..." else "Download & use")
+                }
+            },
+            dismissButton = {
+                if (isCustom) {
+                    TextButton(enabled = !busy, onClick = {
+                        CrashModelUpdater.resetToBundled(context)
+                        isCustom = false
+                        message = "Reset to bundled. Takes effect on next app start."
+                    }) { Text("Reset to bundled") }
+                } else {
+                    TextButton(enabled = !busy, onClick = { showDialog = false }) { Text("Close") }
+                }
+            }
+        )
     }
 }
