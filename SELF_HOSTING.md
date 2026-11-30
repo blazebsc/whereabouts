@@ -126,9 +126,27 @@ connection that runs as a foreground service.
 ## App setup
 
 1. Install the APK (build `directDebug` or `directReleaseLocal`)
-2. Enter your server URL (the function's domain, e.g. `https://abc123.appwrite.global`)
+2. Enter your server URL (see below)
 3. The app fetches `/config` and self-configures
 4. Sign up, skip email verification (or configure SMTP in Appwrite)
+
+#### Which URL to enter
+
+The app fetches `GET {server-url}/config` on first launch. What that URL is
+depends on your backend:
+
+- **Self-hosted Appwrite behind your own domain/proxy** — the proxy host
+  that routes `/config` to the `api` function (e.g. `https://api.example.com`).
+- **Appwrite Cloud, no custom domain** — Cloud auto-provisions a proxy
+  domain per project: `https://<project-id>.<region>.appwrite.run`
+  (e.g. `https://6b028333001d3d145c31.syd.appwrite.run` — project id and
+  region are both visible in the console). `/config` on that host is served
+  by your function; no extra setup.
+
+To find the region: it's shown next to the project name in the Appwrite
+Console (e.g. `syd`). If `/config` returns an HTML error page, you have the
+wrong host — check for `rule_not_found` (no proxy rule for that host) vs
+`general_route_not_found` (host fine, wrong path).
 5. Create a group, start sharing
 
 ## What's unlimited
