@@ -5,9 +5,10 @@ import org.json.JSONObject
 import kotlin.math.max
 
 /**
- * On-device crash confirmation: a 1D-CNN (~11K params, 44KB) that scores an
+ * On-device crash confirmation: a 1D-CNN (~44K params, 171KB) that scores an
  * 8-second accelerometer window (3 × 400 @ 50 Hz) for crash likelihood.
- * Trained on synthesized FMVSS crash pulses vs WISDM real phone motion.
+ * Trained on 22.6K real verified crashes from the VZCrash dataset plus
+ * WISDM phone motion, real S23 recordings and synthetic phone-mount pulses.
  * Runs in <1 ms on any phone.
  *
  * Returns a probability [0, 1]. The caller gates the SOS escalation:
@@ -65,22 +66,22 @@ class CrashModelClassifier(context: Context, modelPath: String? = null) {
             input[800 + i] = window[i][2]
         }
 
-        // conv1: (3, 400) → (16, 200), k=5 s=2 p=2
-        val c1 = conv1d(input, 400, "conv.0.weight", "conv.0.bias", 3, 16, 5, 2, 2)
-        // maxpool(4): (16, 200) → (16, 50)
-        val mp = maxPool1d(c1, 200, 16, 4)
-        // conv2: (16, 50) → (32, 25), k=5 s=2 p=2
-        val c2 = conv1d(mp, 50, "conv.3.weight", "conv.3.bias", 16, 32, 5, 2, 2)
-        // adaptive avg pool: (32, 25) → (32, 8)
-        val pooled = adaptiveAvgPool(c2, 25, 32, 8)
-        // flatten → (256)
-        val flat = FloatArray(256)
-        for (ch in 0 until 32) for (i in 0 until 8) flat[ch * 8 + i] = pooled[ch * 8 + i]
-        // linear1: (256) → (32)
-        val l1 = linear(flat, "head.1.weight", "head.1.bias", 32, 256)
+        // conv1: (3, 400) → (32, 200), k=5 s=2 p=2
+        val c1 = conv1d(input, 400, "conv.0.weight", "conv.0.bias", 3, 32, 5, 2, 2)
+        // maxpool(4): (32, 200) → (32, 50)
+        val mp = maxPool1d(c1, 200, 32, 4)
+        // conv2: (32, 50) → (64, 25), k=5 s=2 p=2
+        val c2 = conv1d(mp, 50, "conv.3.weight", "conv.3.bias", 32, 64, 5, 2, 2)
+        // adaptive avg pool: (64, 25) → (64, 8)
+        val pooled = adaptiveAvgPool(c2, 25, 64, 8)
+        // flatten → (512)
+        val flat = FloatArray(512)
+        for (ch in 0 until 64) for (i in 0 until 8) flat[ch * 8 + i] = pooled[ch * 8 + i]
+        // linear1: (512) → (64)
+        val l1 = linear(flat, "head.1.weight", "head.1.bias", 64, 512)
         for (i in l1.indices) l1[i] = max(l1[i], 0f) // ReLU
-        // linear2: (32) → (2)
-        val logits = linear(l1, "head.4.weight", "head.4.bias", 2, 32)
+        // linear2: (64) → (2)
+        val logits = linear(l1, "head.4.weight", "head.4.bias", 2, 64)
 
         // softmax over [not-crash, crash]
         val expCrash = kotlin.math.exp(logits[1] - max(logits[0], logits[1]))

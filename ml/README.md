@@ -23,6 +23,14 @@ S23, and synthetic FMVSS phone-mount pulses as a domain bridge.
 - Input: (3, 400) float32 @ 50 Hz (8 seconds of 3-axis accelerometer)
 - Output: [not-crash, crash] logits
 
+## Decision threshold
+
+The exported weights bake in a recall-favoring operating point: a +1.735
+offset on the crash logit makes the runtime's argmax fire at raw
+p >= 0.15. At that threshold the model catches 100% of 786 real held-out
+crashes at 97.1% negative accuracy. False alarms cost a dismissible
+"I'm OK" countdown; missed crashes cost everything.
+
 ## Usage
 The model runs on-device in the Whereabouts app as a confirmation layer
 for the rule-based crash detector. The weights binary is loaded at init

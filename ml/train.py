@@ -10,24 +10,28 @@ print("device:", device)
 
 
 class CrashCNN(nn.Module):
-    """1D-CNN over a (3, 400) sensor window @ 50 Hz. ~55K params."""
+    """1D-CNN over a (3, 400) sensor window @ 50 Hz. ~44K params.
+
+    Channel sizes chosen by scale_experiment.py: the 4x variant gained
+    +0.5 crash recall over the 11K model; the 16x variant overfit and
+    lost recall."""
 
     def __init__(self):
         super().__init__()
         self.conv = nn.Sequential(
-            nn.Conv1d(3, 16, kernel_size=5, stride=2, padding=2),  # → (16, 200)
+            nn.Conv1d(3, 32, kernel_size=5, stride=2, padding=2),  # → (32, 200)
             nn.ReLU(),
-            nn.MaxPool1d(4),                                       # → (16, 50)
-            nn.Conv1d(16, 32, kernel_size=5, stride=2, padding=2), # → (32, 25)
+            nn.MaxPool1d(4),                                        # → (32, 50)
+            nn.Conv1d(32, 64, kernel_size=5, stride=2, padding=2),  # → (64, 25)
             nn.ReLU(),
-            nn.AdaptiveAvgPool1d(8),                               # → (32, 8)
+            nn.AdaptiveAvgPool1d(8),                                # → (64, 8)
         )
         self.head = nn.Sequential(
             nn.Flatten(),
-            nn.Linear(32 * 8, 32),
+            nn.Linear(64 * 8, 64),
             nn.ReLU(),
             nn.Dropout(0.3),
-            nn.Linear(32, 2),  # [not-crash, crash]
+            nn.Linear(64, 2),  # [not-crash, crash]
         )
 
     def forward(self, x):
@@ -35,6 +39,10 @@ class CrashCNN(nn.Module):
 
 
 def main():
+    # seeded + batch 256 / 12 epochs — the configuration scale_experiment.py
+    # validated at 99.75% crash recall (batch 64/20 epochs overfits to 98.6%)
+    torch.manual_seed(42)
+    np.random.seed(42)
     data = np.load("/home/blake7/Documents/GitHub/paralino/ml/dataset.npz")
     train_x = torch.from_numpy(data["train_x"])  # (N, 3, 200)
     train_y = torch.from_numpy(data["train_y"])
@@ -49,14 +57,14 @@ def main():
 
     model = CrashCNN().to(device)
     optimizer = torch.optim.AdamW(model.parameters(), lr=1e-3, weight_decay=1e-4)
-    scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=15)
+    scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=12)
 
     train_ds = TensorDataset(train_x, train_y)
-    train_loader = DataLoader(train_ds, batch_size=64, shuffle=True, drop_last=True)
+    train_loader = DataLoader(train_ds, batch_size=256, shuffle=True, drop_last=True)
 
-    best_acc = 0.0
+    best_score = 0.0
     best_state = None
-    for epoch in range(20):
+    for epoch in range(12):
         model.train()
         total_loss = 0.0
         for xb, yb in train_loader:
@@ -81,8 +89,11 @@ def main():
         print(f"epoch {epoch+1}: loss {total_loss/len(train_y):.4f}  "
               f"val_acc {val_acc:.3f}  crash_recall {crash_recall:.3f}  neg_acc {neg_acc:.3f}")
 
-        if crash_recall >= 0.95 and val_acc > best_acc:
-            best_acc = val_acc
+        # select by recall + neg_acc (the experiment's criterion) — val_acc
+        # alone picks low-recall epochs when negatives dominate the average
+        score = crash_recall + neg_acc
+        if score > best_score:
+            best_score = score
             best_state = {k: v.cpu().clone() for k, v in model.state_dict().items()}
 
     if best_state:
@@ -90,9 +101,20 @@ def main():
     torch.save(model.state_dict(), "/home/blake7/Documents/GitHub/paralino/ml/crash_cnn.pt")
     print("saved crash_cnn.pt")
 
-    # export for Kotlin: flatten all weights into one binary + a JSON header
-    import json
+    # export for Kotlin: flatten all weights into one binary + a JSON header.
+    # The decision threshold is baked in as a crash-logit bias offset: Kotlin
+    # fires at p' >= 0.5, which equals raw p >= 0.15 — the threshold sweep's
+    # knee (100% recall on 786 real held-out crashes, 97.3% neg accuracy).
+    # A missed crash is a safety failure; an extra false alarm is a dismissed
+    # countdown, so recall wins the trade. The saved .pt stays raw/unshifted.
+    DECISION_THRESHOLD = 0.15
+    import json, math
     state = model.state_dict()
+    # trigger when raw z1 - z0 >= log(t/(1-t)); Kotlin fires when z1' - z0 >= 0,
+    # so the offset is the NEGATIVE of the log-odds (log(t/(1-t)) is negative
+    # for t < 0.5 and must RAISE the crash logit)
+    with torch.no_grad():
+        state["head.4.bias"][1] -= math.log(DECISION_THRESHOLD / (1 - DECISION_THRESHOLD))
     layers = {}
     flat = np.array([], dtype=np.float32)
     for name, tensor in state.items():
