@@ -1,118 +1,127 @@
-<p align="center">
-  <img src="public/paralino-icon-1024-rounded.png" alt="Paralino logo" width="96" height="96" />
-</p>
-
-<h1 align="center">Paralino - More than Location Sharing</h1>
+<h1 align="center">Whereabouts</h1>
 
 <p align="center">
-  <img src="public/paralino_banner_github.jpg" alt="Paralino - More than location sharing" width="1200" />
+  A self-hostable, fully de-Googled fork of
+  <a href="https://github.com/paralino/paralino">Paralino</a> — end-to-end
+  encrypted family location sharing, plus a safety stack (SOS, crash
+  detection, place alerts) that runs entirely on <em>your</em> server.
 </p>
 
 <p align="center">
-<a href="https://paralino.com/">Website</a> | <a href="https://paralino.com/download">Download</a> | <a href="https://paralino.com/help">Docs</a> | <a href="https://portal.paralino.com/roadmap">Roadmap</a> | <a href="https://portal.paralino.com/changelog">Changelog</a>
+  <a href="https://github.com/blazebsc/whereabouts/releases">Download (Android APK)</a> |
+  <a href="SELF_HOSTING.md">Self-hosting guide</a> |
+  <a href="https://huggingface.co/blazebsc/whereabouts-crash-detection">Crash model</a>
 </p>
 
-Paralino is an end-to-end encrypted, privacy-focused, real-time location sharing and family safety app for Android and iOS.
+---
 
-Don't want to share with others? Use it for yourself in your personal space to track your own devices and record your own location history.
+## Why this fork
 
-## What Paralino offers
+Paralino is open source but its backend is a hosted service. Whereabouts
+makes the whole stack yours:
 
-### Groups & devices
+- **Your server, your data.** One Appwrite project is the entire backend.
+  Location, messages, alerts — all E2E encrypted, all stored where you put it.
+- **No third-party calls.** No Sentry, no GlitchTip, no Google services, no
+  analytics. Maps are MapLibre (self-hosted tiles or your MapTiler key).
+- **Single-URL setup.** The app asks for your server URL on first launch and
+  configures itself.
 
-- **[Real-time location](https://paralino.com/help/location-sharing/how-location-updates-work)**: continuous location updates with live device movement tracking.
-- **[Location history](https://paralino.com/help/location-history/introduction)**: track your own location history or share it with others. Use it to review your trips and recall specific moments in time.
-- **[Private groups](https://paralino.com/help/groups/create-join-group)**: create private groups for your family and friends to granularly control sharing in different social contexts.
-- **[Personal space](https://paralino.com/help/personal-space/introduction)**: a dedicated section in the app only for you and your devices. Use it to find your own devices, track your trips, review your own location history and more.
-- **Device status monitoring**: check speed, elevation, battery level, signal strength, etc. in real-time directly on the map.
-- **Multiple devices**: connect multiple devices like phones and tablets to the same account and share your location seamlessly from all of them.
+## What it does
 
-### Control & alerts
+Everything Paralino's de-Googled edition does — real-time location, E2EE
+groups, personal space, privacy zones, history, battery alerts — plus a
+safety stack built for the fork:
 
-- **[Full sharing control](https://paralino.com/help/location-sharing/sharing-data)**: you choose what, when, and with whom to share. Don't share battery level, skip including your speed, share only for 2 hours, only share approximate location, and many more granular controls.
-- **[Privacy zones](https://paralino.com/help/privacy-zones/introduction)**: create special areas on the map which will obscure your actual location and automatically switch to approximate sharing when you enter them.
-- **[Place alerts](https://paralino.com/help/places/place-notifications)**: create geofences and get alerts when someone from your group enters or leaves a specific place like home, work, school, etc.
-- **[Low battery alerts](https://paralino.com/help/location-sharing/battery-notifications)**: get alerts when someone's device is running low on battery.
-- **[Proper battery optimization](https://paralino.com/help/location-sharing/location-settings/)**: you control how hard you want Paralino to work in the background. Pick your performance profile and the app will do the rest.
-- **Rich push notifications**: get alerts when someone joins a group, starts sharing their location, has low battery, enters a predefined place, etc.
+### Safety
 
-### Privacy & trust
+- **SOS button** — one press alerts every group member (in-app + push) and
+  optionally texts pre-configured emergency numbers by SMS.
+- **Crash detection** — a three-layer stack, tuned to *not* cry wolf:
+  1. **Rule gates** arm only at driving speed, then require a G-impact,
+     a velocity drop (delta-v), and post-impact stillness — all together.
+     Shaking the phone, roller coasters, and potholes trip one gate, not four.
+  2. **A 44 KB on-device neural net** confirms the crash signature. Trained
+     on 22,603 real verified collisions ([VZCrash](https://huggingface.co/datasets/vzc-research-chapter/VZCrash),
+     CC-BY-NC) with real phone motion as negatives. At its shipped operating
+     point it catches 100% of 786 held-out real crashes.
+  3. **A full-screen "Are you OK?" countdown.** Dismiss with one tap; the
+     model can extend it, never cancel the alert. Ignoring it escalates to SOS.
+- **Place alerts** — geofence entry/exit notifications per group member.
+- **Check-ins** — share a status ("home safe") that rides the encrypted
+  device status for a set time.
+- **Driving reports, distance & ETA, device network info (dual-SIM aware).**
 
-- **[End-to-end encryption](https://paralino.com/architecture)**: your location and all related data are encrypted end-to-end, never leave your device in plain text, and only you and your family's devices can decrypt it.
-- **[Fully de-googled Android](https://paralino.com/help/general/de-googled-android-app)**: the dedicated APK edition contains no Google services, uses MapLibre for maps, [UnifiedPush](https://unifiedpush.org/) or direct WebSocket connections for push notifications, and native AOSP LocationManager for location tracking. Built-in app updates without the need for manual downloads when new versions are released.
-- **EU-based 🇪🇺**: built and hosted in the European Union.
-- **No ads, no tracking, no data selling**: your data stays yours.
+### Model updates
 
-## E2EE
+Settings → *Crash model* pulls improvements from the
+[model repo on Hugging Face](https://huggingface.co/blazebsc/whereabouts-crash-detection)
+by default. Any architecture-compatible model URL works — downloads are
+validated for size and loadability before they can ever activate, and
+*Reset to bundled* is one tap away.
 
-To check out how Paralino implements end-to-end encryption, please visit the [Architecture](https://paralino.com/architecture) page.
+### Help make the model better
 
-## Download
+Settings → *Record safety data* logs your accelerometer/gyro/pressure/GPS
+to a CSV while you drive (with an ongoing notification). Share the file,
+and real phone-mount driving data — the one thing no public dataset has —
+goes back into the next training run.
 
-- iOS ([App Store](https://apps.apple.com/app/id6736908747))
-- Android with Google Maps ([Google Play](https://play.google.com/store/apps/details?id=app.paralino.android))
+## Install (Android)
 
-### Android de-googled APK
+Grab the APK from [Releases](https://github.com/blazebsc/whereabouts/releases/latest)
+(`Whereabouts-latest.apk`). The app self-updates when your server's
+`APP_LATEST_VERSION_CODE` is bumped (see [SELF_HOSTING.md](SELF_HOSTING.md)).
 
-You can download the de-googled APK from the [Download](https://paralino.com/download) page, or directly from the [GitHub Releases](https://github.com/paralino/paralino/releases).
-
-Use this command to verify the signature of the APK:
-```bash
-apksigner verify -v --print-certs --min-sdk-version 29 ParalinoAndroidDirect.apk
+**SHA-256** signing certificate:
+```
+95:D7:50:2D:CF:B5:FD:A4:D9:97:DC:1E:BA:44:F8:2C:60:78:C3:B4:BB:29:49:5B:CD:2F:46:AF:45:8D:58:AB
 ```
 
-**SHA-256** signing certificate hash:
-```
-7C:36:87:CA:81:BC:A2:0C:32:09:5E:CE:AD:18:29:09:DC:50:87:03:6A:37:F0:77:2B:2D:9E:5D:85:91:41:DC
-```
+## Self-hosting
 
-## Modules & Architecture
+The short version: one Appwrite project + one function. Full walkthrough,
+env vars (`MAPTILER_TOKEN`, `APP_LATEST_VERSION_CODE`, `APP_DOWNLOAD_URL`),
+and the deployment flow in **[SELF_HOSTING.md](SELF_HOSTING.md)**.
 
-The project is structured as a modular Kotlin Multiplatform repository to maximize code reuse across Android and iOS. Besides business logic, the vast majority of the UI is also shared between the two platforms by Compose Multiplatform.
+## Building from source
 
-* **`androidApp`**: Android-specific module containing platform-specific implementations and build definitions.
-* **`iosApp`**: Xcode project containing a native iOS application based on Swift/SwiftUI and wrappers for Compose components.
-* **`shared`**: The central library linking the common KMP core directly into both the Android app and the iOS framework.
-* **`core-*`**: Shared core libraries containing general utilities, business logic, models, resources, UI components, etc.
-
-## Building & Running
-
-Before building Paralino locally, ensure you have the following IDEs installed on your system:
-
-- **Android Studio** (Quail 2026.1.1 or newer)
-- **Xcode** (26.5 or newer, required for iOS and running on macOS 26.5 or newer)
-
-### Clone the Repository Recursively
-Paralino utilizes several Git submodules, so clone the project recursively:
-
-```bash
-git clone --recursive https://github.com/paralino/paralino.git
-```
-
-### Running the Android Application
-To build and install the application onto an active Android emulator or physical device, either tap on the **Run** button in Android Studio or run the following command in the terminal:
+Kotlin Multiplatform: Android (fully functional) + iOS (shareable code,
+parity in progress).
 
 ```bash
-./gradlew :androidApp:installDirectReleaseLocal
+git clone https://github.com/blazebsc/whereabouts.git
+cd whereabouts
+./gradlew :androidApp:assembleDirectDebug   # debug APK (direct = de-Googled flavor)
+./gradlew :androidApp:installDirectDebug    # install on a connected device
 ```
 
-The **directReleaseLocal** build type is already configured to use your local keystore and requires zero project setup or configuration in order to have an optimized, locally built, fully functional APK installed on your device. Besides using your local keystore, there is no difference between _directReleaseLocal_ and the officially distributed de-googled APK.
+The debug build uses the `app.whereabouts.android.dev` application id and
+asks for your server URL on first launch. Release builds need a keystore —
+see `user.properties.example` for the expected keys.
 
-### iOS Application
-You can also run the iOS application directly through Xcode, but certain features like push notifications and background location tracking will not work since those are only available on approved production builds.
+### Machine learning
 
-## Contributing
+The crash-confirmation model lives in `ml/`: `prepare_data.py` builds the
+dataset (VZCrash real crashes + multisensor/S23 phone negatives + synthetic
+hard negatives), `train.py` trains and exports, `bake_threshold.py` tunes
+and bakes the recall-favoring decision threshold. A GPU is optional but
+quick. Current model: 44K params / 171 KB, Conv1d over a (3, 400) accel
+window at 50 Hz.
 
-Bug reports, feature ideas, and general feedback are very welcome.
-You can help by opening issues, sharing thoughts on [GitHub Discussions](https://github.com/paralino/paralino/discussions), or using our [feedback portal](https://portal.paralino.com).
+## Credits
 
-See [CONTRIBUTING](CONTRIBUTING.md) for details on how to report bugs, suggest enhancements, and get in touch.
-
-Paralino Android and iOS apps are open-source for the purpose of providing trust and transparency into the inner workings of the project.
-Considering that and due to a tightly planned [roadmap](https://portal.paralino.com/roadmap), external code contributions via pull requests are not enabled at this stage.
+- [Paralino](https://github.com/paralino/paralino) — the upstream project
+  (AGPL-3.0). Whereabouts is a fork; the original team did the heavy lifting.
+- [VZCrash](https://huggingface.co/datasets/vzc-research-chapter/VZCrash) —
+  the real-crash IMU dataset behind the model
+  ([paper](https://arxiv.org/abs/2606.06074), ITSC 2026).
+- [WISDM](https://www.cis.fordham.edu/wisdm/dataset.php) — real phone-motion
+  negatives.
+- [InterestingITS smartphone-in-vehicle dataset](https://huggingface.co/datasets/InterestingITS/smartphone_in_vehicle_multisensor) —
+  real Galaxy S10 in-vehicle negatives (CC-BY-4.0).
 
 ## License
 
-This project is licensed under the **[GNU Affero General Public License v3 (AGPL-3.0)](https://www.gnu.org/licenses/agpl-3.0.html)**.
-
-Google Play and the Google Play logo are trademarks of Google LLC. Apple, the Apple logo, and other Apple trademarks are trademarks of Apple Inc.
+**GNU Affero General Public License v3** — same as upstream. The crash model
+is trained on CC-BY-NC data; the weights and the app are non-commercial use.
