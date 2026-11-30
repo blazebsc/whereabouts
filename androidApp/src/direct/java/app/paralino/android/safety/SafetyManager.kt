@@ -122,7 +122,7 @@ class SafetyManager(
                 if (bufferFilled < windowBuffer.size) bufferFilled++
                 detector.onAccelerometerSample(magnitude, event.timestamp / 1_000_000)
                 recordingWriter?.let { w ->
-                    w.write("$ts,$x,$y,$z,$lastGyroX,$lastGyroY,$lastGyroZ,$lastPressure,$lastSpeed")
+                    w.write("$ts,$x,$y,$z,$lastGyroX,$lastGyroY,$lastGyroZ,$lastPressure,$lastSpeed,$lastLat,$lastLng")
                     w.newLine()
                 }
             }
@@ -193,12 +193,30 @@ class SafetyManager(
         val dir = context.getExternalFilesDir("safety_data") ?: return
         recordingFile = java.io.File(dir, "safety_${System.currentTimeMillis()}.csv")
         recordingWriter = recordingFile!!.bufferedWriter()
-        recordingWriter!!.write("timestamp_ms,accel_x,accel_y,accel_z,gyro_x,gyro_y,gyro_z,pressure_pa,speed_mps")
+        recordingWriter!!.write("timestamp_ms,accel_x,accel_y,accel_z,gyro_x,gyro_y,gyro_z,pressure_pa,speed_mps,lat,lng")
         recordingWriter!!.newLine()
+        showRecordingNotification()
         logg.i("safety", "Recording started: ${recordingFile!!.name}")
     }
 
+    private fun showRecordingNotification() {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        val notification = NotificationCompat.Builder(context, COUNTDOWN_CHANNEL_ID)
+            .setContentTitle("Recording safety data")
+            .setContentText("Sensor data is being logged for training")
+            .setSmallIcon(R.drawable.ic_notification_icon)
+            .setOngoing(true)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .build()
+        androidx.core.app.NotificationManagerCompat.from(context).notify(RECORDING_NOTIFICATION_ID, notification)
+    }
+
+    private fun dismissRecordingNotification() {
+        androidx.core.app.NotificationManagerCompat.from(context).cancel(RECORDING_NOTIFICATION_ID)
+    }
+
     override fun stopRecording() {
+        dismissRecordingNotification()
         recordingWriter?.flush()
         recordingWriter?.close()
         recordingWriter = null
@@ -341,5 +359,6 @@ class SafetyManager(
         const val CRASH_COUNTDOWN_SECONDS = 45
         const val COUNTDOWN_CHANNEL_ID = "sos_countdown_channel"
         const val COUNTDOWN_NOTIFICATION_ID = 4242
+        const val RECORDING_NOTIFICATION_ID = 4243
     }
 }
