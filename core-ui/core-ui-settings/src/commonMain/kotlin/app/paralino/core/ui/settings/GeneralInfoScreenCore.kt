@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -21,7 +22,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalUriHandler
@@ -29,7 +33,9 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import app.paralino.core.resources.moko.*
 import app.paralino.core.models.base.BackendResourceIDs
 import app.paralino.core.presentation.settings.SettingsActionItemType
@@ -59,6 +65,7 @@ fun GeneralInfoScreenCore(
 ) {
     MessageDispatcherEffect(vm, appState)
     val uiState by vm.uiState.collectAsState()
+    var showPrivacyDialog by remember { mutableStateOf(false) }
 
     val uriHandler = LocalUriHandler.current
     val focusManager = LocalFocusManager.current
@@ -86,21 +93,6 @@ fun GeneralInfoScreenCore(
             uriHandler.openUri(BackendResourceIDs.helpSupportUrl)
         }
         SettingsActionItem(
-            name = stringResource(MR.strings.setting_title_contactSupport),
-            icon = CoreAppIcons.Email.asPainterResource(),
-            tag = BackendResourceIDs.supportEmail
-        ) {
-            onContactSupport()
-        }
-        SettingsActionItem(
-            name = stringResource(MR.strings.setting_feedbackPortal_title),
-            icon = CoreAppIcons.ChatBubbleList.asPainterResource(),
-            type = SettingsActionItemType.Link,
-            tag = stringResource(MR.strings.setting_feedbackPortal_info)
-        ) {
-            uriHandler.openUri(BackendResourceIDs.feedbackPortalHome)
-        }
-        SettingsActionItem(
             name = stringResource(MR.strings.setting_feedbackChangelog_title),
             icon = CoreAppIcons.AssignmentList.asPainterResource(),
             type = SettingsActionItemType.Link
@@ -112,14 +104,7 @@ fun GeneralInfoScreenCore(
             icon = CoreAppIcons.PrivacyTip.asPainterResource(),
             type = SettingsActionItemType.Link
         ) {
-            uriHandler.openUri(BackendResourceIDs.privacyPolicyUrl)
-        }
-        SettingsActionItem(
-            name = stringResource(MR.strings.setting_title_terms),
-            icon = CoreAppIcons.PrivacyTip.asPainterResource(),
-            type = SettingsActionItemType.Link
-        ) {
-            uriHandler.openUri(BackendResourceIDs.termsOfUseUrl)
+            showPrivacyDialog = true
         }
         SettingsActionItem(
             name = stringResource(MR.strings.setting_title_libraries),
@@ -139,13 +124,44 @@ fun GeneralInfoScreenCore(
         ) {
             onShowOnboarding()
         }
-        SettingsActionItem(
-            name = stringResource(MR.strings.setting_title_errorReporting),
-            description = stringResource(MR.strings.setting_description_errorReporting),
-            icon = CoreAppIcons.Code.asPainterResource(),
-            type = SettingsActionItemType.Switch(uiState.isErrorReportingEnabled),
-            onClick = { vm.onEvent(GeneralInfoScreenStateUiEvent.ToggleCrashReporting) }
-        )
+
+        if (showPrivacyDialog) {
+            androidx.compose.ui.window.Dialog(onDismissRequest = { showPrivacyDialog = false }) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(24.dp)
+                ) {
+                    Text(
+                        text = "Why are you looking here?",
+                        style = MaterialTheme.typography.h6,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text(
+                        text = "We don't collect any data at all.",
+                        style = MaterialTheme.typography.body1
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "The app is open source — go look at the code!",
+                        style = MaterialTheme.typography.body1,
+                        color = MaterialTheme.colors.primary,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Spacer(modifier = Modifier.height(18.dp))
+                    Text(
+                        text = "OK",
+                        modifier = Modifier
+                            .align(Alignment.End)
+                            .clickable { showPrivacyDialog = false }
+                            .padding(8.dp),
+                        color = MaterialTheme.colors.primary,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
 
         extraItems()
 
