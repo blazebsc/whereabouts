@@ -26,3 +26,6 @@ androidApp/playStoreGoogle/release/
 androidApp/direct/release/
 androidApp/playStore/release/
 ml/dataset.npz
+
+# sensor recordings — contain GPS coordinates, never commit
+ml/*.csv

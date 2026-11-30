@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import io
 """
 Builds the crash-confirmation training set.
 
@@ -281,6 +282,32 @@ def build_dataset():
         # jitter the context so no two are identical
         add(sig + np.random.normal(0, 0.05 * GRAVITY, sig.shape), 0)
         add(sig + np.random.normal(0, 0.05 * GRAVITY, sig.shape), 0, "val")
+
+    # ---- negatives: REAL driving data from the S23 (drive_home.csv)
+    import csv as csv_mod
+    for csv_file in ("drive_home.csv", "drive_trip.csv"):
+        try:
+            rows = []
+            with open(csv_file) as f:
+                for r in csv_mod.DictReader(f):
+                    try:
+                        rows.append([
+                            float(r["accel_x"]), float(r["accel_y"]), float(r["accel_z"])
+                        ])
+                    except (ValueError, KeyError):
+                        pass
+            if len(rows) < WINDOW:
+                continue
+            sig = np.array(rows, dtype=np.float32).T  # (3, N)
+            tr, va = split_sig(sig)
+            for w in windows_from(tr):
+                train_x.append(w)
+                train_y.append(0)
+            for w in windows_from(va):
+                val_x.append(w)
+                val_y.append(0)
+        except Exception:
+            pass
 
     # ---- positives: crash pulses embedded in driving context
     for i in range(600):
