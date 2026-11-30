@@ -1,6 +1,8 @@
 package app.paralino.core.ui.settings
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Column
@@ -130,6 +132,7 @@ fun GeneralInfoScreenCore(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .background(MaterialTheme.colors.surface, RoundedCornerShape(16.dp))
                         .padding(24.dp)
                 ) {
                     Text(
@@ -144,7 +147,7 @@ fun GeneralInfoScreenCore(
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "The app is open source — go look at the code!",
+                        text = "The app is open source: go look at the code!",
                         style = MaterialTheme.typography.body1,
                         color = MaterialTheme.colors.primary,
                         fontWeight = FontWeight.SemiBold
