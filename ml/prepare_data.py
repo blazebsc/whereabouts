@@ -309,7 +309,65 @@ def build_dataset():
         except Exception:
             pass
 
-    # ---- positives: crash pulses embedded in driving context
+    # ---- VZCrash: REAL crashes + real near-miss/normal-driving negatives
+    # 100 Hz vehicle-mounted IMU in g, 16 s events; downsample to 50 Hz m/s².
+    # Crash windows are centered on the peak |accel| sample; negatives use
+    # strided windows. Validation split uses the dataset's own val files.
+    def vzcrash_events(split, max_neg_events=None):
+        import glob as glob_mod
+        import pyarrow as pa
+        files = sorted(glob_mod.glob(f"vzcrash/data/{split}-*.parquet"))
+        crashes, negs = [], []
+        for fp in files:
+            tbl = pq_read.read_table(fp, columns=["label", "gsensor"])
+            lab = np.asarray(tbl["label"].to_pylist(), dtype=np.int64)
+            col = tbl["gsensor"].combine_chunks()
+            try:
+                # list<fixed_size_list<float32,3>> — slice events via offsets
+                if isinstance(col, pa.ChunkedArray):
+                    col = pa.concat_arrays(col.chunks)
+                offs = np.asarray(col.offsets)
+                flat = (col.flatten().flatten()
+                        .to_numpy(zero_copy_only=False)
+                        .astype(np.float32).reshape(-1, 3))
+                events = ((flat[offs[i]:offs[i + 1]], i) for i in range(len(offs) - 1))
+            except Exception:
+                events = ((np.asarray(x, dtype=np.float32), i)
+                          for i, x in enumerate(tbl["gsensor"].to_pylist()))
+            for arr, i in events:
+                if arr.ndim != 2 or arr.shape[0] < WINDOW * 2:
+                    continue
+                ev = (arr[0::2] + arr[1::2]) * 0.5 * GRAVITY  # 100→50 Hz, g→m/s²
+                (crashes if lab[i] == 0 else negs).append(ev)
+        if max_neg_events is not None and len(negs) > max_neg_events:
+            rng = random.Random(SEED)
+            rng.shuffle(negs)
+            negs = negs[:max_neg_events]
+        return crashes, negs
+
+    import pyarrow.parquet as pq_read  # noqa: local alias for clarity
+
+    def add_vzcrash(split, max_neg_events=None, frac=1.0):
+        crashes, negs = vzcrash_events(split, max_neg_events)
+        print(f"  vzcrash {split}: {len(crashes)} crash events, {len(negs)} negative events")
+        for ev in crashes:
+            pk = int(np.argmax(np.abs(ev).max(axis=1)))
+            start = min(max(0, pk - WINDOW // 2), len(ev) - WINDOW)
+            w = ev[start:start + WINDOW].T.copy()
+            if random.random() <= frac:
+                (train_x if split == "train" else val_x).append(w)
+                (train_y if split == "train" else val_y).append(1)
+        for ev in negs:
+            for w in windows_from(ev.T.copy())[:2]:
+                if random.random() <= frac:
+                    (train_x if split == "train" else val_x).append(w)
+                    (train_y if split == "train" else val_y).append(0)
+
+    add_vzcrash("train", max_neg_events=62000)
+    add_vzcrash("validation", frac=0.15)  # sample val to keep the npz small
+
+    # ---- positives: synthetic phone-mount crash pulses (domain bridge —
+    # VZCrash IMUs are vehicle-mounted; the app runs on a phone)
     for i in range(600):
         ctx = driving_context(WINDOW_SEC)
         pulse = crash_pulse()

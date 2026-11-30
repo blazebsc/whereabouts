@@ -29,3 +29,7 @@ ml/dataset.npz
 
 # sensor recordings — contain GPS coordinates, never commit
 ml/*.csv
+
+# VZCrash dataset download (7.7 GB) — stays local, never in git
+ml/vzcrash/
+ml/crash_cnn.pt
