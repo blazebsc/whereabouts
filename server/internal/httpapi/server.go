@@ -73,6 +73,7 @@ func (s *Server) routeTable() map[string]http.HandlerFunc {
 		"POST /keys/personal_code":         s.requireUserWrap(s.handlePersonalCodeRestock),
 		"POST /personal_code/update":       s.requireUserWrap(s.handlePersonalCodeUpdate),
 		"POST /personal_code/delete":       s.requireUserWrap(s.handlePersonalCodeDelete),
+		"PUT /v2/user/devices":             s.requireUserWrap(s.handleUserDeviceRegister),
 		"POST /timed-share/create":         s.requireUserWrap(s.handleTimedShareCreate),
 		"POST /timed-share/read":           s.handleTimedShareReadPublic,
 		"POST /timed-share/stop":           s.requireUserWrap(s.handleTimedShareStop),

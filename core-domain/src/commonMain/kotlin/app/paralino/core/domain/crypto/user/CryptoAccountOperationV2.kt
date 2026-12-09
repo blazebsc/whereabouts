@@ -79,30 +79,15 @@ class CryptoAccountOperationV2(
         )
 
         // low-RAM devices can't allocate the preferred Argon2id memory —
-        // degrade to half memory / double rounds (same total cost) rather
-        // than fail. The actually-used alg is what gets persisted, so
+        // degrade to half memory / double rounds (same total cost) until it
+        // fits, floor 64MB. The actually-used alg is what gets persisted, so
         // decryption always reads the params that were really used.
-        val (masterKey, effectiveDataKDF) = try {
-            deriveUserMasterKey(
-                password = password,
-                userId = userId,
-                dataSalt = dataSalt,
-                alg = dataKDF
-            ) to dataKDF
-        } catch (e: CryptoException) {
-            if (!e.message.orEmpty().contains("insufficient memory", ignoreCase = true)) throw e
-            val reduced = dataKDF.copy(memoryMb = dataKDF.memoryMb / 2, rounds = dataKDF.rounds * 2)
-            logg.w(
-                tag = "crypto_account",
-                message = "Argon2id OOM at ${dataKDF.memoryMb}MB — degrading to ${reduced.memoryMb}MB/${reduced.rounds}r"
-            )
-            deriveUserMasterKey(
-                password = password,
-                userId = userId,
-                dataSalt = dataSalt,
-                alg = reduced
-            ) to reduced
-        }
+        val (masterKey, effectiveDataKDF) = deriveUserMasterKeyWithFallback(
+            password = password,
+            userId = userId,
+            dataSalt = dataSalt,
+            alg = dataKDF
+        )
         val encryptedPersonalKey = cryptoCore.encryptDataWithKey(
             data = newPersonalKey,
             key = masterKey
@@ -151,6 +136,38 @@ class CryptoAccountOperationV2(
         cryptoCore.verifyKeys(keys = keys, identityKeyPair = signatureKeyPair, key = masterKey)
 
         return keys
+    }
+
+    /** Halve memory / double rounds until the KDF fits in the device heap (floor 64MB). */
+    private suspend fun deriveUserMasterKeyWithFallback(
+        password: String,
+        userId: String,
+        dataSalt: String,
+        alg: KDFAlg
+    ): Pair<String, KDFAlg> {
+        var current = alg
+        while (true) {
+            try {
+                return deriveUserMasterKey(
+                    password = password,
+                    userId = userId,
+                    dataSalt = dataSalt,
+                    alg = current
+                ) to current
+            } catch (e: CryptoException) {
+                if (!e.message.orEmpty().contains("insufficient memory", ignoreCase = true)) throw e
+                val reduced = current.copy(
+                    memoryMb = (current.memoryMb / 2).coerceAtLeast(64),
+                    rounds = current.rounds * 2
+                )
+                if (reduced.memoryMb == current.memoryMb) throw e // floor reached, still OOM
+                logg.w(
+                    tag = "crypto_account",
+                    message = "Argon2id OOM at ${current.memoryMb}MB — degrading to ${reduced.memoryMb}MB/${reduced.rounds}r"
+                )
+                current = reduced
+            }
+        }
     }
 
     private suspend fun deriveUserMasterKey(

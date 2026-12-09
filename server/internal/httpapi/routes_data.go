@@ -319,3 +319,83 @@ func (s *Server) handleEventsAck(w http.ResponseWriter, r *http.Request) {
 	}
 	OK(w, map[string]any{"queued": true})
 }
+
+// PUT /v2/user/devices (updateUserDevice) — device registration, idempotent
+// per (ownerUserId, deviceId); preserves existing fields on update.
+func (s *Server) handleUserDeviceRegister(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.requireUser(w, r)
+	if !ok {
+		return
+	}
+	body, ok := decodeBody(w, r)
+	if !ok {
+		return
+	}
+	for _, k := range []string{"sessionId", "deviceId", "deviceType", "pushProvider"} {
+		if str(body, k) == "" {
+			Fail(w, http.StatusBadRequest, "validation_error", "Missing "+k)
+			return
+		}
+	}
+	deviceID := str(body, "deviceId")
+	existing, err := s.Docs.List("devices", []store.Query{
+		{Method: "equal", Attribute: "ownerUserId", Values: []any{user.ID}},
+		{Method: "equal", Attribute: "deviceId", Values: []any{deviceID}},
+		{Method: "limit", Values: []any{2}},
+	})
+	if err != nil {
+		Fail(w, http.StatusInternalServerError, "general_error", "Failed to read existing devices")
+		return
+	}
+	if len(existing) > 1 {
+		Fail(w, http.StatusConflict, "duplicate_device", "Multiple device documents for deviceId")
+		return
+	}
+
+	pushProviderConfig := any(nil)
+	if v, ok := body["updatePushProviderConfig"].(bool); ok && v {
+		if cfg, ok := body["pushProviderConfig"]; ok && cfg != nil {
+			if b, err := json.Marshal(cfg); err == nil {
+				pushProviderConfig = string(b)
+			}
+		}
+	} else if len(existing) == 1 {
+		pushProviderConfig = existing[0]["pushProviderConfig"]
+	}
+
+	var current map[string]any
+	if len(existing) == 1 {
+		current = existing[0]
+	}
+	get := func(k string) any {
+		if current != nil {
+			return current[k]
+		}
+		return nil
+	}
+	data := map[string]any{
+		"ownerUserId":          user.ID,
+		"sessionId":            str(body, "sessionId"),
+		"deviceId":             deviceID,
+		"deviceType":           str(body, "deviceType"),
+		"pushProvider":         str(body, "pushProvider"),
+		"pushProviderConfig":   pushProviderConfig,
+		"deviceData":           get("deviceData"),
+		"encryptedSenderKey":   get("encryptedSenderKey"),
+		"userKeyVersion":       get("userKeyVersion"),
+		"batteryAlertSettings": get("batteryAlertSettings"),
+		"pushTargetId":         get("pushTargetId"),
+	}
+
+	var doc map[string]any
+	if current != nil {
+		doc, err = s.Docs.Update("devices", current["$id"].(string), data)
+	} else {
+		doc, err = s.Docs.Create("devices", store.ToDocID(deviceID), data)
+	}
+	if err != nil {
+		Fail(w, http.StatusInternalServerError, "general_error", "Failed to register device")
+		return
+	}
+	OK(w, doc)
+}

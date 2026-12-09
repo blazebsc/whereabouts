@@ -246,7 +246,9 @@ func (s *Server) handleGroupCreate(w http.ResponseWriter, r *http.Request) {
 		_, _ = s.Docs.Create("personal_group_keys", store.ToDocID("pk"+groupID+"v"+itoa(pkv)+trunc(user.ID, 10)), pk)
 	}
 
-	OK(w, map[string]any{"groupId": groupID})
+	// the contract returns the DOCUMENT id (toDocId("g"+uuid)) — the client
+	// re-fetches the group row with it directly
+	OK(w, map[string]any{"groupId": store.ToDocID("g" + groupID)})
 }
 
 func trunc(s string, n int) string {
