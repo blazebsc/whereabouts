@@ -81,7 +81,8 @@ fun MainInputField(
             keyboardOptions = KeyboardOptions(
                 imeAction = imeAction,
                 keyboardType = keyboardType,
-                capitalization = capitalization
+                capitalization = capitalization,
+                autoCorrectEnabled = false
             ),
             keyboardActions = KeyboardActions {
                 if (imeAction == ImeAction.Next)
@@ -186,7 +187,8 @@ fun MainInputBasicField(
         keyboardOptions = KeyboardOptions(
             imeAction = imeAction,
             keyboardType = keyboardType,
-            capitalization = capitalization
+            capitalization = capitalization,
+            autoCorrectEnabled = false
         ),
         keyboardActions = KeyboardActions {
             if (imeAction == ImeAction.Next)
