@@ -23,64 +23,87 @@ type Server struct {
 // Mux builds the HTTP handler. Only the foundation routes are mounted in
 // this milestone; the remaining contract routes port incrementally behind
 // the same envelope.
+
+// routeTable — the explicit contract route map, shared by Mux() and the
+// function-execution dispatcher.
+func (s *Server) routeTable() map[string]http.HandlerFunc {
+	return map[string]http.HandlerFunc{
+		"GET /config":                          s.handleConfig,
+		"POST /api-test":                       s.handleAPITest,
+		"POST /login":                          s.handleLoginDetails,
+		"POST /account":                        s.handleAccountCreate,
+		"POST /account/sessions/email":         s.handleAccountLogin,
+		"POST /account/sessions":               s.handleCreateSession,
+		"GET /account":                         s.handleAccountGet,
+		"GET /account/sessions":                s.handleAccountSessionsList,
+		"DELETE /account/sessions/current":      s.handleAccountSessionDelete,
+		"PATCH /account/prefs":                 s.handleAccountPrefs,
+		"PATCH /account/password":              s.handleAccountPassword,
+		"POST /account/recovery":               s.handleStubOK,
+		"POST /account/verification":           s.handleStubOK,
+		"POST /keys/user":                      s.requireUserWrap(s.handleKeysUpdateUser),
+		"POST /v2/user/config":                 s.requireUserWrap(s.handleUserConfig),
+		"POST /groups":                         s.requireUserWrap(s.handleGroupCreate),
+		"DELETE /groups":                       s.requireUserWrap(s.handleGroupDelete),
+		"PATCH /groups":                        s.requireUserWrap(s.handleGroupUpdate),
+		"PUT /groups/block":                    s.requireUserWrap(s.handleGroupBlock),
+		"PUT /members":                         s.requireUserWrap(s.handleMemberCreate),
+		"PATCH /members":                       s.requireUserWrap(s.handleMemberUpdate),
+		"DELETE /members":                      s.requireUserWrap(s.handleMemberDelete),
+		"POST /location/group":                 s.requireUserWrap(s.handleLocationCreateGroup),
+		"POST /location/personal":              s.requireUserWrap(s.handleLocationCreatePersonal),
+		"DELETE /location/group":               s.requireUserWrap(s.handleLocationDeleteGroup),
+		"DELETE /location/personal":            s.requireUserWrap(s.handleLocationDeletePersonal),
+		"PATCH /location-upload/locations":      s.requireUserWrap(s.handleLocationPatch),
+		"POST /history-upload/history":          s.requireUserWrap(s.handleHistoryUpload),
+		"POST /history/group/read":              s.requireUserWrap(s.handleHistoryRead),
+		"POST /history/personal/read":           s.requireUserWrap(s.handleHistoryRead),
+		"PUT /places":                          s.requireUserWrap(s.handlePlaceCreate),
+		"PATCH /places":                        s.requireUserWrap(s.handlePlaceUpdate),
+		"DELETE /places":                       s.requireUserWrap(s.handlePlaceDelete),
+		"POST /keys/group":                     s.requireUserWrap(s.handleKeysUpdateGroup),
+		"POST /sos":                            s.requireUserWrap(s.handleSOS),
+		"POST /privacy-zone/create":             s.requireUserWrap(s.handlePrivacyZoneCreate),
+		"PATCH /privacy-zone/update":            s.requireUserWrap(s.handlePrivacyZoneUpdate),
+		"DELETE /privacy-zone/delete":           s.requireUserWrap(s.handlePrivacyZoneDelete),
+		"POST /personal-codes/restock":          s.requireUserWrap(s.handlePersonalCodeRestock),
+		"POST /timed-share/create":              s.requireUserWrap(s.handleTimedShareCreate),
+		"POST /timed-share/read":                s.handleTimedShareReadPublic,
+		"POST /timed-share/stop":                s.requireUserWrap(s.handleTimedShareStop),
+		"PATCH /timed-share/payload":            s.requireUserWrap(s.handleTimedShareUpdate),
+		"POST /ping/focus/member":               s.handleEventsAck,
+		"POST /ping/focus/group":                s.handleEventsAck,
+		"POST /ping/focus/device":               s.handleEventsAck,
+		"POST /ping/focus/space":                s.handleEventsAck,
+		"POST /ping/refresh/member":             s.handleEventsAck,
+		"POST /ping/refresh/device":             s.handleEventsAck,
+		"POST /ping/events/places":              s.handleEventsAck,
+		"POST /ping/events/battery/group":       s.handleEventsAck,
+		"POST /ping/events/battery/space":       s.handleEventsAck,
+		"POST /ping/events/status":              s.handleEventsAck,
+	}
+}
+
+// dispatch — serves a request through the route table (used by both Mux
+// and the function-execution bridge).
+func (s *Server) dispatch(w http.ResponseWriter, r *http.Request) {
+	routeKey := r.Method + " " + r.URL.Path
+	if h, ok := s.routeTable()[routeKey]; ok {
+		h(w, r)
+		return
+	}
+	Fail(w, http.StatusNotFound, "not_found", "No route: "+routeKey)
+}
+
 func (s *Server) Mux() http.Handler {
 	mux := http.NewServeMux()
-
-	mux.HandleFunc("GET /config", s.handleConfig)
-	mux.HandleFunc("POST /api-test", s.handleAPITest)
-	mux.HandleFunc("POST /login", s.handleLoginDetails)
-	mux.HandleFunc("POST /account", s.handleAccountCreate)
-	mux.HandleFunc("POST /account/sessions/email", s.handleAccountLogin)
-	mux.HandleFunc("POST /account/sessions", s.handleCreateSession)
-	mux.HandleFunc("GET /account", s.handleAccountGet)
-	mux.HandleFunc("GET /account/sessions", s.handleAccountSessionsList)
-	mux.HandleFunc("DELETE /account/sessions/current", s.handleAccountSessionDelete)
-	mux.HandleFunc("PUT /groups/block", s.requireUserWrap(s.handleGroupBlock))
-	mux.HandleFunc("PATCH /user/email", s.handleAccountChangeEmail)
-	mux.HandleFunc("PUT /v2/user/devices", s.requireUserWrap(s.handleUserDeviceUpdate))
-	mux.HandleFunc("POST /user/reset", s.requireUserWrap(s.handleAccountReset))
-	mux.HandleFunc("PATCH /account/email", s.handleAccountChangeEmail)
-	mux.HandleFunc("POST /history-upload/history", s.requireUserWrap(s.handleHistoryUpload))
-	mux.HandleFunc("POST /history/group/read", s.requireUserWrap(s.handleHistoryRead))
-	mux.HandleFunc("POST /history/personal/read", s.requireUserWrap(s.handleHistoryRead))
-	mux.HandleFunc("PUT /places", s.requireUserWrap(s.handlePlaceCreate))
-	mux.HandleFunc("PATCH /places", s.requireUserWrap(s.handlePlaceUpdate))
-	mux.HandleFunc("DELETE /places", s.requireUserWrap(s.handlePlaceDelete))
-	mux.HandleFunc("POST /keys/group", s.requireUserWrap(s.handleKeysUpdateGroup))
-	mux.HandleFunc("POST /sos", s.requireUserWrap(s.handleSOS))
-	mux.HandleFunc("POST /privacy-zone/create", s.requireUserWrap(s.handlePrivacyZoneCreate))
-	mux.HandleFunc("PATCH /privacy-zone/update", s.requireUserWrap(s.handlePrivacyZoneUpdate))
-	mux.HandleFunc("DELETE /privacy-zone/delete", s.requireUserWrap(s.handlePrivacyZoneDelete))
-	mux.HandleFunc("POST /personal-codes/restock", s.requireUserWrap(s.handlePersonalCodeRestock))
-	mux.HandleFunc("POST /ping/focus/member", s.handleEventsAck)
-	mux.HandleFunc("POST /ping/focus/group", s.handleEventsAck)
-	mux.HandleFunc("POST /ping/focus/device", s.handleEventsAck)
-	mux.HandleFunc("POST /ping/focus/space", s.handleEventsAck)
-	mux.HandleFunc("POST /ping/refresh/member", s.handleEventsAck)
-	mux.HandleFunc("POST /ping/refresh/device", s.handleEventsAck)
-	mux.HandleFunc("POST /ping/events/places", s.handleEventsAck)
-	mux.HandleFunc("POST /ping/events/battery/group", s.handleEventsAck)
-	mux.HandleFunc("POST /ping/events/battery/space", s.handleEventsAck)
-	mux.HandleFunc("POST /ping/events/status", s.handleEventsAck)
-	mux.HandleFunc("PATCH /account/prefs", s.handleAccountPrefs)
-	mux.HandleFunc("PATCH /account/password", s.handleAccountPassword)
-	mux.HandleFunc("POST /account/recovery", s.handleStubOK)
-	mux.HandleFunc("POST /account/verification", s.handleStubOK)
-	mux.HandleFunc("POST /keys/user", s.requireUserWrap(s.handleKeysUpdateUser))
-	mux.HandleFunc("POST /v2/user/config", s.requireUserWrap(s.handleUserConfig))
-	mux.HandleFunc("POST /groups", s.requireUserWrap(s.handleGroupCreate))
-	mux.HandleFunc("PUT /members", s.requireUserWrap(s.handleMemberCreate))
-	mux.HandleFunc("PATCH /members", s.requireUserWrap(s.handleMemberUpdate))
-	mux.HandleFunc("DELETE /members", s.requireUserWrap(s.handleMemberDelete))
-	mux.HandleFunc("POST /location/group", s.requireUserWrap(s.handleLocationCreateGroup))
-	mux.HandleFunc("POST /location/personal", s.requireUserWrap(s.handleLocationCreatePersonal))
-	mux.HandleFunc("DELETE /location/group", s.requireUserWrap(s.handleLocationDeleteGroup))
-	mux.HandleFunc("DELETE /location/personal", s.requireUserWrap(s.handleLocationDeletePersonal))
-	mux.HandleFunc("PATCH /location-upload/locations", s.requireUserWrap(s.handleLocationPatch))
+	for key, h := range s.routeTable() {
+		mux.HandleFunc(key, h)
+	}
+	mux.HandleFunc("POST /functions/api/executions", s.handleFunctionExecution)
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "version": s.Version})
 	})
-
 	return logMiddleware(mux)
 }
 

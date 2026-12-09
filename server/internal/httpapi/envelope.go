@@ -24,9 +24,12 @@ func Fail(w http.ResponseWriter, code int, errType, message string) {
 }
 
 func writeJSON(w http.ResponseWriter, status int, body any) {
+	// json.Marshal (not Encoder) — no trailing newline, which would corrupt
+	// the responseBody field when the client parses it
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(body)
+	b, _ := json.Marshal(body)
+	_, _ = w.Write(b)
 }
 
 // ReadBody decodes a JSON request body into T. The app sends JSON objects;
