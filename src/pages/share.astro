@@ -1,0 +1,106 @@
+---
+// Timed share viewer. The URL fragment (#) carries everything: endpoint,
+// project, share id and the decryption key. Fragments are never sent to any
+// server, so neither this site nor the backend can read the location.
+---
+<html>
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Whereabouts — shared location</title>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; margin: 0; background: #10141a; color: #e8eaed; }
+    main { max-width: 480px; margin: 0 auto; padding: 40px 20px; }
+    h1 { font-size: 1.3rem; font-weight: 600; }
+    .card { background: #1a2029; border-radius: 12px; padding: 20px; margin-top: 16px; }
+    .status { color: #9aa0a6; font-size: 0.95rem; }
+    .coords { font-size: 1.5rem; font-weight: 600; margin: 8px 0; }
+    .meta { color: #9aa0a6; font-size: 0.85rem; }
+    .updated { margin-top: 12px; font-size: 0.8rem; color: #5f6368; }
+    a { color: #8ab4f8; }
+    .maplink { display: inline-block; margin-top: 12px; }
+  </style>
+</head>
+<body>
+  <main id="app">
+    <h1>Whereabouts — shared location</h1>
+    <div class="card">
+      <p class="status" id="status">Opening share…</p>
+      <div id="details" hidden>
+        <div class="coords" id="coords">—</div>
+        <div class="meta" id="updated"></div>
+        <a class="maplink" id="maplink" href="#" target="_blank" rel="noopener">Open in maps</a>
+      </div>
+    </div>
+    <p class="status" style="margin-top: 16px; font-size: 0.8rem;">
+      This page decrypts the shared location locally in your browser. The key
+      stays in the part of the address after "#" which browsers never send to
+      any server.
+    </p>
+  </main>
+  <script is:inline type="module">
+    import _sodium from "https://cdn.jsdelivr.net/npm/libsodium-wrappers@0.7.15/+esm";
+    const statusEl = document.getElementById("status");
+    const detailsEl = document.getElementById("details");
+    const coordsEl = document.getElementById("coords");
+    const updatedEl = document.getElementById("updated");
+    const maplinkEl = document.getElementById("maplink");
+
+    const b64urlDecode = (s) => {
+      const b64 = s.replace(/-/g, "+").replace(/_/g, "/");
+      const bin = atob(b64 + "=".repeat((4 - (b64.length % 4)) % 4));
+      return Uint8Array.from(bin, (c) => c.charCodeAt(0));
+    };
+
+    async function main() {
+      await _sodium.ready;
+      const sodium = _sodium;
+
+      const frag = location.hash.slice(1);
+      if (!frag) { statusEl.textContent = "This link is incomplete (missing #fragment)."; return; }
+      let data;
+      try {
+        data = JSON.parse(new TextDecoder().decode(b64urlDecode(frag)));
+      } catch { statusEl.textContent = "This link is malformed."; return; }
+      if (!data.e || !data.p || !data.s || !data.k) { statusEl.textContent = "This link is incomplete."; return; }
+
+      async function poll() {
+        try {
+          const res = await fetch(data.e.replace(/\/v1\/?$/, "") + "/v1/functions/api/executions", {
+            method: "POST",
+            headers: { "X-Appwrite-Project": data.p, "Content-Type": "application/json" },
+            body: JSON.stringify({ path: "/timed-share/read", method: "POST", async: false, body: JSON.stringify({ shareId: data.s }) })
+          });
+          const execution = await res.json();
+          if (!execution.responseBody) { throw new Error(execution.message || "Share unavailable"); }
+          const inner = JSON.parse(execution.responseBody);
+          if (inner.data && inner.data.payload) {
+            const plain = sodium.crypto_aead_xchacha20poly1305_ietf_decrypt(
+              null, b64urlDecode(inner.data.payload).slice(24), null,
+              b64urlDecode(inner.data.payload).slice(0, 24), b64urlDecode(data.k)
+            );
+            const loc = JSON.parse(new TextDecoder().decode(plain));
+            if (loc.lat === 0 && loc.lng === 0) {
+              statusEl.textContent = "Waiting for the first location…";
+            } else {
+              statusEl.hidden = true; detailsEl.hidden = false;
+              coordsEl.textContent = loc.lat.toFixed(5) + ", " + loc.lng.toFixed(5);
+              updatedEl.textContent = "Updated " + new Date(loc.t).toLocaleTimeString() +
+                (loc.acc ? " (±" + Math.round(loc.acc) + " m)" : "");
+              maplinkEl.href = "https://www.openstreetmap.org/?mlat=" + loc.lat + "&mlon=" + loc.lng + "#map=16/" + loc.lat + "/" + loc.lng;
+            }
+          } else {
+            statusEl.textContent = inner.message || "This share has expired.";
+          }
+        } catch (e) {
+          statusEl.textContent = "Couldn't load the share: " + e.message;
+        }
+      }
+
+      await poll();
+      setInterval(poll, 15000);
+    }
+    main();
+  </script>
+</body>
+</html>
