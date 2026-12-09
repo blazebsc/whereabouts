@@ -21,50 +21,138 @@ func (s *Server) handleHistoryUpload(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	// contract = history.js historyUpload: deviceId + personalHistory +
+	// groupHistory batches; results report per-entry success/errors
 	var body struct {
-		Entries []struct {
-			LocationID        string `json:"locationId"`
-			DateIdentifier    string `json:"dateIdentifier"`
-			HistoryData       string `json:"historyData"`
-			HistoryKeyVersion string `json:"historyKeyVersion"`
-			MemberID          string `json:"memberId"`
-		} `json:"entries"`
-		GroupID string `json:"groupId"`
+		DeviceID string `json:"deviceId"`
+		Personal struct {
+			Entries      []historyEntry `json:"entries"`
+			RetryEntries []historyEntry `json:"retryEntries"`
+			Keys         []historyKey   `json:"keys"`
+			RetryKeys    []historyKey   `json:"retryKeys"`
+		} `json:"personalHistory"`
+		Group []struct {
+			GroupID          string            `json:"groupId"`
+			LocationID       string            `json:"locationId"`
+			Entries          []historyEntry    `json:"entries"`
+			RetryEntries     []historyEntry    `json:"retryEntries"`
+			HistoryKeys      []groupHistoryKey `json:"historyKeys"`
+			RetryHistoryKeys []groupHistoryKey `json:"retryHistoryKeys"`
+		} `json:"groupHistory"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || len(body.Entries) == 0 {
-		Fail(w, http.StatusBadRequest, "validation_error", "Missing entries")
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		Fail(w, http.StatusBadRequest, "validation_error", "Invalid JSON")
 		return
 	}
-	count := 0
-	for _, e := range body.Entries {
-		if e.LocationID == "" || e.DateIdentifier == "" {
+	if body.DeviceID == "" {
+		Fail(w, http.StatusBadRequest, "validation_error", "Missing deviceId")
+		return
+	}
+	personalResult := map[string]any{"uploadedEntries": []any{}, "uploadedHistoryKeys": []any{}, "errors": []any{}}
+	groupResult := map[string]any{"uploadedEntries": []any{}, "uploadedHistoryKeys": []any{}, "errors": []any{}}
+
+	upsert := func(table, docID string, data map[string]any) bool {
+		if _, err := s.Docs.Create(table, docID, data); err == nil {
+			return true
+		}
+		_, err := s.Docs.Update(table, docID, data)
+		return err == nil
+	}
+
+	for _, e := range append(body.Personal.Entries, body.Personal.RetryEntries...) {
+		if e.DateIdentifier == "" || e.HistoryData == "" {
 			continue
 		}
-		data := map[string]any{
-			"locationId":        e.LocationID,
+		docID := store.ToDocID("ph" + body.DeviceID + e.DateIdentifier)
+		if upsert("personal_history", docID, map[string]any{
+			"ownerUserId":       user.ID,
+			"deviceId":          body.DeviceID,
 			"dateIdentifier":    e.DateIdentifier,
 			"historyData":       e.HistoryData,
 			"historyKeyVersion": e.HistoryKeyVersion,
-			"ownerUserId":       user.ID,
+		}) {
+			personalResult["uploadedEntries"] = append(personalResult["uploadedEntries"].([]any), e.PendingUploadID)
 		}
-		table := "personal_history"
-		docID := store.ToDocID("h" + e.LocationID + e.DateIdentifier)
-		if body.GroupID != "" {
-			table = "group_history"
-			data["groupId"] = body.GroupID
-			data["memberUserId"] = e.MemberID
+	}
+	for _, k := range append(body.Personal.Keys, body.Personal.RetryKeys...) {
+		if k.HistoryKeyVersion == "" || k.EncryptedHistoryKey == "" {
+			continue
 		}
-		if _, err := s.Docs.Create(table, docID, data); err != nil {
-			if _, err := s.Docs.Update(table, docID, data); err != nil {
+		docID := store.ToDocID("phk" + user.ID[:min(10, len(user.ID))] + k.HistoryKeyVersion[:min(20, len(k.HistoryKeyVersion))])
+		if upsert("personal_history_keys", docID, map[string]any{
+			"ownerUserId":         user.ID,
+			"historyKeyVersion":   k.HistoryKeyVersion,
+			"userKeyVersion":      k.UserKeyVersion,
+			"encryptedHistoryKey": k.EncryptedHistoryKey,
+		}) {
+			personalResult["uploadedHistoryKeys"] = append(personalResult["uploadedHistoryKeys"].([]any), k.HistoryKeyVersion)
+		}
+	}
+	for _, g := range body.Group {
+		if g.GroupID == "" || g.LocationID == "" {
+			continue
+		}
+		if _, err := s.Docs.Get("locations", g.LocationID); err != nil {
+			groupResult["errors"] = append(groupResult["errors"].([]any), map[string]any{
+				"groupId": g.GroupID, "key": g.LocationID,
+				"error": map[string]any{"type": "not_found", "message": "Location not found", "code": 404},
+			})
+			continue
+		}
+		for _, e := range append(g.Entries, g.RetryEntries...) {
+			if e.DateIdentifier == "" || e.HistoryData == "" {
 				continue
 			}
+			docID := store.ToDocID("gh" + g.LocationID[:min(20, len(g.LocationID))] + e.DateIdentifier)
+			if upsert("group_history", docID, map[string]any{
+				"locationId":        g.LocationID,
+				"deviceId":          body.DeviceID,
+				"memberUserId":      user.ID,
+				"groupId":           g.GroupID,
+				"dateIdentifier":    e.DateIdentifier,
+				"historyData":       e.HistoryData,
+				"historyKeyVersion": e.HistoryKeyVersion,
+			}) {
+				groupResult["uploadedEntries"] = append(groupResult["uploadedEntries"].([]any), e.PendingUploadID)
+			}
 		}
-		count++
+		for _, k := range append(g.HistoryKeys, g.RetryHistoryKeys...) {
+			if k.MemberID == "" || k.HistoryKeyVersion == "" || k.EncryptedHistoryKey == "" {
+				continue
+			}
+			if upsert("group_history_keys", store.NewID(), map[string]any{
+				"groupId":             g.GroupID,
+				"memberId":            k.MemberID,
+				"memberUserId":        user.ID,
+				"ownerUserId":         user.ID,
+				"historyKeyVersion":   k.HistoryKeyVersion,
+				"encryptedHistoryKey": k.EncryptedHistoryKey,
+			}) {
+				groupResult["uploadedHistoryKeys"] = append(groupResult["uploadedHistoryKeys"].([]any), k.HistoryKeyVersion)
+			}
+		}
 	}
-	OK(w, map[string]any{"uploaded": count})
+	OK(w, map[string]any{"personalResult": personalResult, "groupResult": groupResult})
 }
 
-// POST /history/group/read + /history/personal/read — read by date range
+type historyEntry struct {
+	PendingUploadID   string `json:"pendingUploadId"`
+	DateIdentifier    string `json:"dateIdentifier"`
+	HistoryData       string `json:"historyData"`
+	HistoryKeyVersion string `json:"historyKeyVersion"`
+}
+
+type historyKey struct {
+	HistoryKeyVersion   string `json:"historyKeyVersion"`
+	EncryptedHistoryKey string `json:"encryptedHistoryKey"`
+	UserKeyVersion      any    `json:"userKeyVersion"`
+}
+
+type groupHistoryKey struct {
+	historyKey
+	MemberID string `json:"memberId"`
+}
+
 func (s *Server) handleHistoryRead(w http.ResponseWriter, r *http.Request) {
 	_, ok := s.requireUser(w, r)
 	if !ok {

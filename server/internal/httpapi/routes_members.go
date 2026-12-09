@@ -256,14 +256,14 @@ func (s *Server) handleLocationCreateGroup(w http.ResponseWriter, r *http.Reques
 	deviceKeyVersion := latest + 1
 
 	loc := map[string]any{
-		"deviceId":        deviceID,
-		"groupId":         groupID,
-		"groupKeyVersion": groupKeyVersion,
+		"deviceId":         deviceID,
+		"groupId":          groupID,
+		"groupKeyVersion":  groupKeyVersion,
 		"deviceKeyVersion": deviceKeyVersion,
-		"deviceData":      body["deviceData"],
-		"locationData":    body["locationData"],
-		"locationHistory": nil,
-		"status":          status,
+		"deviceData":       body["deviceData"],
+		"locationData":     body["locationData"],
+		"locationHistory":  nil,
+		"status":           status,
 	}
 	docID := store.ToDocID("loc" + deviceID + itoa(int(deviceKeyVersion)))
 	doc, err := s.Docs.Create("locations", docID, loc)
@@ -287,16 +287,38 @@ func (s *Server) handleLocationCreateGroup(w http.ResponseWriter, r *http.Reques
 		s.Docs.Update("group_members", members[0]["$id"].(string), memberUpdates)
 	}
 
-	// device key doc
-	dk := map[string]any{
-		"groupId":          groupID,
-		"memberUserId":     user.ID,
-		"ownerUserId":      user.ID,
-		"locationId":       locationID,
-		"deviceKeyVersion": deviceKeyVersion,
-		"deviceData":       body["deviceData"],
+	// device keys: one per member sender key the client sends (body.keys) —
+	// matches locationCreateGroup.js; the app reads these back to encrypt
+	// location payloads
+	keys, _ := body["keys"].([]any)
+	if len(keys) == 0 {
+		// fall back to a self key so the creator can always upload
+		keys = []any{map[string]any{
+			"userId":             user.ID,
+			"memberKeyVersion":   num(body, "groupKeyVersion"),
+			"encryptedSenderKey": body["encryptedSenderKey"],
+		}}
 	}
-	_, _ = s.Docs.Create("group_device_keys", store.ToDocID("dk"+trunc(groupID, 10)+trunc(deviceID, 10)+"v"+itoa(int(deviceKeyVersion))), dk)
+	for _, k := range keys {
+		kk, ok := k.(map[string]any)
+		if !ok {
+			continue
+		}
+		kUserID := str(kk, "userId")
+		encSender, _ := kk["encryptedSenderKey"].(string)
+		if kUserID == "" || encSender == "" {
+			continue
+		}
+		_, _ = s.Docs.Create("group_device_keys", store.ToDocID("dk"+trunc(groupID, 10)+trunc(kUserID, 10)+"v"+itoa(int(deviceKeyVersion))), map[string]any{
+			"groupId":            groupID,
+			"memberUserId":       kUserID,
+			"ownerUserId":        user.ID,
+			"locationId":         locationID,
+			"memberKeyVersion":   num(kk, "memberKeyVersion"),
+			"deviceKeyVersion":   deviceKeyVersion,
+			"encryptedSenderKey": encSender,
+		})
+	}
 
 	OK(w, map[string]any{"locationId": locationID, "deviceKeyVersion": deviceKeyVersion})
 }
@@ -318,15 +340,15 @@ func (s *Server) handleLocationCreatePersonal(w http.ResponseWriter, r *http.Req
 		return
 	}
 	loc := map[string]any{
-		"deviceId":        deviceID,
-		"ownerUserId":     user.ID,
-		"groupId":         "",
-		"groupKeyVersion": 0,
+		"deviceId":         deviceID,
+		"ownerUserId":      user.ID,
+		"groupId":          "",
+		"groupKeyVersion":  0,
 		"deviceKeyVersion": 1,
-		"deviceData":      body["deviceData"],
-		"locationData":    body["locationData"],
-		"locationHistory": nil,
-		"status":          body["status"],
+		"deviceData":       body["deviceData"],
+		"locationData":     body["locationData"],
+		"locationHistory":  nil,
+		"status":           body["status"],
 	}
 	docID := store.ToDocID("ploc" + deviceID)
 	doc, err := s.Docs.Create("personal_locations", docID, loc)
