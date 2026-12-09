@@ -64,6 +64,10 @@ export async function serverConfig({ res }) {
     bulkLocationApiThreshold: 3,
     planGracePeriodFallbackSeconds: 43200,
     defaultPremiumPlan: "free",
+    // email signup/convert is a self-hosted default: no SMTP is required for
+    // verification to be skipped, and without this flag release builds
+    // (isDevMode=false) hide every email-account option
+    emailEnabled: true,
     plans: PLANS,
     ...(latestVersionCode > 0 && appDownloadUrl
       ? {

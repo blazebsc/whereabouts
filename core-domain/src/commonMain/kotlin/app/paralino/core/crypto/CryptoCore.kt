@@ -133,13 +133,13 @@ class CryptoCore(
             kdf = KDFType.ARGON2ID.key,
             memoryMb = when(mode) {
                 PasswordHashingMode.FAST -> 32L
-                PasswordHashingMode.NORMAL -> 64L
-                PasswordHashingMode.SLOW -> 128L
+                PasswordHashingMode.NORMAL -> 128L
+                PasswordHashingMode.SLOW -> 512L
             },
             rounds = when(mode) {
                 PasswordHashingMode.FAST -> 2
-                PasswordHashingMode.NORMAL -> 3
-                PasswordHashingMode.SLOW -> 5
+                PasswordHashingMode.NORMAL -> 8
+                PasswordHashingMode.SLOW -> 48
             },
             keyBytes = 32
         )

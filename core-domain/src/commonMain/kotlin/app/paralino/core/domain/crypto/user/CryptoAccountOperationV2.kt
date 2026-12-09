@@ -10,7 +10,9 @@ import app.paralino.core.crypto.SimpleKeyPairData
 import app.paralino.core.crypto.UserAuthDerivedKeyV2
 import app.paralino.core.models.raw.SchemeVersion
 import app.paralino.core.models.raw.UserCryptoKeyRaw
+import app.paralino.core.logg
 import app.paralino.core.utils.BaseRemoteModule
+import app.paralino.core.utils.exceptions.CryptoException
 import kotlinx.serialization.encodeToString
 
 class CryptoAccountOperationV2(
@@ -73,12 +75,31 @@ class CryptoAccountOperationV2(
             alphabet = AlphabetType.EXTENDED
         )
 
-        val masterKey = deriveUserMasterKey(
-            password = password,
-            userId = userId,
-            dataSalt = dataSalt,
-            alg = dataKDF
-        )
+        // low-RAM devices can't allocate the preferred Argon2id memory —
+        // degrade to half memory / double rounds (same total cost) rather
+        // than fail. The actually-used alg is what gets persisted, so
+        // decryption always reads the params that were really used.
+        val (masterKey, effectiveDataKDF) = try {
+            deriveUserMasterKey(
+                password = password,
+                userId = userId,
+                dataSalt = dataSalt,
+                alg = dataKDF
+            ) to dataKDF
+        } catch (e: CryptoException) {
+            if (!e.message.orEmpty().contains("insufficient memory", ignoreCase = true)) throw e
+            val reduced = dataKDF.copy(memoryMb = dataKDF.memoryMb / 2, rounds = dataKDF.rounds * 2)
+            logg.w(
+                tag = "crypto_account",
+                message = "Argon2id OOM at ${dataKDF.memoryMb}MB — degrading to ${reduced.memoryMb}MB/${reduced.rounds}r"
+            )
+            deriveUserMasterKey(
+                password = password,
+                userId = userId,
+                dataSalt = dataSalt,
+                alg = reduced
+            ) to reduced
+        }
         val encryptedPersonalKey = cryptoCore.encryptDataWithKey(
             data = newPersonalKey,
             key = masterKey
@@ -110,7 +131,7 @@ class CryptoAccountOperationV2(
             dataSalt = dataSalt,
             schemeVersion = SchemeVersion.V2_0.key,
             loginAlg = BaseRemoteModule.formatter.encodeToString(loginAlg),
-            dataAlg = BaseRemoteModule.formatter.encodeToString(dataKDF),
+            dataAlg = BaseRemoteModule.formatter.encodeToString(effectiveDataKDF),
         )
 
         val keys = GeneratedUserKeys(
