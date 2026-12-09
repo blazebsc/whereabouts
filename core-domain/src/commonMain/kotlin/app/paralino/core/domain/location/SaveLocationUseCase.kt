@@ -22,6 +22,7 @@ import app.paralino.core.repo.base.RemoteConfigRepository
 import app.paralino.core.utils.exceptions.CryptoException
 import app.paralino.core.utils.exceptions.MissingCryptoKeyException
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.random.Random
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
@@ -251,7 +252,11 @@ class SaveLocationUseCase(
 
     private fun triggerHistorySyncIfNeeded(prepared: List<PreparedLocationUpload>) {
         if (prepared.any { it.shouldTriggerHistorySync }) {
-            locationHistoryUpload.syncPendingEntriesInBackground(cacheTime = 2.minutes)
+            // metadata privacy: jitter the cache window ±20% so upload timing
+            // isn't a fixed metronome the server can correlate
+            val baseSeconds = 120
+            val jittered = (baseSeconds * Random.nextDouble(0.8, 1.2)).toInt()
+            locationHistoryUpload.syncPendingEntriesInBackground(cacheTime = jittered.seconds)
         }
     }
 

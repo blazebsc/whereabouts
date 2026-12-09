@@ -8,7 +8,11 @@ import kotlin.math.cos
 
 @Serializable
 data class LocationHistoryModel(
-    val history: List<LocationHistoryPointModel>
+    val history: List<LocationHistoryPointModel>,
+    // fork metadata privacy: random-length filler so the encrypted payload's
+    // size lands in coarse buckets — the server can't size-profile trips by
+    // ciphertext length. Written by the upload engine, ignored on read.
+    val pad: String? = null
 )
 
 @Serializable

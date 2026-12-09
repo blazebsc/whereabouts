@@ -240,7 +240,13 @@ class LocationHistoryUploadEngine(
 
                         chunked.map { list ->
                             val model = LocationHistoryModel(
-                                history = list.map { it.history }
+                                history = list.map { it.history },
+                                // metadata privacy: pad the plaintext into 1 KB buckets
+                                pad = metadataPadding(
+                                    BaseRemoteModule.locationHistoryFormatter.encodeToString(
+                                        LocationHistoryModel(history = list.map { it.history })
+                                    ).length
+                                )
                             )
 
                             LocationHistoryPayloadEntry(
@@ -395,7 +401,12 @@ class LocationHistoryUploadEngine(
 
                                 chunked.map { list ->
                                     val model = LocationHistoryModel(
-                                        history = list.map { it.history }
+                                        history = list.map { it.history },
+                                        pad = metadataPadding(
+                                            BaseRemoteModule.locationHistoryFormatter.encodeToString(
+                                                LocationHistoryModel(history = list.map { it.history })
+                                            ).length
+                                        )
                                     )
 
                                     LocationHistoryPayloadEntry(
@@ -512,4 +523,21 @@ class LocationHistoryUploadEngine(
         val userKeyVersion: Long,
         val historyKeyVersion: String,
     )
+
+    private companion object {
+        /**
+         * Metadata privacy: a random-length filler so the encrypted history
+         * payload's size lands in 1 KB buckets — the server can't infer trip
+         * length or point counts from ciphertext sizes.
+         */
+        fun metadataPadding(plainLength: Int): String {
+            val bucket = 1024
+            val current = plainLength / bucket
+            val target = (current + 1) * bucket
+            val padLen = target - plainLength - 8
+            if (padLen <= 0) return ""
+            val chars = CharArray(padLen) { ('A'..'z').random() }
+            return chars.concatToString()
+        }
+    }
 }
