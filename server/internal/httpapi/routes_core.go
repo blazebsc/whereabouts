@@ -105,6 +105,11 @@ func (s *Server) handleKeysUpdateUser(w http.ResponseWriter, r *http.Request) {
 	var doc map[string]any
 	if len(existing) == 0 || latestVersion == want-1 {
 		doc, err = s.Docs.Create("user_keys", docID, data)
+		if err == store.ErrDuplicate {
+			// parallel double-upload race — same version, same content:
+			// return the row the winner wrote
+			doc, err = s.Docs.Get("user_keys", docID)
+		}
 	} else {
 		// idempotent re-upload of the current version
 		doc, err = s.Docs.Update("user_keys", existing[0]["$id"].(string), data)
