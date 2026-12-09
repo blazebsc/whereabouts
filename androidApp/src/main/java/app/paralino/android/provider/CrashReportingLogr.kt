@@ -1,7 +1,6 @@
 package app.paralino.android.provider
 
 import app.paralino.core.db.AppPrefs
-import app.paralino.core.logg
 import app.paralino.core.provider.ICrashReportingLogr
 import app.paralino.core.provider.LogPriority
 import app.paralino.core.repo.base.AppConfigRepository
@@ -42,7 +41,13 @@ class CrashReportingLogr(
                 && t !is CancellationException
                 && t !is RemoteConnectionException
 
-        // fork: no remote crash reporting — errors stay in logcat
-        logg.e(tag = "crash_reporting", message = message, t = t)
+        // fork: no remote crash reporting — errors stay in logcat. Use
+        // android.util.Log directly: logging back through logg would re-enter
+        // this method and recurse to a StackOverflowError.
+        if (t != null) {
+            android.util.Log.e("crash_reporting", message, t)
+        } else {
+            android.util.Log.e("crash_reporting", message)
+        }
     }
 }
