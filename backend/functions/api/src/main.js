@@ -44,6 +44,7 @@ import { eventsPlaces, eventsBatteryGroup, eventsBatterySpace, eventsStatus } fr
 import { sosTrigger } from "./routes/sos.js";
 import { placesSearch } from "./routes/placesSearch.js";
 import { historyUpload, historyReadGroup, historyReadPersonal, historyUpdateGroup, historyUpdatePersonal, historyDeleteGroup, historyDeletePersonal } from "./routes/history.js";
+import { timedShareCreate, timedShareRead, timedShareStop, timedShareUpdate } from "./routes/timedShares.js";
 import { privacyZoneCreate, privacyZoneUpdate, privacyZoneDelete } from "./routes/privacyZones.js";
 import { serverConfig } from "./routes/serverConfig.js";
 
@@ -52,6 +53,10 @@ import { serverConfig } from "./routes/serverConfig.js";
 const ROUTES = {
   "POST /api-test": apiTest, // TEST_API / TEST_PING / TEST_LOCATION_UPLOAD / TEST_HISTORY_UPLOAD
   "POST /login": login, // public: KDF params by email (LoginDetailsRaw)
+  "POST /timed-share/create": timedShareCreate,
+  "POST /timed-share/read": timedShareRead, // public: the share id is the capability
+  "POST /timed-share/stop": timedShareStop,
+  "PATCH /timed-share/payload": timedShareUpdate,
   "GET /config": serverConfig, // public bootstrap: serverUrl + projectId + unlimited plan
 
   // account / user
@@ -147,7 +152,7 @@ const ROUTES = {
 //
 // Routes that don't need user context (liveness probes). Everything else
 // requires the Appwrite-injected x-appwrite-user-id from the caller's session.
-const NO_AUTH = new Set(["POST /api-test", "GET /config", "POST /login"]);
+const NO_AUTH = new Set(["POST /api-test", "GET /config", "POST /login", "POST /timed-share/read"]);
 
 export default async ({ req, res, log }) => {
   const path = (req.path || "").replace(/\/+$/, "");

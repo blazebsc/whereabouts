@@ -71,6 +71,20 @@ const COLLECTIONS = [
       { type: "string", key: "dataAlg", size: 200, required: true },
       { type: "string", key: "schemeVersion", size: 16, required: false },
       { type: "integer", key: "userKeyVersion", required: true },
+      { type: "string", key: "encryptedContactEmail", size: 4096, required: false },
+    ],
+  },
+  {
+    db: "data_main",
+    id: "timed_shares",
+    name: "timed_shares",
+    // from timedShares.js — expiring capability links. The payload is opaque
+    // ciphertext (the decryption key rides in the link fragment); the server
+    // can't read the shared location. Access only via function routes.
+    attributes: [
+      { type: "string", key: "ownerUserId", size: 64, required: true },
+      { type: "string", key: "payload", size: 100000, required: true },
+      { type: "string", key: "expiresAt", size: 40, required: true },
     ],
   },
   {

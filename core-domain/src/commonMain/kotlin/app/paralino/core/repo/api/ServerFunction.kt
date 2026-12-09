@@ -47,6 +47,11 @@ enum class ServerFunction constructor(
     HISTORY_DELETE_GROUP(method = "DELETE", path = "/history/group"),
     HISTORY_DELETE_PERSONAL(method = "DELETE", path = "/history/personal"),
 
+    TIMED_SHARE_CREATE(method = "POST", path = "/timed-share/create"),
+    TIMED_SHARE_UPDATE(method = "PATCH", path = "/timed-share/payload"),
+    TIMED_SHARE_READ(method = "POST", path = "/timed-share/read"),
+    TIMED_SHARE_STOP(method = "POST", path = "/timed-share/stop"),
+
     PLACE_CREATE(method = "PUT", path = "/places"),
     PLACE_DELETE(method = "DELETE", path = "/places"),
     PLACE_UPDATE(method = "PATCH", path = "/places"),

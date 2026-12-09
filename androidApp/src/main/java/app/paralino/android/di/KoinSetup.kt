@@ -207,6 +207,7 @@ object KoinSetup {
         single { NotificationSocketServiceLauncher(androidApplication(), get(), get(), get(), get(), get()) }
         single { LocationInitHandler(androidContext(), get(), get(), get()) }
         single { SafetyManager(androidContext(), get(), get(), get(), get()) } bind app.paralino.android.safety.ISafetyManager::class
+        single { app.paralino.android.sharing.TimedShareManager(androidContext(), get(), get(), get(), get(), get()) }
         factory { LocationNotificationHandler(androidContext()) }
         factory { PushServiceNotificationHandler(androidContext()) }
 

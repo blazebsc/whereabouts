@@ -217,6 +217,7 @@ fun GeneralInfoScreen(
                 SosRecordingRow(safetyManager, context, scope)
                 CrashModelRow(context, scope)
                 NetworkPrivacyRow(context)
+                TimedShareRow(context)
                 SosSmsSettingsRow(
                     appPrefs = appPrefs,
                     context = context,
@@ -550,3 +551,90 @@ private fun NetworkPrivacyRow(context: android.content.Context) {
     }
 }
 
+
+/**
+ * fork: timed shares — publish an encrypted live-location trail under an
+ * expiring capability link. The recipient opens the link in a browser; the
+ * decryption key rides in the URL fragment and never reaches the server.
+ */
+@Composable
+private fun TimedShareRow(context: android.content.Context) {
+    val manager: app.paralino.android.sharing.TimedShareManager = org.koin.java.KoinJavaComponent.get(
+        app.paralino.android.sharing.TimedShareManager::class.java
+    )
+    val active by manager.state.collectAsState()
+    var showDialog by remember { mutableStateOf(false) }
+    var minutes by remember { mutableStateOf(60) }
+    val scope = rememberCoroutineScope()
+
+    SettingsActionItem(
+        name = "Share location temporarily",
+        icon = CoreAppIcons.ShareLocation.asPainterResource(),
+        tag = active?.let { "Active until ${it.untilFormatted()} — tap to stop" }
+            ?: "Expiring link, no app needed on their side",
+        type = if (active != null) SettingsActionItemType.Loading else SettingsActionItemType.Link,
+        onClick = {
+            if (active != null) {
+                manager.stop()
+            } else {
+                showDialog = true
+            }
+        }
+    )
+
+    if (showDialog) {
+        androidx.compose.material.AlertDialog(
+            onDismissRequest = { showDialog = false },
+            title = { Text("Share location temporarily") },
+            text = {
+                Column {
+                    Text(
+                        "Creates an expiring link showing your live location. " +
+                            "The recipient just opens it in a browser. The link " +
+                            "contains the decryption key — the server can't read it.",
+                        style = MaterialTheme.typography.body2
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    listOf("15 minutes" to 15, "1 hour" to 60, "4 hours" to 240, "8 hours" to 480).forEach { (label, mins) ->
+                        Text(
+                            text = label,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    minutes = mins
+                                    manager.start(mins)
+                                    showDialog = false
+                                }
+                                .padding(vertical = 10.dp),
+                            style = MaterialTheme.typography.body1
+                        )
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { showDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    active?.let { share ->
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            text = share.link,
+            style = MaterialTheme.typography.caption,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable {
+                    val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
+                        as android.content.ClipboardManager
+                    clipboard.setPrimaryClip(
+                        android.content.ClipData.newPlainText("Whereabouts share link", share.link)
+                    )
+                    Toast.makeText(context, "Link copied", Toast.LENGTH_SHORT).show()
+                }
+                .padding(horizontal = 20.dp),
+            color = MaterialTheme.colors.primary
+        )
+    }
+}
