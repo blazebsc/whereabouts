@@ -67,6 +67,9 @@ class MainActivity : AppCompatActivity() {
     private val appRatingPresenter: AppRatingPresenter by inject()
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // fork: keep the map, settings and member data out of screenshots,
+        // the app switcher and screen recordings
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         setContent {

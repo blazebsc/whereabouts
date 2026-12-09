@@ -44,6 +44,8 @@ data class LocationSettingsBalanced(
 
 data class LocationSettingsHistory(
     val items: List<GroupOptionItem>,
+    /** fork: per-user retention window in days; -1 = keep forever */
+    val retentionDays: Long = -1L,
 ) {
     val selectedItem: GroupOptionItem = items.firstOrNull { it.isSelected }
         ?: items.firstOrNull() { it.id == LocationPerformanceSettingsType.History.default.key }
@@ -63,6 +65,8 @@ data class LocationSettingsHistory(
 sealed interface LocationSettingsScreenEvent
 
 sealed interface LocationSettingsScreenUiEvent {
+    /** fork: set how long location history is kept (-1 = forever) */
+    data class SetHistoryRetention(val days: Long) : LocationSettingsScreenUiEvent
     data object ToggleBalancedAutoPause : LocationSettingsScreenUiEvent
     data object ToggleBalancedShowIndicator : LocationSettingsScreenUiEvent
     data object ToggleBalancedHighPerformance : LocationSettingsScreenUiEvent

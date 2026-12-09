@@ -323,7 +323,7 @@ val dataSourceModule = module {
 }
 
 val coreModule = module {
-    single { CoreAppManager(get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
+    single { CoreAppManager(get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
     single { GeofenceRegistrationMonitor(get(), get(), get(), get(), get()) }
     single { ActiveSharingEngine(get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
     single { RealtimeSubscriptionManager(get(), get()) }
@@ -370,7 +370,7 @@ val coreModule = module {
     single { RefreshLocationHistoryUseCase(get(), get(), get(), get(), get(), get(), get()) }
     single { DeleteLocationHistoryEntryUseCase(get(), get(), get(), get(), get(), get(), get(), get()) }
     single { DeleteLocationHistoryPeriodUseCase(get(), get(), get(), get()) }
-    single { DeleteObsoleteLocationHistoryUseCase(get(), get(), get(), get(), get()) }
+    single { DeleteObsoleteLocationHistoryUseCase(get(), get(), get(), get(), get(), get(), get()) }
     single { DeletePendingLocationUseCase(get(), get(), get()) }
     single { PersonalSpaceRefreshUseCase(get(), get(), get(), get(), get(), get()) }
     single { DeletePersonalDeviceUseCase(get(), get()) }

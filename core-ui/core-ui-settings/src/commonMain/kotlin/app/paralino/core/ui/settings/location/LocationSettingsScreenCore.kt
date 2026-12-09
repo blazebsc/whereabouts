@@ -1,8 +1,11 @@
 package app.paralino.core.ui.settings.location
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -11,12 +14,17 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.ContentAlpha
 import androidx.compose.material.LocalContentAlpha
 import androidx.compose.material.MaterialTheme
+import androidx.compose.material.OutlinedTextField
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -206,6 +214,8 @@ fun LocationSettingsScreenCore(
                     onClick = openWifiNetworks
                 )
                 Spacer(modifier = Modifier.size(20.dp))
+                HistoryRetentionRow(vm = vm, retentionDays = uiState.historySettings.retentionDays)
+                Spacer(modifier = Modifier.size(20.dp))
             }
         }
 
@@ -367,5 +377,87 @@ fun LocationSettingsScreenCore(
         this.item(key = "extra_space") {
             Spacer(modifier = Modifier.size(40.dp))
         }
+    }
+}
+/**
+ * fork: per-user location history retention. Presets + a custom day count.
+ * Older history is purged from this device and from the server (the
+ * ciphertext archive), so expiry is real, not cosmetic.
+ */
+@Composable
+private fun HistoryRetentionRow(
+    vm: LocationSettingsViewModel,
+    retentionDays: Long
+) {
+    var showDialog by remember { mutableStateOf(false) }
+    var customText by remember { mutableStateOf("") }
+
+    SettingsActionItem(
+        name = "Keep location history",
+        icon = CoreAppIcons.AssignmentList.asPainterResource(),
+        tag = when {
+            retentionDays <= 0L -> "Forever"
+            retentionDays == 1L -> "1 day"
+            else -> "$retentionDays days"
+        },
+        onClick = { showDialog = true }
+    )
+
+    if (showDialog) {
+        androidx.compose.material.AlertDialog(
+            onDismissRequest = { showDialog = false },
+            title = { Text("Keep location history") },
+            text = {
+                Column {
+                    listOf(
+                        "Keep forever" to -1L,
+                        "1 day" to 1L,
+                        "1 week" to 7L,
+                        "1 month" to 30L,
+                        "1 year" to 365L
+                    ).forEach { (label, days) ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    vm.onEvent(LocationSettingsScreenUiEvent.SetHistoryRetention(days))
+                                    showDialog = false
+                                }
+                                .padding(vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.body1,
+                                color = if (retentionDays == days) MaterialTheme.colors.primary
+                                else MaterialTheme.colors.onBackground
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = customText,
+                        onValueChange = { newValue -> customText = newValue.filter { ch -> ch.isDigit() } },
+                        label = { Text("Custom (days)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    androidx.compose.material.TextButton(
+                        enabled = customText.toLongOrNull() != null,
+                        onClick = {
+                            vm.onEvent(
+                                LocationSettingsScreenUiEvent.SetHistoryRetention(customText.toLong())
+                            )
+                            showDialog = false
+                        }
+                    ) { Text("Use custom value") }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                androidx.compose.material.TextButton(onClick = { showDialog = false }) { Text("Cancel") }
+            }
+        )
     }
 }

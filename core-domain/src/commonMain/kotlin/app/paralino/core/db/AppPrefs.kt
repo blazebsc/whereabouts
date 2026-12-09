@@ -85,6 +85,7 @@ class AppPrefs(
         const val keyDidEverFullyRefreshed = "prefs.device.everRefreshedData"
         const val keyLastFullRefreshTime = "prefs.device.lastFullRefreshTime"
         const val keyDidStartedGroupOnboarding = "prefs.group.onboardingStarted"
+        const val keyLocationRetentionDays = "prefs.user.locationRetentionDays"
         const val keyErrorReporting = "prefs.user.errorReporting"
         const val keyErrorReportingID = "prefs.user.errorReporting.ID"
         const val keyHighPerformanceDuration = "prefs.location.highPerformance.duration"
@@ -428,6 +429,13 @@ class AppPrefs(
             } else {
                 provider.userSettings.remove(keyLastFullRefreshTime)
             }
+        }
+
+    /** Days to keep location history; -1 = keep forever. Purged locally + on the server. */
+    var locationRetentionDays: Long
+        get() = provider.userSettings.getLong(keyLocationRetentionDays, -1L)
+        set(value) {
+            provider.userSettings.putLong(keyLocationRetentionDays, value)
         }
 
     var errorReporting: Boolean

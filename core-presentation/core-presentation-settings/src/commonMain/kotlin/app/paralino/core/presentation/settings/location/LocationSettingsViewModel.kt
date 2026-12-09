@@ -53,6 +53,7 @@ class LocationSettingsViewModel(
     fun onEvent(event: LocationSettingsScreenUiEvent) {
         when (event) {
             is LocationSettingsScreenUiEvent.ToggleBalancedHighPerformance -> toggleBalancedHighPerformance()
+            is LocationSettingsScreenUiEvent.SetHistoryRetention -> setHistoryRetention(event.days)
             is LocationSettingsScreenUiEvent.ToggleFollowDeviceLowPowerMode -> toggleFollowLowPowerMode()
             is LocationSettingsScreenUiEvent.ChangePerformance -> changeLocationPerformance(event)
             is LocationSettingsScreenUiEvent.ChangeFiltering -> changeLocationFiltering(event)
@@ -166,7 +167,8 @@ class LocationSettingsViewModel(
                         isSelected = level.key == (appPrefs.locationSettingsHistoryPerformanceType
                             ?: LocationPerformanceSettingsType.History.default.key)
                     )
-                }
+                },
+                retentionDays = appPrefs.locationRetentionDays
             ),
             filteringSettings = LocationSettingsFiltering(
                 items = LocationFilteringType.entries.map { level ->
@@ -232,6 +234,14 @@ class LocationSettingsViewModel(
         }
         locationPerformanceManager.updateLocationSettings {
             it.copy(showLocationIndicator = newValue)
+        }
+    }
+
+    /** fork: how long location history is kept — purged locally + on the server. */
+    private fun setHistoryRetention(days: Long) {
+        appPrefs.locationRetentionDays = days
+        _uiState.update {
+            it.copy(historySettings = it.historySettings.copy(retentionDays = days))
         }
     }
 

@@ -2,6 +2,7 @@ package app.paralino.core
 
 import app.paralino.core.db.AppPrefs
 import app.paralino.core.domain.location.ActiveSharingEngine
+import app.paralino.core.domain.location.history.DeleteObsoleteLocationHistoryUseCase
 import app.paralino.core.domain.user.ExpiredSessionHandler
 import app.paralino.core.domain.user.LogoutUseCase
 import app.paralino.core.domain.user.RefreshEverythingUseCase
@@ -15,11 +16,14 @@ import app.paralino.core.repo.base.AppConfigRepository
 import app.paralino.core.repo.base.AppUpdateType
 import app.paralino.core.repo.base.RemoteConfigRepository
 import app.paralino.core.repo.user.UserRepository
+import app.paralino.core.logg
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
+import kotlin.time.Duration.Companion.hours
 
 class CoreAppManager(
     private val scopeProvider: ICoroutineScopeProvider,
@@ -33,7 +37,8 @@ class CoreAppManager(
     private val expiredSessionHandler: ExpiredSessionHandler,
     private val sessionRenewalHandler: SessionRenewalHandler,
     private val appConfig: AppConfigRepository,
-    private val appPrefs: AppPrefs
+    private val appPrefs: AppPrefs,
+    private val deleteObsoleteHistory: DeleteObsoleteLocationHistoryUseCase
 ) {
 
     private var sessionMonitorJob: Job? = null
@@ -88,6 +93,17 @@ class CoreAppManager(
                     .launchIn(scopeProvider.defaultIOScope)
 
                 activeSharingEngine.startMonitoring()
+
+                // fork: history retention purge — once at start, then daily.
+                // Only runs when the user set a retention window; the use
+                // case no-ops against plan-unlimited history otherwise.
+                scopeProvider.defaultIOScope.launch {
+                    while (true) {
+                        runCatching { deleteObsoleteHistory.deleteObsoleteHistory() }
+                            .onFailure { logg.w("history_retention", "Purge failed", it) }
+                        delay(24.hours)
+                    }
+                }
             }
             AppHost.IOS_NOTIFICATION_EXTENSION -> {
                 // do nothing
