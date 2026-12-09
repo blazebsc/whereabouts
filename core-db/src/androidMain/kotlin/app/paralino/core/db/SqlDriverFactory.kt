@@ -43,6 +43,14 @@ actual class SqlDriverFactory(private val context: Context) {
      */
     private fun migrateToEncrypted(dbFile: File, markerKey: String) {
         if (!dbFile.exists() || secureSettings.getBoolean(markerKey, false)) return
+        // a file that isn't plaintext SQLite is already encrypted (fresh
+        // SQLCipher creation or an earlier completed migration) — mark and
+        // skip. Opening an encrypted file in plaintext mode fires the default
+        // error handler and wedges the opening process.
+        if (!isPlaintextSqlite(dbFile)) {
+            secureSettings.putBoolean(markerKey, true)
+            return
+        }
         try {
             // SQLCipher without a passphrase opens a plaintext database
             val plain = SQLiteDatabase.openOrCreateDatabase(dbFile.absolutePath, null)
@@ -67,6 +75,15 @@ actual class SqlDriverFactory(private val context: Context) {
             e.printStackTrace()
         }
     }
+
+    /** true when the file carries the standard plaintext SQLite header. */
+    private fun isPlaintextSqlite(dbFile: File): Boolean = runCatching {
+        java.io.RandomAccessFile(dbFile, "r").use { f ->
+            val header = ByteArray(16)
+            f.readFully(header)
+            String(header, Charsets.US_ASCII) == "SQLite format 3\u0000"
+        }
+    }.getOrDefault(false)
 
     /** zetetic's native Room-3-KMP driver: opens/creates SQLCipher-encrypted databases. */
     private fun encryptedDriver(dbFile: File): SQLCipherDriver {

@@ -68,7 +68,11 @@ func (s *Server) routeTable() map[string]http.HandlerFunc {
 		"POST /privacy-zone/create":        s.requireUserWrap(s.handlePrivacyZoneCreate),
 		"PATCH /privacy-zone/update":       s.requireUserWrap(s.handlePrivacyZoneUpdate),
 		"DELETE /privacy-zone/delete":      s.requireUserWrap(s.handlePrivacyZoneDelete),
-		"POST /personal-codes/restock":     s.requireUserWrap(s.handlePersonalCodeRestock),
+		"POST /personal_code":              s.requireUserWrap(s.handlePersonalCodeCreate),
+		"POST /personal_code/read":         s.requireUserWrap(s.handlePersonalCodeRead),
+		"POST /keys/personal_code":         s.requireUserWrap(s.handlePersonalCodeRestock),
+		"POST /personal_code/update":       s.requireUserWrap(s.handlePersonalCodeUpdate),
+		"POST /personal_code/delete":       s.requireUserWrap(s.handlePersonalCodeDelete),
 		"POST /timed-share/create":         s.requireUserWrap(s.handleTimedShareCreate),
 		"POST /timed-share/read":           s.handleTimedShareReadPublic,
 		"POST /timed-share/stop":           s.requireUserWrap(s.handleTimedShareStop),
@@ -103,6 +107,11 @@ func (s *Server) Mux() http.Handler {
 		mux.HandleFunc(key, h)
 	}
 	mux.HandleFunc("POST /functions/api/executions", s.handleFunctionExecution)
+	// TablesDB REST — the app's DocumentsApi reads docs directly
+	mux.HandleFunc("GET /tablesdb/{db}/tables/{table}/rows", s.requireUserWrap(s.handleRowsList))
+	mux.HandleFunc("GET /tablesdb/{db}/tables/{table}/rows/{rowId}", s.requireUserWrap(s.handleRowsGet))
+	mux.HandleFunc("PATCH /tablesdb/{db}/tables/{table}/rows/{rowId}", s.requireUserWrap(s.handleRowsUpdate))
+	mux.HandleFunc("DELETE /tablesdb/{db}/tables/{table}/rows/{rowId}", s.requireUserWrap(s.handleRowsDelete))
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "version": s.Version})
 	})

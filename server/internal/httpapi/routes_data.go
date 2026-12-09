@@ -23,11 +23,11 @@ func (s *Server) handleHistoryUpload(w http.ResponseWriter, r *http.Request) {
 	}
 	var body struct {
 		Entries []struct {
-			LocationID       string `json:"locationId"`
-			DateIdentifier   string `json:"dateIdentifier"`
-			HistoryData      string `json:"historyData"`
+			LocationID        string `json:"locationId"`
+			DateIdentifier    string `json:"dateIdentifier"`
+			HistoryData       string `json:"historyData"`
 			HistoryKeyVersion string `json:"historyKeyVersion"`
-			MemberID         string `json:"memberId"`
+			MemberID          string `json:"memberId"`
 		} `json:"entries"`
 		GroupID string `json:"groupId"`
 	}
@@ -113,16 +113,16 @@ func (s *Server) handlePlaceCreate(w http.ResponseWriter, r *http.Request) {
 	var body map[string]any
 	_ = json.NewDecoder(r.Body).Decode(&body)
 	place := map[string]any{
-		"ownerUserId":      user.ID,
-		"groupId":          str(body, "groupId"),
-		"groupKeyVersion":  num(body, "groupKeyVersion"),
-		"userKeyVersion":   num(body, "userKeyVersion"),
-		"private":          body["private"],
+		"ownerUserId":       user.ID,
+		"groupId":           str(body, "groupId"),
+		"groupKeyVersion":   num(body, "groupKeyVersion"),
+		"userKeyVersion":    num(body, "userKeyVersion"),
+		"private":           body["private"],
 		"isInPersonalSpace": body["isInPersonalSpace"],
-		"resourceData":     body["data"],
-		"eventKeys":        body["eventKeys"],
-		"deviceId":         str(body, "deviceId"),
-		"placeId":          str(body, "placeId"),
+		"resourceData":      body["data"],
+		"eventKeys":         body["eventKeys"],
+		"deviceId":          str(body, "deviceId"),
+		"placeId":           str(body, "placeId"),
 	}
 	doc, err := s.Docs.Create("places", store.NewID(), place)
 	if err != nil {
@@ -262,7 +262,7 @@ func (s *Server) handlePrivacyZoneCreate(w http.ResponseWriter, r *http.Request)
 	var body map[string]any
 	_ = json.NewDecoder(r.Body).Decode(&body)
 	zone := map[string]any{
-		"ownerUserId": user.ID,
+		"ownerUserId":  user.ID,
 		"resourceData": body["data"],
 	}
 	doc, err := s.Docs.Create("privacy_zones", store.NewID(), zone)
@@ -309,21 +309,6 @@ func (s *Server) handlePrivacyZoneDelete(w http.ResponseWriter, r *http.Request)
 	}
 	_ = s.Docs.Delete("privacy_zones", zoneID)
 	OK(w, map[string]any{})
-}
-
-// ---- personal codes ----
-
-// POST /personal-codes/restock — generate a batch of invite codes
-func (s *Server) handlePersonalCodeRestock(w http.ResponseWriter, r *http.Request) {
-	_, ok := s.requireUser(w, r)
-	if !ok {
-		return
-	}
-	codes := make([]string, 5)
-	for i := range codes {
-		codes[i] = store.NewID()[:12]
-	}
-	OK(w, map[string]any{"codes": codes})
 }
 
 // ---- alerts (battery/status/places events — no-op acks, the WS hub carries them) ----
