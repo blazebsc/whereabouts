@@ -424,34 +424,54 @@ func (s *Server) handleLocationDeleteGroup(w http.ResponseWriter, r *http.Reques
 
 // POST /location-upload/locations (locationPatch — batch ingest)
 func (s *Server) handleLocationPatch(w http.ResponseWriter, r *http.Request) {
-	_, ok := s.requireUser(w, r)
-	if !ok {
+	if _, ok := s.requireUser(w, r); !ok {
 		return
 	}
+	// contract = locationUpload.js: batches of {locationId, locationData,
+	// status, locationHistory, deviceKeyVersion} for both spaces
 	var body struct {
-		Locations []map[string]any `json:"locations"`
+		PersonalLocations []map[string]any `json:"personalLocations"`
+		GroupLocations    []map[string]any `json:"groupLocations"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		Fail(w, http.StatusBadRequest, "validation_error", "Invalid JSON")
 		return
 	}
-	updated := 0
-	for _, loc := range body.Locations {
-		locationID := str(loc, "id")
-		if locationID == "" {
-			continue
-		}
-		updates := map[string]any{}
-		for _, k := range []string{"locationData", "status", "deviceData"} {
-			if v, ok := loc[k]; ok {
-				updates[k] = v
+	patch := func(table string, entries []map[string]any) (updated []string, errors []map[string]any) {
+		updated = []string{}
+		errors = []map[string]any{}
+		for _, entry := range entries {
+			locationID := str(entry, "locationId")
+			if locationID == "" {
+				continue
 			}
+			data := map[string]any{}
+			for _, k := range []string{"locationData", "status", "locationHistory"} {
+				if v, ok := entry[k].(string); ok && v != "" {
+					data[k] = v
+				}
+			}
+			if v, ok := entry["deviceKeyVersion"].(float64); ok && v == float64(int(v)) {
+				data["deviceKeyVersion"] = v
+			}
+			if _, err := s.Docs.Update(table, locationID, data); err != nil {
+				errors = append(errors, map[string]any{
+					"locationId": locationID, "key": "update_failed",
+					"fallbackToTable": true,
+				})
+				continue
+			}
+			updated = append(updated, locationID)
 		}
-		if _, err := s.Docs.Update("locations", locationID, updates); err == nil {
-			updated++
-		}
+		return updated, errors
 	}
-	OK(w, map[string]any{"updated": updated})
+	pu, perr := patch("personal_locations", body.PersonalLocations)
+	gu, gerr := patch("locations", body.GroupLocations)
+	OK(w, map[string]any{
+		"personalResult": map[string]any{"updatedIds": pu, "errors": perr},
+		"groupResult":    map[string]any{"updatedIds": gu, "errors": gerr},
+		"refreshConfig":  false,
+	})
 }
 
 var _ = strings.TrimSpace
