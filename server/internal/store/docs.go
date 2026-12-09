@@ -1,15 +1,15 @@
 package store
 
 import (
-	"encoding/json"
 	"crypto/rand"
-	"log/slog"
-	"time"
 	"database/sql"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
+	"log/slog"
 	"strings"
 	"sync"
+	"time"
 )
 
 // Generic document layer — the Go equivalent of lib/appwrite.js. Documents
@@ -17,10 +17,14 @@ import (
 // filtering (unknown keys in `data` are dropped, matching Appwrite's
 // attribute validation), and the audit timestamps the app's models read.
 
+// jsonMarker tags values that were JSON-encoded on write so the read path
+// can decode them without touching client strings that merely look like JSON.
+const jsonMarker = "\x00json:"
+
 type Query struct {
-	Method   string // equal, notEqual, lessThan, lessThanEqual, greaterThan, greaterThanEqual, isNull, isNotNull, orderDesc, orderAsc, limit
+	Method    string // equal, notEqual, lessThan, lessThanEqual, greaterThan, greaterThanEqual, isNull, isNotNull, orderDesc, orderAsc, limit
 	Attribute string
-	Values   []any
+	Values    []any
 }
 
 // ToDocID mirrors appwrite.js toDocId: sanitize to [A-Za-z0-9._-], cap 36.
@@ -102,12 +106,13 @@ func (r *DocRegistry) FilterData(table string, data map[string]any) (cols []stri
 		if _, isCol := c[k]; !isCol || strings.HasPrefix(k, "$") {
 			continue
 		}
-		// arrays/maps (groupPlans, locationIds...) store as JSON text — the
-		// app's models parse them back
+		// arrays/maps (groupPlans, locationIds...) store as JSON text with a
+		// marker prefix — the read path decodes ONLY marked values, so plain
+		// strings that happen to look like JSON (loginAlg) stay strings
 		switch v.(type) {
 		case []any, map[string]any, []string, []int:
 			if b, err := json.Marshal(v); err == nil {
-				v = string(b)
+				v = jsonMarker + string(b)
 			}
 		}
 		cols = append(cols, k)
@@ -329,11 +334,10 @@ func scanRows(rows *sql.Rows) ([]map[string]any, error) {
 			if b, ok := v.([]byte); ok {
 				v = string(b)
 			}
-			// complex values were JSON-encoded on write — decode them back so
-			// the client sees real arrays/objects, not strings
-			if s, ok := v.(string); ok && len(s) > 1 && (s[0] == '[' || s[0] == '{') {
+			// decode only values the write path marked as JSON
+			if s, ok := v.(string); ok && strings.HasPrefix(s, jsonMarker) {
 				var decoded any
-				if json.Unmarshal([]byte(s), &decoded) == nil {
+				if json.Unmarshal([]byte(s[len(jsonMarker):]), &decoded) == nil {
 					v = decoded
 				}
 			}
