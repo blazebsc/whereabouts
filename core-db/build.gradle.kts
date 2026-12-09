@@ -46,6 +46,7 @@ kotlin {
             implementation(libs.kotlinx.coroutines.android)
             implementation(libs.androidx.preference.ktx)
             implementation(libs.androidx.security.crypto.ktx)
+            implementation(libs.sqlcipher.android)
         }
     }
 }

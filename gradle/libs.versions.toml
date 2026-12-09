@@ -37,6 +37,7 @@ okhttp = "5.5.1"
 ktor = "3.6.0"
 revenuecat-android = "11.0.1"
 androidx-room3 = "3.0.3"
+sqlcipher = "4.21.0"
 sqlite = "2.7.1"
 ksp = "2.3.12"
 googlePlayReview = "2.0.2"
@@ -112,6 +113,7 @@ network-ktor-content-negotiation = { module = "io.ktor:ktor-client-content-negot
 
 revenuecat-android = { module = "com.revenuecat.purchases:purchases", version.ref = "revenuecat-android" }
 androidx-room3-compiler = { group = "androidx.room3", name = "room3-compiler", version.ref = "androidx-room3" }
+sqlcipher-android = { group = "net.zetetic", name = "sqlcipher-android", version.ref = "sqlcipher" }
 androidx-room3-runtime = { group = "androidx.room3", name = "room3-runtime", version.ref = "androidx-room3" }
 sqlite-bundled = { module = "androidx.sqlite:sqlite-bundled", version.ref = "sqlite" }
 play-review = { module = "com.google.android.play:review-ktx", version.ref = "googlePlayReview" }

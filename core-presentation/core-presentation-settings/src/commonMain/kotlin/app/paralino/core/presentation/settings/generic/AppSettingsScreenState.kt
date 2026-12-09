@@ -3,7 +3,9 @@ package app.paralino.core.presentation.settings.generic
 data class AppSettingsScreenState(
     val showMapsProvider: Boolean = false,
     val showNavigationApps: Boolean = false,
-    val showNotificationSocket: Boolean = false
+    val showNotificationSocket: Boolean = false,
+    /** fork: keep the app out of screenshots + app-switcher thumbnails */
+    val blockScreenshots: Boolean = true
 )
 
 sealed interface AppSettingsScreenUiEvent {
@@ -13,4 +15,5 @@ sealed interface AppSettingsScreenUiEvent {
     data object PlaceSearchSettingsClick : AppSettingsScreenUiEvent
     data object NotificationSocketSettingsClick : AppSettingsScreenUiEvent
     data object MapSourceSettingsClick : AppSettingsScreenUiEvent
+    data object ToggleBlockScreenshots : AppSettingsScreenUiEvent
 }

@@ -4,7 +4,6 @@ import androidx.room3.ConstructedBy
 import androidx.room3.Database
 import androidx.room3.RoomDatabase
 import androidx.room3.RoomDatabaseConstructor
-import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import app.paralino.core.db.SqlDriverFactory
 import app.paralino.core.db.logs.accesslog.AccessLogDao
 import app.paralino.core.db.logs.accesslog.AccessLogEntity
@@ -30,7 +29,6 @@ abstract class AppLogsDatabase : RoomDatabase() {
             return builder.createLogsDatabaseBuilder()
                 .addMigrations(*LogsDatabaseMigrations.migrations.toTypedArray())
                 .fallbackToDestructiveMigrationOnDowngrade(dropAllTables = true)
-                .setDriver(BundledSQLiteDriver())
                 .setQueryCoroutineContext(Dispatchers.IO)
                 .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
                 .build()

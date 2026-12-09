@@ -4,7 +4,6 @@ import androidx.room3.ConstructedBy
 import androidx.room3.Database
 import androidx.room3.RoomDatabase
 import androidx.room3.RoomDatabaseConstructor
-import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import app.paralino.core.db.SqlDriverFactory
 import app.paralino.core.db.main.blocklist.BlocklistDao
 import app.paralino.core.db.main.blocklist.BlocklistEntity
@@ -146,10 +145,12 @@ abstract class AppMainDatabase : RoomDatabase() {
 
     companion object {
         fun create(builder: SqlDriverFactory): AppMainDatabase {
+            // NOTE: the driver comes from the platform SqlDriverFactory
+            // (SQLCipher on Android, native SQLite on iOS). Do NOT setDriver
+            // here — it silently overrides the encrypted driver.
             return builder.createMainDatabaseBuilder()
                 .addMigrations(*MainDatabaseMigrations.migrations.toTypedArray())
                 .fallbackToDestructiveMigrationOnDowngrade(dropAllTables = true)
-                .setDriver(BundledSQLiteDriver())
                 .setQueryCoroutineContext(Dispatchers.IO)
                 .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
                 .build()

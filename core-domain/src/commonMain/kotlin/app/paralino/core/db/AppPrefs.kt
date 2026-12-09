@@ -87,6 +87,7 @@ class AppPrefs(
         const val keyDidStartedGroupOnboarding = "prefs.group.onboardingStarted"
         const val keyLocationRetentionDays = "prefs.user.locationRetentionDays"
         const val keyProxyMode = "prefs.user.proxyMode"
+        const val keyBlockScreenshots = "prefs.user.blockScreenshots"
         const val keyProxyHost = "prefs.user.proxyHost"
         const val keyProxyPort = "prefs.user.proxyPort"
         const val keyErrorReporting = "prefs.user.errorReporting"
@@ -439,6 +440,13 @@ class AppPrefs(
         get() = provider.userSettings.getLong(keyLocationRetentionDays, -1L)
         set(value) {
             provider.userSettings.putLong(keyLocationRetentionDays, value)
+        }
+
+    /** Block screenshots + app-switcher thumbnails of the app (default on). */
+    var blockScreenshots: Boolean
+        get() = provider.appSettings.getBoolean(keyBlockScreenshots, true)
+        set(value) {
+            provider.appSettings.putBoolean(keyBlockScreenshots, value)
         }
 
     /** Network privacy: "" = direct, "orbot" = SOCKS5 localhost:9050, "custom" = host/port below. */

@@ -67,9 +67,7 @@ class MainActivity : AppCompatActivity() {
     private val appRatingPresenter: AppRatingPresenter by inject()
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        // fork: keep the map, settings and member data out of screenshots,
-        // the app switcher and screen recordings
-        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        applyScreenshotBlocking()
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         setContent {
@@ -94,6 +92,25 @@ class MainActivity : AppCompatActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleExtraDeeplink(intent.data)
+    }
+
+    /**
+     * fork: keep the map, members and settings out of screenshots, the app
+     * switcher and screen recordings — user-configurable, applied live so
+     * flipping it in settings takes effect without a restart.
+     */
+    private fun applyScreenshotBlocking() {
+        val blocked = AppPrefs.instance.blockScreenshots
+        if (blocked) {
+            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        } else {
+            window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        applyScreenshotBlocking()
     }
 
     private fun handleExtraDeeplink(deeplinkUri: Uri?) {

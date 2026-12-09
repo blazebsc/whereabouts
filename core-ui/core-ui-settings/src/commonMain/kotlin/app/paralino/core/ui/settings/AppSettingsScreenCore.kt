@@ -18,6 +18,7 @@ import app.paralino.core.resources.CoreAppIcons
 import app.paralino.core.resources.CoreAppIcons.asPainterResource
 import app.paralino.core.ui.components.MessageDispatcherEffect
 import app.paralino.core.ui.components.SettingsActionItem
+import app.paralino.core.presentation.settings.SettingsActionItemType
 import dev.icerock.moko.resources.compose.stringResource
 
 @Composable
@@ -60,6 +61,14 @@ fun AppSettingsScreenCore(
             name = stringResource(MR.strings.setting_notificationGrouping_title),
             icon = CoreAppIcons.NotificationsActive.asPainterResource(),
             onClick = onNotificationGroupingClick
+        )
+        SettingsActionItem(
+            name = "Hide from screenshots & recents",
+            description = "Keep the map, members and settings out of screenshots, " +
+                "the app switcher and screen recordings",
+            icon = CoreAppIcons.PrivacyTip.asPainterResource(),
+            type = SettingsActionItemType.Switch(uiState.blockScreenshots),
+            onClick = { vm.toggleBlockScreenshots() }
         )
         SettingsActionItem(
             name = stringResource(MR.strings.setting_placeSearch_title),

@@ -17,6 +17,7 @@ actual class SqlDriverFactory(private val appBuildConfig: AppBuildConfig) {
         return Room.databaseBuilder<AppMainDatabase>(
             name = dbFile
         )
+            .setDriver(NativeSQLiteDriver())
             .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
     }
 
@@ -28,6 +29,7 @@ actual class SqlDriverFactory(private val appBuildConfig: AppBuildConfig) {
         return Room.databaseBuilder<AppLogsDatabase>(
             name = dbFile
         )
+            .setDriver(NativeSQLiteDriver())
             .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
     }
 }

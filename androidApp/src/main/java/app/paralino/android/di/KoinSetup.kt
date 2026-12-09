@@ -323,6 +323,6 @@ object KoinSetup {
         viewModel { (groupId: String, placeId: String) -> PlaceImprovementsViewModel(groupId = groupId, placeId = placeId, get(), get(), get()) }
         viewModel { (groupId: String, placeId: String) -> FalseLocationsViewModel(groupId = groupId, placeId = placeId, get(), get(), get(), get(), get()) }
         viewModel { (placeId: String?) -> WifiNetworksViewModel(placeId = placeId, get(), get(), get(), get()) }
-        viewModel { AppSettingsViewModel(get(), get()) }
+        viewModel { AppSettingsViewModel(get(), get(), get()) }
     }
 }
