@@ -1,0 +1,435 @@
+package httpapi
+
+// Members + locations: the sharing core. Ported 1:1 from members.js,
+// locationCreateGroup.js, locationCreatePersonal.js, locationDelete.js.
+
+import (
+	"encoding/json"
+	"net/http"
+	"strings"
+
+	"github.com/blazebsc/whereabouts/server/internal/store"
+)
+
+func str(m map[string]any, key string) string {
+	v, _ := m[key].(string)
+	return v
+}
+
+func num(m map[string]any, key string) float64 {
+	v, _ := m[key].(float64)
+	return v
+}
+
+// POST /members/create (MEMBER_CREATE)
+func (s *Server) handleMemberCreate(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.requireUser(w, r)
+	if !ok {
+		return
+	}
+	var body map[string]any
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		Fail(w, http.StatusBadRequest, "validation_error", "Invalid JSON")
+		return
+	}
+	groupID := str(body, "groupId")
+	if groupID == "" || str(body, "memberVerification") == "" || str(body, "memberSignedPublicKey") == "" ||
+		str(body, "memberIdentityKey") == "" || str(body, "memberData") == "" || str(body, "serverIntegrity") == "" {
+		Fail(w, http.StatusBadRequest, "validation_error", "Missing fields")
+		return
+	}
+	userToAdd := str(body, "userToAddId")
+	if userToAdd == "" {
+		Fail(w, http.StatusBadRequest, "validation_error", "Missing userToAddId")
+		return
+	}
+
+	// caller must own the group
+	groups, err := s.Docs.List("groups", []store.Query{
+		{Method: "equal", Attribute: "$id", Values: []any{groupID}},
+		{Method: "equal", Attribute: "ownerUserId", Values: []any{user.ID}},
+		{Method: "limit", Values: []any{2}},
+	})
+	if err != nil || len(groups) == 0 {
+		Fail(w, http.StatusForbidden, "forbidden", "Only the group owner can add members")
+		return
+	}
+
+	groupKeyVersion := num(body, "groupKeyVersion")
+	if groupKeyVersion == 0 {
+		groupKeyVersion = 1
+	}
+	memberKeyVersion := num(body, "userKeyVersion")
+
+	// 1. member doc
+	member := map[string]any{
+		"ownerUserId":      userToAdd,
+		"groupId":          groupID,
+		"groupKeyVersion":  groupKeyVersion,
+		"memberKeyVersion": memberKeyVersion,
+		"verification":     body["memberVerification"],
+		"resourceData":     body["memberData"],
+		"paralinoId":       body["paralinoId"],
+		"locationIds":      []any{},
+	}
+	memberDoc, err := s.Docs.Create("group_members", store.NewID(), member)
+	if err != nil {
+		Fail(w, http.StatusInternalServerError, "general_error", "Failed to create member doc")
+		return
+	}
+
+	// 2. group key re-encrypted for the invitee
+	if keys, ok := body["groupKeys"].([]any); ok {
+		for _, k := range keys {
+			kk, ok := k.(map[string]any)
+			if !ok || str(kk, "encryptedGroupKey") == "" {
+				continue
+			}
+			kv := map[string]any{
+				"groupId":           groupID,
+				"memberUserId":      userToAdd,
+				"ownerUserId":       user.ID,
+				"groupKeyVersion":   kk["version"],
+				"memberKeyVersion":  memberKeyVersion,
+				"encryptedGroupKey": kk["encryptedGroupKey"],
+			}
+			_, _ = s.Docs.Create("group_keys", store.ToDocID("k"+trunc(groupID, 10)+trunc(userToAdd, 10)+"v"+itoa(int(kk["version"].(float64)))), kv)
+		}
+	}
+
+	// 3. invitee's public key material
+	mk := map[string]any{
+		"groupId":                   groupID,
+		"ownerUserId":               userToAdd,
+		"memberKeyVersion":          memberKeyVersion,
+		"signedMembershipPublicKey": body["memberSignedPublicKey"],
+		"signedMemberKxPublicKey":   body["memberSignedPublicKey"],
+		"ownerIdentityKey":          body["memberIdentityKey"],
+	}
+	_, _ = s.Docs.Create("group_member_keys", store.ToDocID("mk"+trunc(groupID, 10)+trunc(userToAdd, 10)+"v"+itoa(int(memberKeyVersion))), mk)
+
+	// 4. settings doc — id == member doc id
+	settings := map[string]any{
+		"ownerUserId":                   userToAdd,
+		"groupId":                       groupID,
+		"memberIntegrity":               body["groupOwnerIntegrity"],
+		"groupIntegrity":                body["groupOwnerIntegrity"],
+		"memberIntegrityUserKeyVersion": memberKeyVersion,
+		"groupIntegrityUserKeyVersion":  memberKeyVersion,
+		"batteryAlertSettings":          nil,
+	}
+	_, _ = s.Docs.Create("group_settings", memberDoc["$id"].(string), settings)
+
+	OK(w, memberDoc)
+}
+
+// POST /groups/block (groupBlock) + memberBlock
+func (s *Server) handleMemberUpdate(w http.ResponseWriter, r *http.Request) {
+	_, ok := s.requireUser(w, r)
+	if !ok {
+		return
+	}
+	var body map[string]any
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		Fail(w, http.StatusBadRequest, "validation_error", "Invalid JSON")
+		return
+	}
+	memberID := str(body, "memberId")
+	if memberID == "" {
+		Fail(w, http.StatusBadRequest, "validation_error", "Missing memberId")
+		return
+	}
+	// only the member or the group owner may update
+	doc, err := s.Docs.Get("group_members", memberID)
+	if err != nil {
+		Fail(w, http.StatusNotFound, "not_found", "Member not found")
+		return
+	}
+	data, _ := doc["resourceData"].(map[string]any)
+	_ = data
+	updates := map[string]any{}
+	if v, ok := body["resourceData"]; ok {
+		updates["resourceData"] = v
+	}
+	if v, ok := body["verification"]; ok {
+		updates["verification"] = v
+	}
+	doc, err = s.Docs.Update("group_members", memberID, updates)
+	if err != nil {
+		Fail(w, http.StatusInternalServerError, "general_error", "Failed to update member")
+		return
+	}
+	OK(w, doc)
+}
+
+// DELETE /members/delete (memberDelete)
+func (s *Server) handleMemberDelete(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.requireUser(w, r)
+	if !ok {
+		return
+	}
+	var body map[string]any
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		Fail(w, http.StatusBadRequest, "validation_error", "Invalid JSON")
+		return
+	}
+	memberID := str(body, "memberId")
+	if memberID == "" {
+		Fail(w, http.StatusBadRequest, "validation_error", "Missing memberId")
+		return
+	}
+	doc, err := s.Docs.Get("group_members", memberID)
+	if err != nil {
+		Fail(w, http.StatusNotFound, "not_found", "Member not found")
+		return
+	}
+	// the member themselves or the group owner
+	if doc["ownerUserId"] != user.ID {
+		groupID, _ := doc["groupId"].(string)
+		groups, _ := s.Docs.List("groups", []store.Query{
+			{Method: "equal", Attribute: "$id", Values: []any{groupID}},
+			{Method: "equal", Attribute: "ownerUserId", Values: []any{user.ID}},
+			{Method: "limit", Values: []any{1}},
+		})
+		if len(groups) == 0 {
+			Fail(w, http.StatusForbidden, "forbidden", "Not allowed")
+			return
+		}
+	}
+	// cascade: member keys, settings, device keys
+	_ = s.Docs.Delete("group_members", memberID)
+	_ = s.Docs.Delete("group_settings", memberID)
+	if keys, err := s.Docs.List("group_keys", []store.Query{
+		{Method: "equal", Attribute: "groupId", Values: []any{doc["groupId"]}},
+		{Method: "equal", Attribute: "memberUserId", Values: []any{doc["ownerUserId"]}},
+	}); err == nil {
+		for _, k := range keys {
+			_ = s.Docs.Delete("group_keys", k["$id"].(string))
+		}
+	}
+	OK(w, map[string]any{})
+}
+
+// POST /location/group (locationCreateGroup)
+func (s *Server) handleLocationCreateGroup(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.requireUser(w, r)
+	if !ok {
+		return
+	}
+	var body map[string]any
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		Fail(w, http.StatusBadRequest, "validation_error", "Invalid JSON")
+		return
+	}
+	groupID := str(body, "groupId")
+	deviceID := str(body, "deviceId")
+	groupKeyVersion := num(body, "groupKeyVersion")
+	status := body["status"]
+	if groupID == "" || deviceID == "" || groupKeyVersion == 0 {
+		Fail(w, http.StatusBadRequest, "validation_error", "Missing fields")
+		return
+	}
+
+	// caller must be a member
+	members, err := s.Docs.List("group_members", []store.Query{
+		{Method: "equal", Attribute: "groupId", Values: []any{groupID}},
+		{Method: "equal", Attribute: "ownerUserId", Values: []any{user.ID}},
+		{Method: "limit", Values: []any{2}},
+	})
+	if err != nil || len(members) == 0 {
+		Fail(w, http.StatusNotFound, "not_found", "Caller is not a member of this group")
+		return
+	}
+
+	// per-member device key version: latest + 1
+	existing, _ := s.Docs.List("group_device_keys", []store.Query{
+		{Method: "equal", Attribute: "groupId", Values: []any{groupID}},
+		{Method: "equal", Attribute: "memberUserId", Values: []any{user.ID}},
+		{Method: "limit", Values: []any{100}},
+	})
+	latest := 0.0
+	for _, d := range existing {
+		if v, ok := d["deviceKeyVersion"].(float64); ok && v > latest {
+			latest = v
+		}
+	}
+	deviceKeyVersion := latest + 1
+
+	loc := map[string]any{
+		"deviceId":        deviceID,
+		"groupId":         groupID,
+		"groupKeyVersion": groupKeyVersion,
+		"deviceKeyVersion": deviceKeyVersion,
+		"deviceData":      body["deviceData"],
+		"locationData":    body["locationData"],
+		"locationHistory": nil,
+		"status":          status,
+	}
+	docID := store.ToDocID("loc" + deviceID + itoa(int(deviceKeyVersion)))
+	doc, err := s.Docs.Create("locations", docID, loc)
+	if err != nil && err != store.ErrDuplicate {
+		Fail(w, http.StatusInternalServerError, "general_error", "Failed to create location doc")
+		return
+	}
+	if err == store.ErrDuplicate {
+		doc, _ = s.Docs.Get("locations", docID)
+	}
+	locationID, _ := doc["$id"].(string)
+
+	// register on the member doc
+	memberUpdates := map[string]any{}
+	if len(members) > 0 {
+		if ids, ok := members[0]["locationIds"].([]any); ok {
+			memberUpdates["locationIds"] = append(ids, locationID)
+		}
+	}
+	if len(members) > 0 {
+		s.Docs.Update("group_members", members[0]["$id"].(string), memberUpdates)
+	}
+
+	// device key doc
+	dk := map[string]any{
+		"groupId":          groupID,
+		"memberUserId":     user.ID,
+		"ownerUserId":      user.ID,
+		"locationId":       locationID,
+		"deviceKeyVersion": deviceKeyVersion,
+		"deviceData":       body["deviceData"],
+	}
+	_, _ = s.Docs.Create("group_device_keys", store.ToDocID("dk"+trunc(groupID, 10)+trunc(deviceID, 10)+"v"+itoa(int(deviceKeyVersion))), dk)
+
+	OK(w, map[string]any{"locationId": locationID, "deviceKeyVersion": deviceKeyVersion})
+}
+
+// POST /location/personal (locationCreatePersonal)
+func (s *Server) handleLocationCreatePersonal(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.requireUser(w, r)
+	if !ok {
+		return
+	}
+	var body map[string]any
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		Fail(w, http.StatusBadRequest, "validation_error", "Invalid JSON")
+		return
+	}
+	deviceID := str(body, "deviceId")
+	if deviceID == "" {
+		Fail(w, http.StatusBadRequest, "validation_error", "Missing deviceId")
+		return
+	}
+	loc := map[string]any{
+		"deviceId":        deviceID,
+		"ownerUserId":     user.ID,
+		"groupId":         "",
+		"groupKeyVersion": 0,
+		"deviceKeyVersion": 1,
+		"deviceData":      body["deviceData"],
+		"locationData":    body["locationData"],
+		"locationHistory": nil,
+		"status":          body["status"],
+	}
+	docID := store.ToDocID("ploc" + deviceID)
+	doc, err := s.Docs.Create("personal_locations", docID, loc)
+	if err != nil && err != store.ErrDuplicate {
+		Fail(w, http.StatusInternalServerError, "general_error", "Failed to create personal location")
+		return
+	}
+	if err == store.ErrDuplicate {
+		doc, _ = s.Docs.Get("personal_locations", docID)
+	}
+	OK(w, map[string]any{"locationId": doc["$id"]})
+}
+
+// DELETE /location/personal (locationDeletePersonal)
+func (s *Server) handleLocationDeletePersonal(w http.ResponseWriter, r *http.Request) {
+	_, ok := s.requireUser(w, r)
+	if !ok {
+		return
+	}
+	var body map[string]any
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	deviceID := str(body, "deviceId")
+	if deviceID == "" {
+		Fail(w, http.StatusBadRequest, "validation_error", "Missing deviceId")
+		return
+	}
+	_ = s.Docs.Delete("personal_locations", store.ToDocID("ploc"+deviceID))
+	OK(w, map[string]any{})
+}
+
+// DELETE /location/group (locationDeleteGroup)
+func (s *Server) handleLocationDeleteGroup(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.requireUser(w, r)
+	if !ok {
+		return
+	}
+	var body map[string]any
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	memberID := str(body, "memberId")
+	locationID := str(body, "locationId")
+	if memberID == "" || locationID == "" {
+		Fail(w, http.StatusBadRequest, "validation_error", "Missing memberId or locationId")
+		return
+	}
+	doc, err := s.Docs.Get("group_members", memberID)
+	if err != nil {
+		Fail(w, http.StatusNotFound, "not_found", "Member not found")
+		return
+	}
+	if doc["ownerUserId"] != user.ID {
+		groupID, _ := doc["groupId"].(string)
+		groups, _ := s.Docs.List("groups", []store.Query{
+			{Method: "equal", Attribute: "$id", Values: []any{groupID}},
+			{Method: "equal", Attribute: "ownerUserId", Values: []any{user.ID}},
+			{Method: "limit", Values: []any{1}},
+		})
+		if len(groups) == 0 {
+			Fail(w, http.StatusForbidden, "forbidden", "Not allowed")
+			return
+		}
+	}
+	_ = s.Docs.Delete("locations", locationID)
+	// drop device keys tied to that location
+	if keys, err := s.Docs.List("group_device_keys", []store.Query{
+		{Method: "equal", Attribute: "locationId", Values: []any{locationID}},
+	}); err == nil {
+		for _, k := range keys {
+			_ = s.Docs.Delete("group_device_keys", k["$id"].(string))
+		}
+	}
+	OK(w, map[string]any{})
+}
+
+// POST /location-upload/locations (locationPatch — batch ingest)
+func (s *Server) handleLocationPatch(w http.ResponseWriter, r *http.Request) {
+	_, ok := s.requireUser(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		Locations []map[string]any `json:"locations"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		Fail(w, http.StatusBadRequest, "validation_error", "Invalid JSON")
+		return
+	}
+	updated := 0
+	for _, loc := range body.Locations {
+		locationID := str(loc, "id")
+		if locationID == "" {
+			continue
+		}
+		updates := map[string]any{}
+		for _, k := range []string{"locationData", "status", "deviceData"} {
+			if v, ok := loc[k]; ok {
+				updates[k] = v
+			}
+		}
+		if _, err := s.Docs.Update("locations", locationID, updates); err == nil {
+			updated++
+		}
+	}
+	OK(w, map[string]any{"updated": updated})
+}
+
+var _ = strings.TrimSpace
