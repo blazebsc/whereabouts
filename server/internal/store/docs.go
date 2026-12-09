@@ -327,10 +327,17 @@ func scanRows(rows *sql.Rows) ([]map[string]any, error) {
 		for i, c := range cols {
 			v := vals[i]
 			if b, ok := v.([]byte); ok {
-				doc[c] = string(b)
-			} else {
-				doc[c] = v
+				v = string(b)
 			}
+			// complex values were JSON-encoded on write — decode them back so
+			// the client sees real arrays/objects, not strings
+			if s, ok := v.(string); ok && len(s) > 1 && (s[0] == '[' || s[0] == '{') {
+				var decoded any
+				if json.Unmarshal([]byte(s), &decoded) == nil {
+					v = decoded
+				}
+			}
+			doc[c] = v
 		}
 		out = append(out, doc)
 	}

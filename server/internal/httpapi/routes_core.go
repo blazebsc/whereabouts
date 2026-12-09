@@ -7,10 +7,10 @@ package httpapi
 // against the SQLite doc layer with identical response envelopes.
 
 import (
-	"log/slog"
 	"encoding/json"
-	"strconv"
+	"log/slog"
 	"net/http"
+	"strconv"
 
 	"github.com/blazebsc/whereabouts/server/internal/store"
 )
@@ -132,8 +132,8 @@ func (s *Server) handleUserConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	styleToken := s.MapTilerToken
 	OK(w, map[string]any{
-		"billingCustomerId":     nil,
-		"mapTilerStyleToken":    styleToken,
+		"billingCustomerId":      nil,
+		"mapTilerStyleToken":     styleToken,
 		"mapTilerSatelliteToken": styleToken,
 	})
 }
@@ -164,20 +164,23 @@ func (s *Server) handleGroupCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	groupID := store.NewID()
 	const groupKeyVersion = 1
+	// the contract stores the groups DOC id ("g"+raw) as the groupId value
+	// in every related row — the client queries by it
+	groupDocID := store.ToDocID("g" + groupID)
 	memberID := store.ToDocID("m" + groupID + trunc(user.ID, 12))
 
 	// 1. the group
 	group := map[string]any{
-		"ownerUserId":       user.ID,
-		"groupKeyVersion":   groupKeyVersion,
-		"resourceData":      body["groupData"],
-		"serverIntegrity":   body["serverIntegrity"],
-		"schemeVersion":     "1.0",
-		"planType":          "free",
-		"fallbackPlanType":  "free",
-		"provider":          nil,
-		"planExpiresAt":     nil,
-		"groupPlans":        []any{},
+		"ownerUserId":      user.ID,
+		"groupKeyVersion":  groupKeyVersion,
+		"resourceData":     body["groupData"],
+		"serverIntegrity":  body["serverIntegrity"],
+		"schemeVersion":    "1.0",
+		"planType":         "free",
+		"fallbackPlanType": "free",
+		"provider":         nil,
+		"planExpiresAt":    nil,
+		"groupPlans":       []any{},
 	}
 	if _, err := s.Docs.Create("groups", store.ToDocID("g"+groupID), group); err != nil {
 		slog.Error("group create failed", "err", err)
@@ -187,21 +190,21 @@ func (s *Server) handleGroupCreate(w http.ResponseWriter, r *http.Request) {
 
 	// 2. the creator as first member (settings doc id MUST equal member id)
 	member := map[string]any{
-		"ownerUserId":     user.ID,
-		"groupId":         groupID,
-		"groupKeyVersion": groupKeyVersion,
+		"ownerUserId":      user.ID,
+		"groupId":          groupDocID,
+		"groupKeyVersion":  groupKeyVersion,
 		"memberKeyVersion": userKeyVersion,
-		"verification":    body["memberVerification"],
-		"resourceData":    body["memberData"],
-		"paralinoId":      body["paralinoId"],
-		"locationIds":     []any{},
+		"verification":     body["memberVerification"],
+		"resourceData":     body["memberData"],
+		"paralinoId":       body["paralinoId"],
+		"locationIds":      []any{},
 	}
 	_, _ = s.Docs.Create("group_members", memberID, member)
 
 	// 3. per-member settings
 	settings := map[string]any{
 		"ownerUserId":                   user.ID,
-		"groupId":                       groupID,
+		"groupId":                       groupDocID,
 		"memberIntegrity":               body["groupMemberIntegrity"],
 		"groupIntegrity":                body["groupMemberIntegrity"],
 		"memberIntegrityUserKeyVersion": userKeyVersion,
@@ -212,7 +215,7 @@ func (s *Server) handleGroupCreate(w http.ResponseWriter, r *http.Request) {
 
 	// 4. the group key encrypted for the creator
 	groupKey := map[string]any{
-		"groupId":           groupID,
+		"groupId":           groupDocID,
 		"memberUserId":      user.ID,
 		"ownerUserId":       user.ID,
 		"groupKeyVersion":   groupKeyVersion,
@@ -223,12 +226,12 @@ func (s *Server) handleGroupCreate(w http.ResponseWriter, r *http.Request) {
 
 	// 5. the creator's signed public key material
 	memberKey := map[string]any{
-		"groupId":                    groupID,
-		"ownerUserId":                user.ID,
-		"memberKeyVersion":           userKeyVersion,
-		"signedMembershipPublicKey":  body["signedPublicKey"],
-		"signedMemberKxPublicKey":    body["signedPublicKey"],
-		"ownerIdentityKey":           body["ownerIdentityKey"],
+		"groupId":                   groupDocID,
+		"ownerUserId":               user.ID,
+		"memberKeyVersion":          userKeyVersion,
+		"signedMembershipPublicKey": body["signedPublicKey"],
+		"signedMemberKxPublicKey":   body["signedPublicKey"],
+		"ownerIdentityKey":          body["ownerIdentityKey"],
 	}
 	_, _ = s.Docs.Create("group_member_keys", store.ToDocID("mk"+groupID+trunc(user.ID, 12)), memberKey)
 
@@ -238,7 +241,7 @@ func (s *Server) handleGroupCreate(w http.ResponseWriter, r *http.Request) {
 		pk := map[string]any{
 			"ownerUserId":             user.ID,
 			"encryptedUserKeys":       enc,
-			"groupId":                 groupID,
+			"groupId":                 groupDocID,
 			"personalGroupKeyVersion": pkv,
 			"userKeyVersion":          userKeyVersion,
 			"isArchived":              false,
