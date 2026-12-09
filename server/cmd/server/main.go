@@ -1,0 +1,45 @@
+// Whereabouts Server — a single-binary self-hosted backend implementing the
+// Whereabouts wire contract (68 routes, SQLite, WebSocket realtime) without
+// Appwrite. The contract is specified by backend/functions/api (the Appwrite
+// function this server replaces) and backend/provision/provision.mjs (schema).
+//
+// All user data is end-to-end encrypted on devices: this server stores and
+// relays ciphertext and holds no decryption keys by design.
+package main
+
+import (
+	"flag"
+	"log/slog"
+	"net/http"
+	"os"
+
+	"github.com/blazebsc/whereabouts/server/internal/httpapi"
+	"github.com/blazebsc/whereabouts/server/internal/store"
+)
+
+func main() {
+	addr := flag.String("addr", ":8081", "listen address")
+	dbPath := flag.String("db", "whereabouts.db", "sqlite database path")
+	flag.Parse()
+
+	logger := slog.New(slog.NewTextHandler(os.Stdout, nil))
+
+	db, err := store.Open(*dbPath)
+	if err != nil {
+		logger.Error("database open failed", "err", err)
+		os.Exit(1)
+	}
+	defer db.Close()
+
+	srv := &httpapi.Server{
+		Sessions: httpapi.NewSessionStore(),
+		Log:      logger,
+		Version:  "0.1.0",
+	}
+
+	logger.Info("whereabouts server listening", "addr", *addr)
+	if err := http.ListenAndServe(*addr, srv.Mux()); err != nil {
+		logger.Error("server stopped", "err", err)
+		os.Exit(1)
+	}
+}

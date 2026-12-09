@@ -1,0 +1,115 @@
+package httpapi
+
+import (
+	"encoding/json"
+	"log/slog"
+	"net/http"
+)
+
+// Server holds the shared dependencies and mounts the route table. Route
+// keys mirror backend/functions/api/src/main.js exactly — the app's
+// transport speaks that contract.
+type Server struct {
+	DB       interface{} // *sql.DB; typed lazily to keep this file focused
+	Sessions *SessionStore
+	Log      *slog.Logger
+	Version  string
+}
+
+// Mux builds the HTTP handler. Only the foundation routes are mounted in
+// this milestone; the remaining contract routes port incrementally behind
+// the same envelope.
+func (s *Server) Mux() http.Handler {
+	mux := http.NewServeMux()
+
+	mux.HandleFunc("GET /config", s.handleConfig)
+	mux.HandleFunc("POST /api-test", s.handleAPITest)
+	mux.HandleFunc("POST /login", s.handleLoginDetails)
+	mux.HandleFunc("POST /account/sessions", s.handleCreateSession) // app: Account.createEmailPasswordSession
+	mux.HandleFunc("DELETE /account/sessions/current", s.handleDeleteSession)
+	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "version": s.Version})
+	})
+
+	return logMiddleware(mux)
+}
+
+func logMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		slog.Info("request", "method", r.Method, "path", r.URL.Path)
+		next.ServeHTTP(w, r)
+	})
+}
+
+// handleConfig mirrors serverConfig.js: the app bootstraps from this.
+// The standalone server speaks for itself — no Appwrite indirection.
+func (s *Server) handleConfig(w http.ResponseWriter, _ *http.Request) {
+	OK(w, map[string]any{
+		"serverUrl":                       "",
+		"projectId":                       "standalone",
+		"emailEnabled":                    true,
+		"bulkLocationApiThreshold":        3,
+		"planGracePeriodFallbackSeconds":  43200,
+		"defaultPremiumPlan":              "free",
+		"plans":                           s.plans(),
+	})
+}
+
+func (s *Server) plans() []map[string]any {
+	return []map[string]any{{
+		"planType":                     "free",
+		"groupsLimit":                  999999,
+		"membersLimit":                 999999,
+		"devicesLimit":                 999999,
+		"placesLimit":                  999999,
+		"privacyZonesLimit":            999999,
+		"personalPlacesLimit":          999999,
+		"historyDaysLimit":             -1,
+		"personalHistoryDaysLimit":     -1,
+		"paralinoIdsLimit":             999999,
+		"personalDevicesLimit":         999999,
+		"hasLocationRequests":          true,
+		"hasOngoingRealtime":           true,
+		"hasBestLocationPerformance":   true,
+		"hasPremiumMapStyles":          false,
+		"hasPremiumSatelliteMaps":      false,
+		"hasSharingAlerts":             true,
+		"hasLowBatteryAlerts":          true,
+		"hasPersonalSpace":             true,
+		"isPaid":                       false,
+		"isPremium":                    false,
+		"isActive":                     true,
+		"productIds":                   []string{"free"},
+		"productPlanIds":               []string{"free"},
+		"planName":                     "Self-Hosted",
+		"planOrder":                    3000,
+	}}
+}
+
+// handleAPITest mirrors apiTest.js: an authenticated liveness+echo probe.
+func (s *Server) handleAPITest(w http.ResponseWriter, r *http.Request) {
+	if !s.requireAuth(w, r) {
+		return
+	}
+	var body any
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	OK(w, map[string]any{"echo": body, "serverVersion": s.Version})
+}
+
+// handleLoginDetails mirrors login.js: returns the per-user KDF parameters
+// the client needs before deriving its login key. The lookup key is the
+// account identity — for email-privacy accounts that is the opaque
+// sha256(email)@wbd.invalid form.
+func (s *Server) handleLoginDetails(w http.ResponseWriter, r *http.Request) {
+	var identity string
+	if err := json.NewDecoder(r.Body).Decode(&identity); err != nil {
+		Fail(w, http.StatusBadRequest, "validation_error", "Body must be the account email")
+		return
+	}
+	// TODO(port): look up user_keys by owner identity and return the stored
+	// loginSalt/loginAlg. Foundation milestone — full user table next.
+	OK(w, map[string]any{
+		"loginSalt": "",
+		"loginAlg":  map[string]any{"kdf": "a2", "memoryMb": 128, "rounds": 8, "keyBytes": 32},
+	})
+}
