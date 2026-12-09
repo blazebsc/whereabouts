@@ -1,0 +1,25 @@
+# systemd unit — scp the binary to the box, then:
+#   sudo cp whereabouts-server-linux-amd64 /usr/local/bin/whereabouts-server
+#   sudo cp whereabouts-server.service /etc/systemd/system/
+#   sudo systemctl enable --now whereabouts-server
+[Unit]
+Description=Whereabouts Server (standalone backend)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=whereabouts
+DynamicUser=yes
+StateDirectory=whereabouts
+ExecStart=/usr/local/bin/whereabouts-server -addr :8081 -db /var/lib/whereabouts/whereabouts.db
+Restart=always
+RestartSec=3
+# hardening
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/whereabouts
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

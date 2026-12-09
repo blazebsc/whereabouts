@@ -1,0 +1,53 @@
+# k3s manifest — assumes the cluster ingress reaches this service on :80.
+# The wildcard tunnel (*.blake7.eu.org -> blake-cloudflare-ingress) routes
+# wb.blake7.eu.org here; adjust the ingress class to match the cluster.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: whereabouts-server
+  namespace: default
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: whereabouts-server }
+  template:
+    metadata:
+      labels: { app: whereabouts-server }
+    spec:
+      containers:
+        - name: server
+          image: ghcr.io/blazebsc/whereabouts-server:latest  # or a hostPath/PV with the binary
+          ports: [{ containerPort: 8081 }]
+          volumeMounts:
+            - { name: data, mountPath: /data }
+      volumes:
+        - name: data
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: whereabouts-server
+  namespace: default
+spec:
+  selector: { app: whereabouts-server }
+  ports: [{ port: 80, targetPort: 8081 }]
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: whereabouts-server
+  namespace: default
+  annotations:
+    traefik.ingress.k8s.io/router.entrypoints: web
+spec:
+  rules:
+    - host: wb.blake7.eu.org
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: whereabouts-server
+                port: { number: 80 }
