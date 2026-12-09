@@ -86,7 +86,8 @@ func (s *Server) handleAccountCreate(w http.ResponseWriter, r *http.Request) {
 
 	hash := HashLoginKey(body.Password)
 	userID := body.UserID
-	if userID == "" {
+	// Appwrite semantics: "unique()" (or blank) means "generate one"
+	if userID == "" || userID == "unique()" {
 		userID = store.NewID()
 	}
 	_, err = s.DB.Exec(

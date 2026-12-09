@@ -4,8 +4,10 @@ import "github.com/blazebsc/whereabouts/server/internal/store"
 import (
 	"database/sql"
 	"encoding/json"
+	"io"
 	"log/slog"
 	"net/http"
+	"strings"
 )
 
 // Server holds the shared dependencies and mounts the route table. Route
@@ -28,59 +30,59 @@ type Server struct {
 // function-execution dispatcher.
 func (s *Server) routeTable() map[string]http.HandlerFunc {
 	return map[string]http.HandlerFunc{
-		"GET /config":                          s.handleConfig,
-		"POST /api-test":                       s.handleAPITest,
-		"POST /login":                          s.handleLoginDetails,
-		"POST /account":                        s.handleAccountCreate,
-		"POST /account/sessions/email":         s.handleAccountLogin,
-		"POST /account/sessions":               s.handleCreateSession,
-		"GET /account":                         s.handleAccountGet,
-		"GET /account/sessions":                s.handleAccountSessionsList,
-		"DELETE /account/sessions/current":      s.handleAccountSessionDelete,
-		"PATCH /account/prefs":                 s.handleAccountPrefs,
-		"PATCH /account/password":              s.handleAccountPassword,
-		"POST /account/recovery":               s.handleStubOK,
-		"POST /account/verification":           s.handleStubOK,
-		"POST /keys/user":                      s.requireUserWrap(s.handleKeysUpdateUser),
-		"POST /v2/user/config":                 s.requireUserWrap(s.handleUserConfig),
-		"POST /groups":                         s.requireUserWrap(s.handleGroupCreate),
-		"DELETE /groups":                       s.requireUserWrap(s.handleGroupDelete),
-		"PATCH /groups":                        s.requireUserWrap(s.handleGroupUpdate),
-		"PUT /groups/block":                    s.requireUserWrap(s.handleGroupBlock),
-		"PUT /members":                         s.requireUserWrap(s.handleMemberCreate),
-		"PATCH /members":                       s.requireUserWrap(s.handleMemberUpdate),
-		"DELETE /members":                      s.requireUserWrap(s.handleMemberDelete),
-		"POST /location/group":                 s.requireUserWrap(s.handleLocationCreateGroup),
-		"POST /location/personal":              s.requireUserWrap(s.handleLocationCreatePersonal),
-		"DELETE /location/group":               s.requireUserWrap(s.handleLocationDeleteGroup),
-		"DELETE /location/personal":            s.requireUserWrap(s.handleLocationDeletePersonal),
-		"PATCH /location-upload/locations":      s.requireUserWrap(s.handleLocationPatch),
-		"POST /history-upload/history":          s.requireUserWrap(s.handleHistoryUpload),
-		"POST /history/group/read":              s.requireUserWrap(s.handleHistoryRead),
-		"POST /history/personal/read":           s.requireUserWrap(s.handleHistoryRead),
-		"PUT /places":                          s.requireUserWrap(s.handlePlaceCreate),
-		"PATCH /places":                        s.requireUserWrap(s.handlePlaceUpdate),
-		"DELETE /places":                       s.requireUserWrap(s.handlePlaceDelete),
-		"POST /keys/group":                     s.requireUserWrap(s.handleKeysUpdateGroup),
-		"POST /sos":                            s.requireUserWrap(s.handleSOS),
-		"POST /privacy-zone/create":             s.requireUserWrap(s.handlePrivacyZoneCreate),
-		"PATCH /privacy-zone/update":            s.requireUserWrap(s.handlePrivacyZoneUpdate),
-		"DELETE /privacy-zone/delete":           s.requireUserWrap(s.handlePrivacyZoneDelete),
-		"POST /personal-codes/restock":          s.requireUserWrap(s.handlePersonalCodeRestock),
-		"POST /timed-share/create":              s.requireUserWrap(s.handleTimedShareCreate),
-		"POST /timed-share/read":                s.handleTimedShareReadPublic,
-		"POST /timed-share/stop":                s.requireUserWrap(s.handleTimedShareStop),
-		"PATCH /timed-share/payload":            s.requireUserWrap(s.handleTimedShareUpdate),
-		"POST /ping/focus/member":               s.handleEventsAck,
-		"POST /ping/focus/group":                s.handleEventsAck,
-		"POST /ping/focus/device":               s.handleEventsAck,
-		"POST /ping/focus/space":                s.handleEventsAck,
-		"POST /ping/refresh/member":             s.handleEventsAck,
-		"POST /ping/refresh/device":             s.handleEventsAck,
-		"POST /ping/events/places":              s.handleEventsAck,
-		"POST /ping/events/battery/group":       s.handleEventsAck,
-		"POST /ping/events/battery/space":       s.handleEventsAck,
-		"POST /ping/events/status":              s.handleEventsAck,
+		"GET /config":                      s.handleConfig,
+		"POST /api-test":                   s.handleAPITest,
+		"POST /login":                      s.handleLoginDetails,
+		"POST /account":                    s.handleAccountCreate,
+		"POST /account/sessions/email":     s.handleAccountLogin,
+		"POST /account/sessions":           s.handleCreateSession,
+		"GET /account":                     s.handleAccountGet,
+		"GET /account/sessions":            s.handleAccountSessionsList,
+		"DELETE /account/sessions/current": s.handleAccountSessionDelete,
+		"PATCH /account/prefs":             s.handleAccountPrefs,
+		"PATCH /account/password":          s.handleAccountPassword,
+		"POST /account/recovery":           s.handleStubOK,
+		"POST /account/verification":       s.handleStubOK,
+		"POST /keys/user":                  s.requireUserWrap(s.handleKeysUpdateUser),
+		"POST /v2/user/config":             s.requireUserWrap(s.handleUserConfig),
+		"POST /groups":                     s.requireUserWrap(s.handleGroupCreate),
+		"DELETE /groups":                   s.requireUserWrap(s.handleGroupDelete),
+		"PATCH /groups":                    s.requireUserWrap(s.handleGroupUpdate),
+		"PUT /groups/block":                s.requireUserWrap(s.handleGroupBlock),
+		"PUT /members":                     s.requireUserWrap(s.handleMemberCreate),
+		"PATCH /members":                   s.requireUserWrap(s.handleMemberUpdate),
+		"DELETE /members":                  s.requireUserWrap(s.handleMemberDelete),
+		"POST /location/group":             s.requireUserWrap(s.handleLocationCreateGroup),
+		"POST /location/personal":          s.requireUserWrap(s.handleLocationCreatePersonal),
+		"DELETE /location/group":           s.requireUserWrap(s.handleLocationDeleteGroup),
+		"DELETE /location/personal":        s.requireUserWrap(s.handleLocationDeletePersonal),
+		"PATCH /location-upload/locations": s.requireUserWrap(s.handleLocationPatch),
+		"POST /history-upload/history":     s.requireUserWrap(s.handleHistoryUpload),
+		"POST /history/group/read":         s.requireUserWrap(s.handleHistoryRead),
+		"POST /history/personal/read":      s.requireUserWrap(s.handleHistoryRead),
+		"PUT /places":                      s.requireUserWrap(s.handlePlaceCreate),
+		"PATCH /places":                    s.requireUserWrap(s.handlePlaceUpdate),
+		"DELETE /places":                   s.requireUserWrap(s.handlePlaceDelete),
+		"POST /keys/group":                 s.requireUserWrap(s.handleKeysUpdateGroup),
+		"POST /sos":                        s.requireUserWrap(s.handleSOS),
+		"POST /privacy-zone/create":        s.requireUserWrap(s.handlePrivacyZoneCreate),
+		"PATCH /privacy-zone/update":       s.requireUserWrap(s.handlePrivacyZoneUpdate),
+		"DELETE /privacy-zone/delete":      s.requireUserWrap(s.handlePrivacyZoneDelete),
+		"POST /personal-codes/restock":     s.requireUserWrap(s.handlePersonalCodeRestock),
+		"POST /timed-share/create":         s.requireUserWrap(s.handleTimedShareCreate),
+		"POST /timed-share/read":           s.handleTimedShareReadPublic,
+		"POST /timed-share/stop":           s.requireUserWrap(s.handleTimedShareStop),
+		"PATCH /timed-share/payload":       s.requireUserWrap(s.handleTimedShareUpdate),
+		"POST /ping/focus/member":          s.handleEventsAck,
+		"POST /ping/focus/group":           s.handleEventsAck,
+		"POST /ping/focus/device":          s.handleEventsAck,
+		"POST /ping/focus/space":           s.handleEventsAck,
+		"POST /ping/refresh/member":        s.handleEventsAck,
+		"POST /ping/refresh/device":        s.handleEventsAck,
+		"POST /ping/events/places":         s.handleEventsAck,
+		"POST /ping/events/battery/group":  s.handleEventsAck,
+		"POST /ping/events/battery/space":  s.handleEventsAck,
+		"POST /ping/events/status":         s.handleEventsAck,
 	}
 }
 
@@ -104,7 +106,36 @@ func (s *Server) Mux() http.Handler {
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "version": s.Version})
 	})
-	return logMiddleware(mux)
+	// the vendored Appwrite SDK prefixes every call with /v1 — strip it so
+	// /v1/account, /v1/functions/api/executions etc. resolve to the same
+	// handlers as their bare paths. SDK REST calls (Account service) expect
+	// bare Appwrite shapes (User/Session at top level), so responses that
+	// carry the {"data": ...} envelope are unwrapped on the way out.
+	v1 := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/v1/") {
+			r.URL.Path = strings.TrimPrefix(r.URL.Path, "/v1")
+			mux.ServeHTTP(&bareWriter{ResponseWriter: w}, r)
+			return
+		}
+		mux.ServeHTTP(w, r)
+	})
+	return logMiddleware(v1)
+}
+
+// bareWriter unwraps the {"data": ...} envelope so responses match the
+// Appwrite REST shapes the vendored SDK parses.
+type bareWriter struct {
+	http.ResponseWriter
+}
+
+func (b *bareWriter) Write(p []byte) (int, error) {
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(p, &m); err == nil {
+		if inner, ok := m["data"]; ok && len(m) == 1 {
+			return b.ResponseWriter.Write(inner)
+		}
+	}
+	return b.ResponseWriter.Write(p)
 }
 
 func logMiddleware(next http.Handler) http.Handler {
@@ -133,44 +164,44 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 		scheme = "https"
 	}
 	OK(w, map[string]any{
-		"serverUrl":                       scheme + "://" + r.Host,
-		"projectId":                       "standalone",
-		"emailEnabled":                    true,
-		"bulkLocationApiThreshold":        3,
-		"planGracePeriodFallbackSeconds":  43200,
-		"defaultPremiumPlan":              "free",
-		"plans":                           s.plans(),
+		"serverUrl":                      scheme + "://" + r.Host,
+		"projectId":                      "standalone",
+		"emailEnabled":                   true,
+		"bulkLocationApiThreshold":       3,
+		"planGracePeriodFallbackSeconds": 43200,
+		"defaultPremiumPlan":             "free",
+		"plans":                          s.plans(),
 	})
 }
 
 func (s *Server) plans() []map[string]any {
 	return []map[string]any{{
-		"planType":                     "free",
-		"groupsLimit":                  999999,
-		"membersLimit":                 999999,
-		"devicesLimit":                 999999,
-		"placesLimit":                  999999,
-		"privacyZonesLimit":            999999,
-		"personalPlacesLimit":          999999,
-		"historyDaysLimit":             -1,
-		"personalHistoryDaysLimit":     -1,
-		"paralinoIdsLimit":             999999,
-		"personalDevicesLimit":         999999,
-		"hasLocationRequests":          true,
-		"hasOngoingRealtime":           true,
-		"hasBestLocationPerformance":   true,
-		"hasPremiumMapStyles":          false,
-		"hasPremiumSatelliteMaps":      false,
-		"hasSharingAlerts":             true,
-		"hasLowBatteryAlerts":          true,
-		"hasPersonalSpace":             true,
-		"isPaid":                       false,
-		"isPremium":                    false,
-		"isActive":                     true,
-		"productIds":                   []string{"free"},
-		"productPlanIds":               []string{"free"},
-		"planName":                     "Self-Hosted",
-		"planOrder":                    3000,
+		"planType":                   "free",
+		"groupsLimit":                999999,
+		"membersLimit":               999999,
+		"devicesLimit":               999999,
+		"placesLimit":                999999,
+		"privacyZonesLimit":          999999,
+		"personalPlacesLimit":        999999,
+		"historyDaysLimit":           -1,
+		"personalHistoryDaysLimit":   -1,
+		"paralinoIdsLimit":           999999,
+		"personalDevicesLimit":       999999,
+		"hasLocationRequests":        true,
+		"hasOngoingRealtime":         true,
+		"hasBestLocationPerformance": true,
+		"hasPremiumMapStyles":        false,
+		"hasPremiumSatelliteMaps":    false,
+		"hasSharingAlerts":           true,
+		"hasLowBatteryAlerts":        true,
+		"hasPersonalSpace":           true,
+		"isPaid":                     false,
+		"isPremium":                  false,
+		"isActive":                   true,
+		"productIds":                 []string{"free"},
+		"productPlanIds":             []string{"free"},
+		"planName":                   "Self-Hosted",
+		"planOrder":                  3000,
 	}}
 }
 
@@ -189,15 +220,62 @@ func (s *Server) handleAPITest(w http.ResponseWriter, r *http.Request) {
 // account identity — for email-privacy accounts that is the opaque
 // sha256(email)@wbd.invalid form.
 func (s *Server) handleLoginDetails(w http.ResponseWriter, r *http.Request) {
-	var identity string
-	if err := json.NewDecoder(r.Body).Decode(&identity); err != nil {
+	identity := parseLoginEmail(r)
+	if identity == "" || !strings.Contains(identity, "@") {
 		Fail(w, http.StatusBadRequest, "validation_error", "Body must be the account email")
 		return
 	}
-	// TODO(port): look up user_keys by owner identity and return the stored
-	// loginSalt/loginAlg. Foundation milestone — full user table next.
-	OK(w, map[string]any{
-		"loginSalt": "",
-		"loginAlg":  map[string]any{"kdf": "a2", "memoryMb": 128, "rounds": 8, "keyBytes": 32},
-	})
+	var userID string
+	_ = s.DB.QueryRow(`SELECT "$id" FROM "users" WHERE "email" = ? LIMIT 1`, identity).Scan(&userID)
+
+	loginSalt := ""
+	loginAlg := map[string]any{"encoding": "b64u", "kdf": "a2", "memoryMb": 64, "rounds": 3, "keyBytes": 32}
+	if userID != "" {
+		keys, err := s.Docs.List("user_keys", []store.Query{
+			{Method: "equal", Attribute: "ownerUserId", Values: []any{userID}},
+			{Method: "orderDesc", Attribute: "userKeyVersion"},
+			{Method: "limit", Values: []any{1}},
+		})
+		if err == nil && len(keys) > 0 {
+			if s_, ok := keys[0]["loginSalt"].(string); ok {
+				loginSalt = s_
+			}
+			if a, ok := keys[0]["loginAlg"].(string); ok && a != "" {
+				var parsed map[string]any
+				if json.Unmarshal([]byte(a), &parsed) == nil && len(parsed) > 0 {
+					loginAlg = parsed
+				}
+			}
+		}
+	}
+	OK(w, map[string]any{"loginSalt": loginSalt, "loginAlg": loginAlg})
+}
+
+// parseLoginEmail mirrors login.js parseEmail: raw text, a JSON-quoted
+// string, or {"email": ...} all resolve to the identity.
+func parseLoginEmail(r *http.Request) string {
+	raw, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	if err != nil {
+		return ""
+	}
+	t := strings.TrimSpace(string(raw))
+	if t == "" {
+		return ""
+	}
+	if strings.HasPrefix(t, "{") {
+		var m map[string]any
+		if json.Unmarshal([]byte(t), &m) == nil {
+			if e, ok := m["email"].(string); ok {
+				return strings.TrimSpace(e)
+			}
+		}
+		return ""
+	}
+	if strings.HasPrefix(t, "\"") && strings.HasSuffix(t, "\"") && len(t) >= 2 {
+		var s string
+		if json.Unmarshal([]byte(t), &s) == nil {
+			return strings.TrimSpace(s)
+		}
+	}
+	return t
 }

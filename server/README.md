@@ -27,4 +27,4 @@ router; the SQLite schema is the mechanical port of `provision.mjs`
 
 - Routes: `backend/functions/api/src/main.js`
 - Schema: `backend/provision/provision.mjs`
-- Envelope: `backend/functions/api/src/lib/envelope.js` — exact shapes, do not "improve"
+- Envelope: `backend/functions/api/src/lib/envelope.js` exact shapes, do not "improve"

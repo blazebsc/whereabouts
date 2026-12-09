@@ -6,20 +6,22 @@ package httpapi
 
 import (
 	"encoding/json"
-
-	"github.com/blazebsc/whereabouts/server/internal/store"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"strings"
+	"time"
+
+	"github.com/blazebsc/whereabouts/server/internal/store"
 )
 
 type executionRequest struct {
-	Body   string            `json:"body"`
-	Async  bool              `json:"async"`
-	Path   string            `json:"path"`
-	Method string            `json:"method"`
-	Headers map[string]any   `json:"headers"`
+	Body    string         `json:"body"`
+	Async   bool           `json:"async"`
+	Path    string         `json:"path"`
+	Method  string         `json:"method"`
+	Headers map[string]any `json:"headers"`
 }
 
 func (s *Server) handleFunctionExecution(w http.ResponseWriter, r *http.Request) {
@@ -80,39 +82,43 @@ func (s *Server) handleFunctionExecution(w http.ResponseWriter, r *http.Request)
 			}
 		}
 	}
-	if handler == nil {
-		writeJSON(w, http.StatusOK, executionResponse{
-			ID:                 store.NewID(),
-			Status:             "completed",
-			ResponseStatusCode: http.StatusNotFound,
-			ResponseBody:       `{"data":{"type":"not_found","message":"No route: ` + routeKey + `","code":404}}`,
-		})
-		return
-	}
-	handler(recorder, internalReq)
 
-	respBody := recorder.body.String()
-	statusCode := recorder.status
-	if statusCode == 0 {
-		statusCode = http.StatusOK
+	statusCode := http.StatusNotFound
+	respBody := `{"data":{"type":"not_found","message":"No route: ` + routeKey + `","code":404}}`
+	if handler != nil {
+		handler(recorder, internalReq)
+		respBody = recorder.body.String()
+		statusCode = recorder.status
+		if statusCode == 0 {
+			statusCode = http.StatusOK
+		}
 	}
+	slog.Info("execution", "inner", routeKey, "status", statusCode)
 
+	// full Execution shape — the SDK's Execution.from() strictly casts
+	// trigger/status, so every field must be present and valid
+	now := time.Now().UTC().Format("2006-01-02T15:04:05.000Z")
 	writeJSON(w, http.StatusOK, map[string]any{
-		"id":                 store.NewID(),
-		"userId":             userID,
+		"$id":                store.NewID(),
+		"$createdAt":         now,
+		"$updatedAt":         now,
+		"$permissions":       []any{},
+		"resourceId":         "api",
+		"resourceType":       "functions",
+		"deploymentId":       "",
+		"trigger":            "http",
 		"status":             "completed",
+		"requestMethod":      exec.Method,
+		"requestPath":        exec.Path,
+		"requestHeaders":     []any{},
 		"responseStatusCode": statusCode,
 		"responseBody":       respBody,
+		"responseHeaders":    []any{},
+		"logs":               "",
+		"errors":             "",
+		"duration":           0.01,
+		"userId":             userID,
 	})
-}
-
-type executionResponse struct {
-	ID                 string         `json:"id"`
-	UserID             string         `json:"userId"`
-	Status             string         `json:"status"`
-	ResponseStatusCode int            `json:"responseStatusCode"`
-	ResponseBody       string         `json:"responseBody"`
-	Meta               map[string]any `json:"-"`
 }
 
 type captureResponse struct {
