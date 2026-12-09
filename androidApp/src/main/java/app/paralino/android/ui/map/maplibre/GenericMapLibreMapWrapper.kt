@@ -91,7 +91,7 @@ fun rememberMapLibreMapState(
 ): MapState {
     val mapProvider = remember(mapsSDKProvider) {
         (mapsSDKProvider as? MapsSDKProvider.MAPLIBRE)
-            ?: MapsSDKProvider.MAPLIBRE.MAPLIBRE_FREE()
+            ?: MapsSDKProvider.MAPLIBRE()
     }
 
     val hasTilerSatellite = (mapProvider as? MapsSDKProvider.MAPLIBRE.MAPLIBRE_PREMIUM)
