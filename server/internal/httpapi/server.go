@@ -68,6 +68,7 @@ func (s *Server) routeTable() map[string]http.HandlerFunc {
 		"POST /privacy-zone/create":        s.requireUserWrap(s.handlePrivacyZoneCreate),
 		"PATCH /privacy-zone/update":       s.requireUserWrap(s.handlePrivacyZoneUpdate),
 		"DELETE /privacy-zone/delete":      s.requireUserWrap(s.handlePrivacyZoneDelete),
+		"POST /places/search":              s.requireUserWrap(s.handlePlacesSearch),
 		"POST /personal_code":              s.requireUserWrap(s.handlePersonalCodeCreate),
 		"POST /personal_code/read":         s.requireUserWrap(s.handlePersonalCodeRead),
 		"POST /keys/personal_code":         s.requireUserWrap(s.handlePersonalCodeRestock),
