@@ -150,6 +150,7 @@ private suspend fun connect(rawUrl: String, appPrefs: AppPrefs, onConfigured: ()
         val client = OkHttpClient.Builder()
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(10, TimeUnit.SECONDS)
+            .apply { app.paralino.core.utils.extensions.NetworkPrivacy.proxy(appPrefs)?.let { proxy(it) } }
             .build()
 
         try {

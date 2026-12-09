@@ -86,6 +86,9 @@ class AppPrefs(
         const val keyLastFullRefreshTime = "prefs.device.lastFullRefreshTime"
         const val keyDidStartedGroupOnboarding = "prefs.group.onboardingStarted"
         const val keyLocationRetentionDays = "prefs.user.locationRetentionDays"
+        const val keyProxyMode = "prefs.user.proxyMode"
+        const val keyProxyHost = "prefs.user.proxyHost"
+        const val keyProxyPort = "prefs.user.proxyPort"
         const val keyErrorReporting = "prefs.user.errorReporting"
         const val keyErrorReportingID = "prefs.user.errorReporting.ID"
         const val keyHighPerformanceDuration = "prefs.location.highPerformance.duration"
@@ -436,6 +439,25 @@ class AppPrefs(
         get() = provider.userSettings.getLong(keyLocationRetentionDays, -1L)
         set(value) {
             provider.userSettings.putLong(keyLocationRetentionDays, value)
+        }
+
+    /** Network privacy: "" = direct, "orbot" = SOCKS5 localhost:9050, "custom" = host/port below. */
+    var proxyMode: String
+        get() = provider.userSettings.getString(keyProxyMode, "")
+        set(value) {
+            provider.userSettings.putString(keyProxyMode, value)
+        }
+
+    var proxyHost: String
+        get() = provider.userSettings.getString(keyProxyHost, "127.0.0.1")
+        set(value) {
+            provider.userSettings.putString(keyProxyHost, value)
+        }
+
+    var proxyPort: Int
+        get() = provider.userSettings.getInt(keyProxyPort, 9050)
+        set(value) {
+            provider.userSettings.putInt(keyProxyPort, value)
         }
 
     var errorReporting: Boolean

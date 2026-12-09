@@ -7,6 +7,7 @@ import android.net.Uri
 import android.provider.Settings
 import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -215,6 +216,7 @@ fun GeneralInfoScreen(
                 }
                 SosRecordingRow(safetyManager, context, scope)
                 CrashModelRow(context, scope)
+                NetworkPrivacyRow(context)
                 SosSmsSettingsRow(
                     appPrefs = appPrefs,
                     context = context,
@@ -442,3 +444,109 @@ private fun CrashModelRow(context: android.content.Context, scope: kotlinx.corou
         )
     }
 }
+
+/**
+ * fork: network privacy — route all app traffic through a SOCKS5 proxy.
+ * Intended for Orbot (Tor for Android): start Orbot, switch this on, restart
+ * the app. Self-hosters running their backend as an .onion service get IP
+ * privacy on both ends. Custom lets any SOCKS5 host/port be used.
+ */
+@Composable
+private fun NetworkPrivacyRow(context: android.content.Context) {
+    var showDialog by remember { mutableStateOf(false) }
+    var customHost by remember { mutableStateOf("127.0.0.1") }
+    var customPort by remember { mutableStateOf("") }
+    val appPrefs = AppPrefs.instance
+
+    SettingsActionItem(
+        name = "Network privacy",
+        icon = CoreAppIcons.PrivacyTip.asPainterResource(),
+        tag = when (appPrefs.proxyMode) {
+            "orbot" -> "Via Orbot (Tor)"
+            "custom" -> "Via ${appPrefs.proxyHost}:${appPrefs.proxyPort}"
+            else -> "Direct connection"
+        },
+        type = SettingsActionItemType.Link
+    ) {
+        customHost = if (appPrefs.proxyHost.isBlank()) "127.0.0.1" else appPrefs.proxyHost
+        customPort = appPrefs.proxyPort.toString()
+        showDialog = true
+    }
+
+    if (showDialog) {
+        androidx.compose.material.AlertDialog(
+            onDismissRequest = { showDialog = false },
+            title = { Text("Network privacy") },
+            text = {
+                Column {
+                    Text(
+                        "Route all app traffic through a SOCKS5 proxy. " +
+                            "With Orbot (Tor) running, your server never sees your IP — " +
+                            "and with an .onion server address, neither network sees the other.",
+                        style = MaterialTheme.typography.body2
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    listOf(
+                        "Direct connection" to "direct",
+                        "Via Orbot (Tor) — 127.0.0.1:9050" to "orbot"
+                    ).forEach { (label, mode) ->
+                        Text(
+                            text = label,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    appPrefs.proxyMode = mode
+                                    showDialog = false
+                                    android.widget.Toast.makeText(
+                                        context,
+                                        "Applied. Restart the app for it to take effect.",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                                .padding(vertical = 10.dp),
+                            style = MaterialTheme.typography.body1,
+                            color = if (appPrefs.proxyMode == mode) MaterialTheme.colors.primary
+                            else MaterialTheme.colors.onBackground
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = customHost,
+                        onValueChange = { customHost = it },
+                        label = { Text("Custom SOCKS5 host") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = customPort,
+                        onValueChange = { customPort = it.filter { ch -> ch.isDigit() } },
+                        label = { Text("Port") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    TextButton(
+                        enabled = customHost.isNotBlank() && customPort.toIntOrNull() in 1..65535,
+                        onClick = {
+                            appPrefs.proxyMode = "custom"
+                            appPrefs.proxyHost = customHost.trim()
+                            appPrefs.proxyPort = customPort.toInt()
+                            showDialog = false
+                            android.widget.Toast.makeText(
+                                context,
+                                "Applied. Restart the app for it to take effect.",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    ) { Text("Use custom proxy") }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { showDialog = false }) { Text("Close") }
+            }
+        )
+    }
+}
+

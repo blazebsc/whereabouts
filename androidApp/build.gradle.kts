@@ -294,6 +294,7 @@ dependencies {
     debugImplementation(libs.logging.interceptor)
 
     implementation(libs.network.ktor.client.core)
+    implementation(libs.network.ktor.client.okhttp)
     implementation(libs.network.ktor.client.logging)
 
     implementation(libs.kotlinx.coroutines.core)

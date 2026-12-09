@@ -2,12 +2,14 @@ package app.paralino.android.remote.appwrite
 
 import android.app.Application
 import app.paralino.android.remote.RemoteClient
+import app.paralino.core.db.AppPrefs
 import app.paralino.core.domain.user.UserSessionMonitor
 import app.paralino.core.provider.isConnectionError
 import app.paralino.core.provider.isSocketTimeout
 import app.paralino.core.repo.base.AppConfigRepository
 import app.paralino.core.presentation.common.NetworkQualityMonitor
 import app.paralino.core.utils.exceptions.BaseRemoteException
+import app.paralino.core.utils.extensions.NetworkPrivacy
 import app.paralino.core.utils.exceptions.RemoteConnectionException
 import io.appwrite.Client
 import io.appwrite.exceptions.AppwriteException
@@ -45,7 +47,10 @@ class AppWriteRemoteModule(
                     logRequests = appConfig.logToConsole
                 )
             }
+            .also { it.setProxy(NetworkPrivacy.proxy(appPrefs)) }
     }
+
+    private val appPrefs: AppPrefs = AppPrefs.instance
 
     suspend inline fun <T> execute(forceLogoutOnError: Boolean = false, action: AppWriteRemoteModule.() -> T): T {
         val key = UUID.randomUUID().toString()

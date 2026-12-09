@@ -15,6 +15,7 @@ import app.paralino.core.repo.base.BaseRepository
 import app.paralino.core.repo.user.IPushProviderManager
 import app.paralino.core.utils.extensions.nowUTC
 import io.ktor.client.HttpClient
+import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.logging.LogLevel
 import io.ktor.client.plugins.logging.Logger
 import io.ktor.client.plugins.logging.Logging
@@ -64,7 +65,16 @@ class PushServiceWebSocketManager(
     private var socketHttpClient: OkHttpClient? = null
 
     private val pollHttpClient by lazy {
-        HttpClient {
+        HttpClient(OkHttp) {
+            // route through the configured SOCKS proxy (Orbot/Tor) too
+            engine {
+                preconfigured = okhttp3.OkHttpClient.Builder()
+                    .apply {
+                        app.paralino.core.utils.extensions.NetworkPrivacy.proxy(appPrefs)
+                            ?.let { proxy(it) }
+                    }
+                    .build()
+            }
             if (AppBuildConfig.instance.isDevMode) {
                 install(Logging) {
                     logger = object : Logger {
@@ -171,6 +181,7 @@ class PushServiceWebSocketManager(
                 .readTimeout(0, TimeUnit.MILLISECONDS)
                 .pingInterval(1, TimeUnit.MINUTES)
                 .connectTimeout(10, TimeUnit.SECONDS)
+                .apply { app.paralino.core.utils.extensions.NetworkPrivacy.proxy(appPrefs)?.let { proxy(it) } }
                 .build()
 
             socketHttpClient = newClient
