@@ -334,7 +334,7 @@ val coreModule = module {
     factory { ChangeCredentialsUseCase(get(), get(), get(), get(), get(), get(), get(), get(), get()) }
     factory { RecoverAccountUseCase(get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
     factory { PasswordConfirmationUseCase(get(), get(), get(), get(), get(), get(), get()) }
-    factory { ConvertAccountUseCase(get(), get(), get()) }
+    factory { ConvertAccountUseCase(get(), get(), get(), get()) }
     factory { ExpiredSessionRecovery(get(), get(), get(), get(), get(), get()) }
     factory { SessionRenewalHandler(get(), get(), get(), get()) }
     factory { LocationRequestUseCase(get(), get(), get(), get(), get(), get()) }

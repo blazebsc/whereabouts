@@ -26,8 +26,10 @@ data class UserMe constructor(
     val name: String get() = data.data?.userName ?: "---"
 
     val isGuestUser: Boolean get() = email.endsWith(guestUserEmail)
+    // fork: opaque identities (email privacy mode) can't receive verification mail
+    val isInternalIdentity: Boolean get() = email.endsWith("@wbd.invalid")
     val hasValidData: Boolean get() = data is CryptoResource.Ready && data.data.userName.isNotBlank() && data.data.userImage?.takeIfValid() != null
-    val canVerifyEmail: Boolean get() = !emailVerification && !isGuestUser
+    val canVerifyEmail: Boolean get() = !emailVerification && !isGuestUser && !isInternalIdentity
     val needsToVerifyEmail: Boolean get() = canVerifyEmail && (emailVerificationSkipTime?.isOlderThan(24.hours) ?: true)
 
     companion object {

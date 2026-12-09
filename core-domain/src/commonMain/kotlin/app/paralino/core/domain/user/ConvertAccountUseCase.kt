@@ -1,5 +1,6 @@
 package app.paralino.core.domain.user
 
+import app.paralino.core.crypto.CryptoCore
 import app.paralino.core.db.AppPrefs
 import app.paralino.core.domain.LimitedExecution
 import app.paralino.core.repo.user.UserRepository
@@ -9,12 +10,16 @@ import kotlinx.coroutines.flow.Flow
 class ConvertAccountUseCase constructor(
     private val userRepo: UserRepository,
     private val changeCredentials: ChangeCredentialsUseCase,
-    private val appPrefs: AppPrefs
+    private val appPrefs: AppPrefs,
+    private val cryptoCore: CryptoCore
 ): LimitedExecution() {
     fun convertAccount(
         email: String,
         password: String,
     ): Flow<ChangeCredentialsStep> {
+        // fork email privacy: the identity becomes the opaque internal
+        // address; the real email rides along E2EE (contactEmail)
+        val internalEmail = cryptoCore.deriveInternalEmail(email)
 
         val (oldEmail, oldPassword) = if (appPrefs.hasV1GuestAccount()) {
             appPrefs.guestEmailV1 to appPrefs.guestPasswordV1
@@ -27,11 +32,12 @@ class ConvertAccountUseCase constructor(
         return changeCredentials.changeCredentials(
             userId = appPrefs.userId,
             oldEmail = oldEmail,
-            newEmail = email,
+            newEmail = internalEmail,
             oldPassword = oldPassword,
             newPassword = password,
             replaceKey = true,
             keepSessions = false,
+            contactEmail = email,
             action = { oldLoginKey, newLoginKey ->
 
                 val currentUser = userRepo.refreshUserIfAvailable()
@@ -40,7 +46,7 @@ class ConvertAccountUseCase constructor(
 
                 try {
                     userRepo.updateUserEmailAndPassword(
-                        newEmail = email,
+                        newEmail = internalEmail,
                         oldPassword = oldLoginKey,
                         newPassword = newLoginKey
                     )

@@ -145,6 +145,26 @@ class CryptoCore(
         )
     }
 
+    /**
+     * fork: the account identity for email-privacy mode. The real email
+     * never reaches the server — the Appwrite account is created with a
+     * deterministic opaque address derived from it (SHA-256 of the
+     * normalized email). Login recomputes it from the typed email, so no
+     * lookup table is needed and the server can neither read nor invert it
+     * (enumeration of candidate emails remains possible — documented).
+     */
+    fun deriveInternalEmail(email: String): String {
+        val normalized = email.trim().lowercase()
+        val hash = serviceProvider.computeHash(
+            data = normalized,
+            type = HashType.GENERIC_256,
+            encodingType = EncodingType.HEX
+        )
+        return "$hash@wbd.invalid"
+    }
+
+    fun isInternalEmail(email: String): Boolean = email.endsWith("@wbd.invalid")
+
     suspend fun deriveParalinoIdAuthKey(code: String): String {
         val masterKey = serviceProvider.deriveKeyFromPassword(
             password = code,

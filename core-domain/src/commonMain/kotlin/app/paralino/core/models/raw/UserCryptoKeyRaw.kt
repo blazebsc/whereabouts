@@ -18,7 +18,9 @@ data class UserCryptoKeyRaw constructor(
     val loginAlg: String,
     val dataAlg: String,
     val schemeVersion: String?,
-    val userKeyVersion: Long
+    val userKeyVersion: Long,
+    /** fork: the user's real email, E2EE with their personal key (nullable for old docs) */
+    val encryptedContactEmail: String? = null
 ) {
 
     val schemeVersionType: SchemeVersion get() = when(schemeVersion) {
@@ -60,7 +62,8 @@ data class UserCryptoKeyRaw constructor(
                 loginAlg = map["loginAlg"] as String,
                 dataAlg = map["dataAlg"] as String,
                 schemeVersion = map["schemeVersion"] as? String?,
-                userKeyVersion = (map["userKeyVersion"] as Number).toLong()
+                userKeyVersion = (map["userKeyVersion"] as Number).toLong(),
+                encryptedContactEmail = map["encryptedContactEmail"] as? String?
             )
         }
     }

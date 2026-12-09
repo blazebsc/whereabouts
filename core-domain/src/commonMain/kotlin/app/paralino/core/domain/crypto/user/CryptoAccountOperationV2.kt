@@ -51,14 +51,16 @@ class CryptoAccountOperationV2(
     suspend fun generateNewKeysForUser(
         loginAlg: KDFAlg,
         password: String,
-        userId: String
+        userId: String,
+        contactEmail: String? = null
     ): GeneratedUserKeys {
         val newSignatureKeyPair = cryptoCore.getNewSignatureKeyPair()
         return changeUserMasterKey(
             userId = userId,
             password = password,
             signatureKeyPair = newSignatureKeyPair,
-            loginAlg = loginAlg
+            loginAlg = loginAlg,
+            contactEmail = contactEmail
         )
     }
 
@@ -67,6 +69,7 @@ class CryptoAccountOperationV2(
         password: String,
         signatureKeyPair: SimpleKeyPairData,
         loginAlg: KDFAlg,
+        contactEmail: String? = null,
     ): GeneratedUserKeys {
         val newPersonalKey = cryptoCore.getNewSymmetricKey()
         val dataKDF = cryptoCore.getDefaultDataKDFAlg()
@@ -114,6 +117,10 @@ class CryptoAccountOperationV2(
             key = newPersonalKey
         )
 
+        val encryptedContactEmail = contactEmail?.let {
+            cryptoCore.encryptDataWithKey(data = it, key = newPersonalKey)
+        }
+
         val encryptedKeyData = UserCryptoKeyRaw(
             // id & version are not used in this case so they can be empty values
             "",
@@ -132,6 +139,7 @@ class CryptoAccountOperationV2(
             schemeVersion = SchemeVersion.V2_0.key,
             loginAlg = BaseRemoteModule.formatter.encodeToString(loginAlg),
             dataAlg = BaseRemoteModule.formatter.encodeToString(effectiveDataKDF),
+            encryptedContactEmail = encryptedContactEmail,
         )
 
         val keys = GeneratedUserKeys(

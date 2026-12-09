@@ -88,6 +88,7 @@ class AppPrefs(
         const val keyLocationRetentionDays = "prefs.user.locationRetentionDays"
         const val keyProxyMode = "prefs.user.proxyMode"
         const val keyBlockScreenshots = "prefs.user.blockScreenshots"
+        const val keyContactEmail = "prefs.user.contactEmail"
         const val keyProxyHost = "prefs.user.proxyHost"
         const val keyProxyPort = "prefs.user.proxyPort"
         const val keyErrorReporting = "prefs.user.errorReporting"
@@ -440,6 +441,13 @@ class AppPrefs(
         get() = provider.userSettings.getLong(keyLocationRetentionDays, -1L)
         set(value) {
             provider.userSettings.putLong(keyLocationRetentionDays, value)
+        }
+
+    /** fork: the user's real email, decrypted from E2EE storage at login. */
+    var contactEmail: String
+        get() = provider.userSettings.getString(keyContactEmail, "")
+        set(value) {
+            provider.userSettings.putString(keyContactEmail, value)
         }
 
     /** Block screenshots + app-switcher thumbnails of the app (default on). */

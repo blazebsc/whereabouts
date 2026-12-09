@@ -67,6 +67,8 @@ export async function updateUserKeys({ req, res, log, user }) {
     dataAlg: body.dataAlg,
     schemeVersion: body.schemeVersion ?? null,
     userKeyVersion: version,
+    // fork: the user's real email, E2EE with their personal key
+    encryptedContactEmail: body.encryptedContactEmail ?? null,
   };
 
   let doc;

@@ -64,24 +64,44 @@ class LoginUseCase constructor(
             emit(SignUpStep.STARTING)
 
             val loginAlg = userRepo.getLoginDetails(key = email).loginAlg
+            // fork email privacy: new-scheme accounts authenticate with an
+            // opaque identity derived from the email (sha256@wbd.invalid);
+            // legacy accounts use the email itself. The server's login route
+            // resolves either, so probe once (cheap) before the expensive KDF.
+            val internalEmail = cryptoCore.deriveInternalEmail(email)
+            val usesInternalIdentity = runCatching {
+                userRepo.getLoginDetails(key = internalEmail)
+            }.isSuccess
+
+            val loginIdentity = if (usesInternalIdentity) internalEmail else email
             val authKey = cryptoAccountOperationV2.deriveUserAuthKey(
-                email = email,
+                email = loginIdentity,
                 password = password,
                 alg = loginAlg
             )
 
             emitAll(
                 loginProcess(
-                    email = email,
+                    email = loginIdentity,
                     loginKey = authKey.loginKey
-                ) {
-                    cryptoAccountOperationV2.decryptUserPersonalKey(
+                ) { keyRaw ->
+                    val personalKey = cryptoAccountOperationV2.decryptUserPersonalKey(
                         password = password,
-                        userId = it.ownerUserId,
-                        dataSalt = it.dataSalt!!,
-                        encryptedMasterKey = it.encryptedSymmetricKey,
-                        alg = BaseRemoteModule.formatter.decodeFromString(it.dataAlg)
+                        userId = keyRaw.ownerUserId,
+                        dataSalt = keyRaw.dataSalt!!,
+                        encryptedMasterKey = keyRaw.encryptedSymmetricKey,
+                        alg = BaseRemoteModule.formatter.decodeFromString(keyRaw.dataAlg)
                     )
+                    // fork: decrypt the E2EE contact email for the UI (the
+                    // account identity may be opaque)
+                    keyRaw.encryptedContactEmail?.takeIf { it.isNotBlank() }?.let { encrypted ->
+                        runCatching {
+                            cryptoCore.decryptDataWithKey(data = encrypted, key = personalKey)
+                        }.onSuccess { decrypted ->
+                            appPrefs.contactEmail = decrypted
+                        }
+                    }
+                    personalKey
                 }
             )
         }

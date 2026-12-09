@@ -52,14 +52,18 @@ class ChangeCredentialsUseCase(
     }
 
     fun changeEmail(email: String, password: String): Flow<ChangeCredentialsStep> {
+        // fork email privacy: the new identity is the opaque internal address;
+        // the real email is re-encrypted with the personal key (contactEmail)
+        val internalEmail = cryptoCore.deriveInternalEmail(email)
         return changeCredentials(
             userId = appPrefs.userId,
             oldEmail = appPrefs.email,
-            newEmail = email,
+            newEmail = internalEmail,
             oldPassword = password,
             newPassword = password,
             replaceKey = false,
             keepSessions = true,
+            contactEmail = email,
             action = { oldLoginKey, newLoginKey ->
                 val currentUser = userRepo.refreshUserIfAvailable()
                 val lastPasswordUpdate = currentUser.passwordUpdateTime
@@ -118,6 +122,7 @@ class ChangeCredentialsUseCase(
         newPassword: String,
         replaceKey: Boolean,
         keepSessions: Boolean,
+        contactEmail: String? = null,
         action: suspend (String, String) -> Unit
     ): Flow<ChangeCredentialsStep> {
         return flow {
@@ -140,6 +145,7 @@ class ChangeCredentialsUseCase(
                     newPassword = newPassword,
                     replaceKey = replaceKey,
                     keepSessions = keepSessions,
+                    contactEmail = contactEmail,
                     oldKeys = oldKeys,
                     action = action
                 )
@@ -155,6 +161,7 @@ class ChangeCredentialsUseCase(
         newPassword: String,
         replaceKey: Boolean,
         keepSessions: Boolean,
+        contactEmail: String? = null,
         oldKeys: GeneratedUserKeys,
         action: (suspend (String, String) -> Unit)?
     ): Flow<ChangeCredentialsStep> {
@@ -212,6 +219,7 @@ class ChangeCredentialsUseCase(
                     newPassword = newPassword,
                     replaceKey = replaceKey,
                     keepSessions = keepSessions,
+                    contactEmail = contactEmail,
                     action = if (action != null) {
                         {
                             val newMasterAuthKey = cryptoAccountOperationV2.deriveUserAuthKey(
@@ -241,6 +249,7 @@ class ChangeCredentialsUseCase(
         newPassword: String,
         replaceKey: Boolean,
         keepSessions: Boolean,
+        contactEmail: String? = null,
         action: (suspend () -> Unit)?
     ): Flow<ChangeCredentialsStep> {
         return flow {
@@ -253,7 +262,8 @@ class ChangeCredentialsUseCase(
                 userId = userId,
                 signatureKeyPair = oldKey.signatureKeyPair,
                 password = newPassword,
-                loginAlg = loginKDFAlg
+                loginAlg = loginKDFAlg,
+                contactEmail = contactEmail
             )
 
             val oldMasterKeys = oldKey.encryptedKeyData.oldMasterKeys

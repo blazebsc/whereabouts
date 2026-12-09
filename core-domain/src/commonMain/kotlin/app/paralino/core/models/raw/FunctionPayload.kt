@@ -198,6 +198,7 @@ data class UpdateUserKeysFunctionData constructor(
     val schemeVersion: String?,
     val matchingKeyVersion: Long,
     val removeOldKeys: Boolean,
+    val encryptedContactEmail: String? = null,
 )
 
 @Serializable

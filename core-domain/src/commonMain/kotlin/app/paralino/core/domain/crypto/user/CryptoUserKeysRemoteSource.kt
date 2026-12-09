@@ -43,6 +43,7 @@ class CryptoUserKeysRemoteSource(
                 schemeVersion = data.schemeVersion,
                 matchingKeyVersion = data.userKeyVersion,
                 removeOldKeys = removeOldKeys,
+                encryptedContactEmail = data.encryptedContactEmail,
             )
 
             val response = functionsApi.runAndWait(

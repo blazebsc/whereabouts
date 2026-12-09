@@ -62,8 +62,11 @@ class CreateAccountUseCase constructor(
             emit(SignUpStep.STARTING)
 
             val loginAlg = cryptoCore.getDefaultLoginKDFAlg()
+            // fork email privacy: the account identity is an opaque address
+            // derived from the email — the real email never reaches the server
+            val internalEmail = cryptoCore.deriveInternalEmail(email)
             val authKey = cryptoAccountOperationV2.deriveUserAuthKey(
-                email = email,
+                email = internalEmail,
                 password = password,
                 alg = loginAlg
             )
@@ -73,20 +76,20 @@ class CreateAccountUseCase constructor(
             try {
                 // test encryption before proceeding
                 cryptoAccountOperationV2.generateNewKeysForUser(
-                    userId = email,
+                    userId = internalEmail,
                     password = password,
                     loginAlg = loginAlg
                 )
 
                 currentStep = SignUpStep.CREATING_ACCOUNT
                 emit(SignUpStep.CREATING_ACCOUNT)
-                user = userRepo.remoteSignUp(email = email, password = authKey.loginKey)
+                user = userRepo.remoteSignUp(email = internalEmail, password = authKey.loginKey)
 
                 currentStep = SignUpStep.LOG_USER_IN
                 emit(SignUpStep.LOG_USER_IN)
 
                 session = try {
-                    userRepo.login(email = email, password = authKey.loginKey)
+                    userRepo.login(email = internalEmail, password = authKey.loginKey)
                 } catch (e: Exception) {
                     if ((e is UnauthorizedException && e.type == UserSessionMonitor.existingSessionError) || e.isSocketTimeout()) {
                         logg.w("login", "Cleanup any ghost session")
@@ -96,7 +99,7 @@ class CreateAccountUseCase constructor(
                         } catch (e: Exception) {
                         }
 
-                        userRepo.login(email = email, password = authKey.loginKey)
+                        userRepo.login(email = internalEmail, password = authKey.loginKey)
                     } else {
                         throw e
                     }
@@ -106,7 +109,9 @@ class CreateAccountUseCase constructor(
             }
 
             try {
-                if (!user.isGuestUser) {
+                // fork: opaque identities cannot receive verification mail;
+                // the server's emailEnabled flag skips it server-side too
+                if (!user.isGuestUser && !cryptoCore.isInternalEmail(user.email)) {
                     userRepo.initEmailVerification()
                 }
             } catch (e: Exception) {
@@ -122,7 +127,8 @@ class CreateAccountUseCase constructor(
                 cryptoAccountOperationV2.generateNewKeysForUser(
                     userId = user.id,
                     password = password,
-                    loginAlg = loginAlg
+                    loginAlg = loginAlg,
+                    contactEmail = email
                 )
             } catch (e: Exception) {
                 throw userKeySetupFailed(user = user, session = session, step = currentStep, e = e)
