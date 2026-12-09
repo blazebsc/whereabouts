@@ -1,6 +1,8 @@
 package httpapi
 
+import "github.com/blazebsc/whereabouts/server/internal/store"
 import (
+	"database/sql"
 	"encoding/json"
 	"log/slog"
 	"net/http"
@@ -10,10 +12,12 @@ import (
 // keys mirror backend/functions/api/src/main.js exactly — the app's
 // transport speaks that contract.
 type Server struct {
-	DB       interface{} // *sql.DB; typed lazily to keep this file focused
-	Sessions *SessionStore
-	Log      *slog.Logger
-	Version  string
+	DB            *sql.DB
+	Docs          *store.DocStore
+	Sessions      *SessionStore
+	Log           *slog.Logger
+	Version       string
+	MapTilerToken string
 }
 
 // Mux builds the HTTP handler. Only the foundation routes are mounted in
@@ -25,8 +29,19 @@ func (s *Server) Mux() http.Handler {
 	mux.HandleFunc("GET /config", s.handleConfig)
 	mux.HandleFunc("POST /api-test", s.handleAPITest)
 	mux.HandleFunc("POST /login", s.handleLoginDetails)
-	mux.HandleFunc("POST /account/sessions", s.handleCreateSession) // app: Account.createEmailPasswordSession
-	mux.HandleFunc("DELETE /account/sessions/current", s.handleDeleteSession)
+	mux.HandleFunc("POST /account", s.handleAccountCreate)
+	mux.HandleFunc("POST /account/sessions/email", s.handleAccountLogin)
+	mux.HandleFunc("POST /account/sessions", s.handleCreateSession)
+	mux.HandleFunc("GET /account", s.handleAccountGet)
+	mux.HandleFunc("GET /account/sessions", s.handleAccountSessionsList)
+	mux.HandleFunc("DELETE /account/sessions/current", s.handleAccountSessionDelete)
+	mux.HandleFunc("PATCH /account/prefs", s.handleAccountPrefs)
+	mux.HandleFunc("PATCH /account/password", s.handleAccountPassword)
+	mux.HandleFunc("POST /account/recovery", s.handleStubOK)
+	mux.HandleFunc("POST /account/verification", s.handleStubOK)
+	mux.HandleFunc("POST /keys/user", s.requireUserWrap(s.handleKeysUpdateUser))
+	mux.HandleFunc("POST /v2/user/config", s.requireUserWrap(s.handleUserConfig))
+	mux.HandleFunc("POST /groups", s.requireUserWrap(s.handleGroupCreate))
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "version": s.Version})
 	})
@@ -43,6 +58,15 @@ func logMiddleware(next http.Handler) http.Handler {
 
 // handleConfig mirrors serverConfig.js: the app bootstraps from this.
 // The standalone server speaks for itself — no Appwrite indirection.
+func (s *Server) requireUserWrap(next func(http.ResponseWriter, *http.Request)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if _, ok := s.requireUser(w, r); !ok {
+			return
+		}
+		next(w, r)
+	}
+}
+
 func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 	// the app requires a non-blank serverUrl + projectId to save the config;
 	// echo the request origin like the Appwrite function does

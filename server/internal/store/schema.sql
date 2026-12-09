@@ -361,3 +361,11 @@ CREATE INDEX IF NOT EXISTS "idx_personal_locations" ON "personal_locations" (own
 CREATE INDEX IF NOT EXISTS "idx_privacy_zones" ON "privacy_zones" (ownerUserId);
 CREATE INDEX IF NOT EXISTS "idx_push_notifications" ON "push_notifications" (deviceId);
 CREATE INDEX IF NOT EXISTS "idx_timed_shares_expiry" ON "timed_shares" (expiresAt);
+
+-- sessions (standalone server — bearer/cookie tokens, survive restarts)
+CREATE TABLE IF NOT EXISTS "sessions" (
+  "token" TEXT PRIMARY KEY,
+  "userId" TEXT NOT NULL,
+  "email" TEXT NOT NULL DEFAULT '',
+  "expiry" TEXT NOT NULL
+);

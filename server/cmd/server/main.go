@@ -17,10 +17,19 @@ import (
 	"github.com/blazebsc/whereabouts/server/internal/store"
 )
 
+func envOr(key, fallback string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return fallback
+}
+
 func main() {
 	addr := flag.String("addr", ":8081", "listen address")
 	dbPath := flag.String("db", "whereabouts.db", "sqlite database path")
 	flag.Parse()
+
+	_ = os.Setenv("TZ", "UTC")
 
 	logger := slog.New(slog.NewTextHandler(os.Stdout, nil))
 
@@ -32,9 +41,12 @@ func main() {
 	defer db.Close()
 
 	srv := &httpapi.Server{
-		Sessions: httpapi.NewSessionStore(),
-		Log:      logger,
-		Version:  "0.1.0",
+		DB:            db,
+		Docs:          store.NewDocStore(db),
+		Sessions:      httpapi.NewSessionStore(db),
+		Log:           logger,
+		Version:       "0.1.0",
+		MapTilerToken: envOr("MAPTILER_TOKEN", ""),
 	}
 
 	logger.Info("whereabouts server listening", "addr", *addr)
