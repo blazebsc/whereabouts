@@ -80,7 +80,7 @@ fun GenericSettingsScreen(
                         markers = state.markers,
                         fallbackCenterLatLng = state.centerLocation,
                         zoomLevel = state.zoomLevel,
-                        isSatelliteMode = false,
+                        isSatelliteMode = state.isSatelliteMode,
                         canTapOnCircles = true,
                         onMapCameraSettled = {},
                         onMapInteraction = {
