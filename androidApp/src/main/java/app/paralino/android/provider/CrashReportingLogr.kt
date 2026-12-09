@@ -23,7 +23,10 @@ class CrashReportingLogr(
         fullOutput: String,
         t: Throwable?
     ) {
-        if (!appPrefs.errorReporting) {
+        // the pref read decrypts via the keystore — it must NEVER throw inside
+        // a log call, or it masks the real exception and can kill the app
+        val reportingEnabled = runCatching { appPrefs.errorReporting }.getOrDefault(true)
+        if (!reportingEnabled) {
             return
         }
 
