@@ -43,9 +43,15 @@ func logMiddleware(next http.Handler) http.Handler {
 
 // handleConfig mirrors serverConfig.js: the app bootstraps from this.
 // The standalone server speaks for itself — no Appwrite indirection.
-func (s *Server) handleConfig(w http.ResponseWriter, _ *http.Request) {
+func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
+	// the app requires a non-blank serverUrl + projectId to save the config;
+	// echo the request origin like the Appwrite function does
+	scheme := "http"
+	if r.TLS != nil {
+		scheme = "https"
+	}
 	OK(w, map[string]any{
-		"serverUrl":                       "",
+		"serverUrl":                       scheme + "://" + r.Host,
 		"projectId":                       "standalone",
 		"emailEnabled":                    true,
 		"bulkLocationApiThreshold":        3,

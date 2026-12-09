@@ -1,0 +1,6 @@
+<!-- Debug builds only: permit cleartext to LAN/test servers (the standalone
+     Go server speaks plain HTTP on the homelab). Release builds keep the
+     platform default (HTTPS-only) — the Cloudflare tunnel provides TLS. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application android:usesCleartextTraffic="true" />
+</manifest>
