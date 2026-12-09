@@ -3,11 +3,12 @@
 package store
 
 import (
-	"log/slog"
 	"database/sql"
-	"strings"
 	_ "embed"
+	"encoding/json"
 	"fmt"
+	"log/slog"
+	"strings"
 
 	_ "modernc.org/sqlite"
 )
@@ -56,5 +57,41 @@ func Open(path string) (*sql.DB, error) {
 	}
 	// modernc sqlite: a single writer; keep the pool small and serialized
 	db.SetMaxOpenConns(1)
+	migrateUnmarkedJSON(db)
 	return db, nil
+}
+
+// migrateUnmarkedJSON marks pre-marker JSON array values (written before the
+// read-side decode existed) so the client sees real arrays. Only the columns
+// the app strict-casts to List are migrated — client strings that merely look
+// like JSON (loginAlg) stay strings.
+func migrateUnmarkedJSON(db *sql.DB) {
+	for _, spec := range []struct{ table, col string }{
+		{"group_members", "locationIds"},
+		{"places", "eventKeys"},
+	} {
+		rows, err := db.Query(`SELECT "$id", "` + spec.col + `" FROM "` + spec.table + `" WHERE "` + spec.col + `" LIKE '[%'`)
+		if err != nil {
+			continue // table may not exist yet
+		}
+		type fix struct{ id, marked string }
+		var fixes []fix
+		for rows.Next() {
+			var id, v string
+			if err := rows.Scan(&id, &v); err != nil {
+				continue
+			}
+			var decoded any
+			if json.Unmarshal([]byte(v), &decoded) == nil {
+				fixes = append(fixes, fix{id, jsonMarker + v})
+			}
+		}
+		rows.Close()
+		for _, fx := range fixes {
+			_, _ = db.Exec(`UPDATE "`+spec.table+`" SET "`+spec.col+`" = ? WHERE "$id" = ?`, fx.marked, fx.id)
+		}
+		if len(fixes) > 0 {
+			slog.Info("migrated legacy JSON column", "table", spec.table, "col", spec.col, "rows", len(fixes))
+		}
+	}
 }
