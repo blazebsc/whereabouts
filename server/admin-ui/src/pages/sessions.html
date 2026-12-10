@@ -9,7 +9,7 @@
         </div>
         <div class="flex gap-2">
             <button id="revoke-all"
-                class="px-4 py-2 bg-rose-100 dark:bg-rose-900/30 text-rose-700 dark:text-rose-300 text-sm font-medium rounded-xl hover:bg-rose-200 dark:hover:bg-rose-900/50 transition-colors">
+                class="px-4 py-2 bg-destructive/10 text-destructive text-sm font-medium rounded-xl hover:bg-destructive/20 transition-colors">
                 <i class="ri-logout-box-r-line mr-1"></i>Revoke ALL sessions
             </button>
             <button id="refresh"
@@ -48,7 +48,7 @@
                 </div>`).join('')
                 : '<div class="px-4 py-3 text-sm text-muted-foreground">No active sessions.</div>';
         } catch (e) {
-            $('#rows').innerHTML = `<div class="px-4 py-3 text-sm text-rose-600">${esc(e.message)}</div>`;
+            $('#rows').innerHTML = `<div class="px-4 py-3 text-sm text-destructive">${esc(e.message)}</div>`;
         }
     }
 

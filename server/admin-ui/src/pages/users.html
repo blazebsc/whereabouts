@@ -47,10 +47,10 @@
             </div>
             <div class="detail hidden px-4 py-4 bg-muted/20 border-t border-border text-sm" data-id="${esc(u.id)}"></div>
             <div class="px-4 pb-3 flex gap-2">
-                <button class="act-revoke px-3 py-1.5 text-xs font-medium rounded-lg bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300 hover:bg-amber-200 dark:hover:bg-amber-900/50 transition-colors" data-id="${esc(u.id)}" data-email="${esc(u.email)}">
+                <button class="act-revoke px-3 py-1.5 text-xs font-medium rounded-lg bg-warning/10 text-warning hover:bg-warning/20 transition-colors" data-id="${esc(u.id)}" data-email="${esc(u.email)}">
                     <i class="ri-logout-box-r-line mr-1"></i>Revoke sessions
                 </button>
-                <button class="act-delete px-3 py-1.5 text-xs font-medium rounded-lg bg-rose-100 dark:bg-rose-900/30 text-rose-700 dark:text-rose-300 hover:bg-rose-200 dark:hover:bg-rose-900/50 transition-colors" data-id="${esc(u.id)}" data-email="${esc(u.email)}">
+                <button class="act-delete px-3 py-1.5 text-xs font-medium rounded-lg bg-destructive/10 text-destructive hover:bg-destructive/20 transition-colors" data-id="${esc(u.id)}" data-email="${esc(u.email)}">
                     <i class="ri-delete-bin-line mr-1"></i>Delete account
                 </button>
             </div>
@@ -64,7 +64,7 @@
                 ? users.map(row).join('')
                 : '<div class="px-4 py-3 text-sm text-muted-foreground">No accounts.</div>';
         } catch (e) {
-            $('#rows').innerHTML = `<div class="px-4 py-3 text-sm text-rose-600">${esc(e.message)}</div>`;
+            $('#rows').innerHTML = `<div class="px-4 py-3 text-sm text-destructive">${esc(e.message)}</div>`;
         }
     }
 

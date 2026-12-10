@@ -43,6 +43,13 @@ function initComponents() {
 document.addEventListener('DOMContentLoaded', () => {
     initComponents();
 
+    // Logout: clear the admin cookie server-side, then land on login.
+    document.addEventListener('click', async (e) => {
+        if (!e.target.closest('#admin-logout')) return;
+        try { await fetch('/admin/logout', { method: 'POST' }); } catch { /* ignore */ }
+        location.href = '/admin/login.html';
+    });
+
     // Show app after CSS/JS fully loaded
     window.addEventListener('load', () => {
         document.body.classList.add('loaded');

@@ -7,7 +7,7 @@
         <p class="text-sm text-muted-foreground">Saved values apply to all clients immediately, no restart needed.</p>
     </div>
 
-    <form id="form" class="space-y-6 max-w-3xl">
+    <form id="form" class="space-y-6 max-w-4xl">
         <!-- Toggles -->
         <div class="bg-card border border-border rounded-xl p-5">
             <h2 class="font-semibold text-foreground mb-4">Access</h2>
@@ -61,11 +61,14 @@
 
         <!-- Plans -->
         <div class="bg-card border border-border rounded-xl p-5">
-            <h2 class="font-semibold text-foreground mb-1">Plans</h2>
-            <p class="text-sm text-muted-foreground mb-3">One JSON object per plan (the app's plan parser reads these fields).</p>
-            <textarea id="plans" rows="12" spellcheck="false"
-                class="w-full px-4 py-3 bg-muted/50 border border-border rounded-xl text-foreground font-mono text-xs focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary"></textarea>
-            <p id="plans-error" class="hidden mt-2 text-sm text-rose-600 dark:text-rose-400"></p>
+            <div class="flex items-center justify-between mb-4">
+                <h2 class="font-semibold text-foreground">Plans</h2>
+                <button type="button" id="add-plan"
+                    class="px-3 py-1.5 text-sm font-medium rounded-lg bg-primary/10 text-primary hover:bg-primary/20 transition-colors">
+                    <i class="ri-add-line mr-1"></i>Add plan
+                </button>
+            </div>
+            <div id="plans" class="space-y-4"></div>
         </div>
 
         <!-- Save -->
@@ -80,32 +83,114 @@
 </div>
 
 <script type="module">
-    import { api, $ } from '/js/admin.js';
+    import { api, $, esc, fmtDate } from '/js/admin.js';
 
     const boolIds = ['emailEnabled', 'registrationOpen', 'maintenanceMode'];
     const numIds = ['sessionTTLDays', 'maxShareHours', 'historyUploadJitter'];
     const strIds = ['photonURL', 'mapTilerToken'];
+
+    // camelCase -> "Groups limit"
+    const label = (k) => k.replace(/has([A-Z])/g, 'Has $1')
+        .replace(/([a-z])([A-Z])/g, '$1 $2')
+        .replace(/([A-Z])([A-Z][a-z])/g, '$1 $2')
+        .replace(/^./, (c) => c.toUpperCase());
+
+    // The plan field order comes from the first plan the server returns;
+    // new plans reuse it. Unknown future fields render automatically.
+    let plans = [];
+    let fieldOrder = [];
+    const defaultPlan = {
+        planType: 'free',
+        groupsLimit: 0, membersLimit: 0, devicesLimit: 0, placesLimit: 0,
+        privacyZonesLimit: 0, personalPlacesLimit: 0, historyDaysLimit: 0,
+        personalHistoryDaysLimit: 0, paralinoIdsLimit: 0, personalDevicesLimit: 0,
+        hasLocationRequests: false, hasOngoingRealtime: false,
+        hasBestLocationPerformance: false, hasSharingAlerts: false,
+        hasLowBatteryAlerts: false, hasPersonalSpace: false,
+    };
+
+    function fieldHTML(idx, key, value) {
+        const cls = 'w-full px-3 py-2 bg-muted/50 border border-border rounded-lg text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary';
+        if (typeof value === 'boolean') {
+            return `<label class="flex items-center gap-2 text-sm cursor-pointer">
+                <input type="checkbox" data-idx="${idx}" data-key="${key}" ${value ? 'checked' : ''}
+                    class="w-4 h-4 rounded border-border text-primary focus:ring-primary">
+                <span class="${value ? 'text-success' : 'text-muted-foreground'}">${esc(label(key).replace(/^Has /, ''))}</span>
+            </label>`;
+        }
+        const type = typeof value === 'number' ? 'number' : 'text';
+        return `<input type="${type}" data-idx="${idx}" data-key="${key}" value="${esc(value)}"
+            class="${cls}">`;
+    }
+
+    function renderPlans() {
+        $('#plans').innerHTML = plans.map((p, i) => `
+        <div class="border border-border rounded-xl p-4">
+            <div class="flex items-center justify-between mb-3">
+                <span class="text-sm font-semibold text-foreground">${esc(p.planType || 'plan ' + (i + 1))}</span>
+                <button type="button" class="rm-plan px-2 py-1 text-xs font-medium rounded-lg bg-destructive/10 text-destructive hover:bg-destructive/20 transition-colors" data-idx="${i}">
+                    <i class="ri-delete-bin-line mr-1"></i>Remove
+                </button>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-3">
+                ${fieldOrder.filter((k) => typeof p[k] !== 'boolean').map((k) => `
+                <div>
+                    <label class="block text-xs font-medium text-muted-foreground mb-1">${esc(label(k))}</label>
+                    ${fieldHTML(i, k, p[k])}
+                </div>`).join('')}
+            </div>
+            <div class="flex flex-wrap gap-x-5 gap-y-2">
+                ${fieldOrder.filter((k) => typeof p[k] === 'boolean').map((k) => fieldHTML(i, k, p[k])).join('')}
+            </div>
+        </div>`).join('') || '<p class="text-sm text-muted-foreground">No plans. Click "Add plan" to create one.</p>';
+    }
+
+    // Keep the model in sync while typing.
+    $('#plans').addEventListener('input', (e) => {
+        const el = e.target;
+        if (!el.dataset.key) return;
+        const p = plans[+el.dataset.idx];
+        if (!p) return;
+        p[el.dataset.key] = el.type === 'checkbox' ? el.checked
+            : el.type === 'number' ? (parseInt(el.value, 10) || 0)
+            : el.value;
+        if (el.dataset.key === 'planType') {
+            const card = el.closest('.border');
+            const title = card && card.querySelector('.font-semibold');
+            if (title) title.textContent = p.planType || 'plan';
+        }
+    });
+
+    $('#plans').addEventListener('click', (e) => {
+        const rm = e.target.closest('.rm-plan');
+        if (rm) {
+            plans.splice(+rm.dataset.idx, 1);
+            renderPlans();
+        }
+    });
+
+    $('#add-plan').addEventListener('click', () => {
+        const skeleton = {};
+        for (const k of fieldOrder) {
+            skeleton[k] = typeof defaultPlan[k] === 'boolean' ? false
+                : typeof defaultPlan[k] === 'number' ? 0 : '';
+        }
+        plans.push(Object.keys(skeleton).length ? skeleton : { ...defaultPlan });
+        renderPlans();
+    });
 
     async function load() {
         const cfg = await api('/config');
         for (const id of boolIds) $('#' + id).checked = !!cfg[id];
         for (const id of numIds) $('#' + id).value = cfg[id] ?? 0;
         for (const id of strIds) $('#' + id).value = cfg[id] ?? '';
-        $('#plans').value = JSON.stringify(cfg.plans ?? [], null, 2);
+        plans = (cfg.plans && cfg.plans.length) ? cfg.plans : [{ ...defaultPlan }];
+        fieldOrder = Object.keys(plans[0]);
+        renderPlans();
     }
 
     $('#form').addEventListener('submit', async (e) => {
         e.preventDefault();
-        const err = $('#plans-error');
-        err.classList.add('hidden');
-        let plans;
-        try {
-            plans = JSON.parse($('#plans').value);
-        } catch (ex) {
-            err.textContent = 'Plans is not valid JSON: ' + ex.message;
-            err.classList.remove('hidden');
-            return;
-        }
         const body = {};
         for (const id of boolIds) body[id] = $('#' + id).checked;
         for (const id of numIds) body[id] = parseInt($('#' + id).value, 10) || 0;

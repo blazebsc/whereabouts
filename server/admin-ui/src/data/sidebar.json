@@ -48,10 +48,6 @@
         ]
     },
     {
-        "type": "category",
-        "label": "TEMPLATE EXAMPLES"
-    },
-    {
         "type": "link",
         "id": "example-dashboard",
         "label": "Analytics Dashboard",

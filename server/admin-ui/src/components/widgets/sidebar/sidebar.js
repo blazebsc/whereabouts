@@ -30,24 +30,6 @@ const menuData = [
             { id: 'config', label: 'Server Config', href: '/pages/config.html', icon: 'layers' },
             { id: 'maintenance', label: 'Maintenance', href: '/pages/maintenance.html', icon: 'wrench' },
         ]
-    },
-    {
-        type: 'category',
-        label: 'TEMPLATE EXAMPLES'
-    },
-    {
-        type: 'link',
-        id: 'example-dashboard',
-        label: 'Analytics Dashboard',
-        icon: 'bar-chart-3',
-        href: '/pages/'
-    },
-    {
-        type: 'link',
-        id: 'example-users',
-        label: 'User Management',
-        icon: 'table',
-        href: '/pages/apps/user-management.html'
     }
 ];
 

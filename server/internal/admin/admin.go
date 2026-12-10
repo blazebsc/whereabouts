@@ -89,6 +89,9 @@ func (a *Admin) Mux() http.Handler {
 	// login: exchange the token for a cookie
 	mux.HandleFunc("POST /admin/login", a.login)
 
+	// logout: clear the cookie
+	mux.HandleFunc("POST /admin/logout", a.logout)
+
 	// everything under /admin/api carries the token guard
 	mux.HandleFunc("GET /admin/api/health", a.guard(a.apiHealth))
 	mux.HandleFunc("GET /admin/api/stats", a.guard(a.apiStats))
@@ -160,6 +163,19 @@ func (a *Admin) login(w http.ResponseWriter, r *http.Request) {
 		HttpOnly: true,
 		SameSite: http.SameSiteStrictMode,
 		MaxAge:   12 * 3600,
+	})
+	writeJSON(w, map[string]any{"ok": true})
+}
+
+// logout — expire the session cookie.
+func (a *Admin) logout(w http.ResponseWriter, r *http.Request) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     sessionCookie,
+		Value:    "",
+		Path:     "/admin",
+		HttpOnly: true,
+		SameSite: http.SameSiteStrictMode,
+		MaxAge:   -1,
 	})
 	writeJSON(w, map[string]any{"ok": true})
 }

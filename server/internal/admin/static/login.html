@@ -57,7 +57,7 @@
         }
     </style>
   <script type="module" crossorigin src="/admin/js/login.js"></script>
-  <link rel="modulepreload" crossorigin href="/admin/js/main-CtRNi2XU.js">
+  <link rel="modulepreload" crossorigin href="/admin/js/main-Ci-lluHu.js">
   <link rel="stylesheet" crossorigin href="/admin/css/style.css">
 </head>
 
@@ -193,8 +193,8 @@
                     <!-- User Avatar Dropdown -->
                     <div class="relative ml-1 sm:ml-2" id="user-dropdown-container">
                         <button id="user-avatar-btn"
-                            class="w-9 h-9 rounded-full bg-gradient-to-br from-orange-400 to-rose-500 cursor-pointer ring-2 ring-background overflow-hidden">
-                            <img src="/admin/images/user1.jpg" alt="User" class="w-full h-full object-cover">
+                            class="w-9 h-9 rounded-full bg-primary/10 cursor-pointer ring-2 ring-background overflow-hidden flex items-center justify-center">
+                            <i class="ri-admin-line text-lg text-primary"></i>
                         </button>
 
                         <!-- Dropdown Menu -->
@@ -203,58 +203,19 @@
                             <!-- Header -->
                             <div class="p-4 border-b border-border">
                                 <div class="flex items-center gap-3">
-                                    <div class="w-12 h-12 rounded-full overflow-hidden ring-2 ring-border">
-                                        <img src="/admin/images/user1.jpg" alt="Cody Fisher"
-                                            class="w-full h-full object-cover">
+                                    <div
+                                        class="w-12 h-12 rounded-full bg-primary/10 flex items-center justify-center ring-2 ring-border">
+                                        <i class="ri-admin-line text-xl text-primary"></i>
                                     </div>
                                     <div class="flex-1 min-w-0">
-                                        <div class="flex items-center gap-2">
-                                            <h3 class="font-semibold truncate">Cody Fisher</h3>
-                                            <span
-                                                class="text-xs bg-primary/10 text-primary px-2 py-0.5 rounded font-medium">Pro</span>
-                                        </div>
-                                        <p class="text-sm text-muted-foreground truncate">c.fisher@gmail.com</p>
+                                        <h3 class="font-semibold truncate">Administrator</h3>
+                                        <p class="text-sm text-muted-foreground truncate">Server operator</p>
                                     </div>
                                 </div>
-                            </div>
-
-                            <!-- Menu Items -->
-                            <div class="py-2">
-                                <a href="#"
-                                    class="flex items-center gap-3 px-4 py-2.5 text-sm text-muted-foreground hover:bg-muted hover:text-foreground transition-colors">
-                                    <i class="ri-user-line"></i>
-                                    <span>Public Profile</span>
-                                </a>
-                                <a href="#"
-                                    class="flex items-center gap-3 px-4 py-2.5 text-sm text-muted-foreground hover:bg-muted hover:text-foreground transition-colors">
-                                    <i class="ri-user-settings-line"></i>
-                                    <span>My Profile</span>
-                                </a>
-                                <a href="#"
-                                    class="flex items-center gap-3 px-4 py-2.5 text-sm text-muted-foreground hover:bg-muted hover:text-foreground transition-colors">
-                                    <i class="ri-settings-3-line"></i>
-                                    <span>My Account</span>
-                                    <i class="ri-arrow-right-s-line ml-auto"></i>
-                                </a>
-                                <a href="#"
-                                    class="flex items-center gap-3 px-4 py-2.5 text-sm text-muted-foreground hover:bg-muted hover:text-foreground transition-colors">
-                                    <i class="ri-code-s-slash-line"></i>
-                                    <span>Dev Forum</span>
-                                </a>
                             </div>
 
                             <!-- Settings -->
-                            <div class="border-t border-border py-2">
-                                <div class="flex items-center justify-between px-4 py-2.5">
-                                    <div class="flex items-center gap-3">
-                                        <i class="ri-global-line text-muted-foreground"></i>
-                                        <span class="text-sm">Language</span>
-                                    </div>
-                                    <div class="flex items-center gap-1.5 text-xs bg-muted px-2 py-1 rounded">
-                                        <span>🇺🇸</span>
-                                        <span class="text-muted-foreground">English</span>
-                                    </div>
-                                </div>
+                            <div class="py-2">
                                 <div class="flex items-center justify-between px-4 py-2.5">
                                     <div class="flex items-center gap-3">
                                         <i class="ri-moon-line text-muted-foreground"></i>
@@ -270,9 +231,9 @@
 
                             <!-- Logout -->
                             <div class="border-t border-border p-3">
-                                <button
-                                    class="w-full px-4 py-2 text-sm font-medium text-muted-foreground border border-border rounded-lg hover:bg-muted hover:text-foreground transition-colors">
-                                    Log out
+                                <button id="admin-logout"
+                                    class="w-full px-4 py-2 text-sm font-medium bg-destructive/10 text-destructive border border-destructive/20 rounded-lg hover:bg-destructive/20 transition-colors">
+                                    <i class="ri-logout-box-r-line mr-1"></i>Log out
                                 </button>
                             </div>
                         </div>
@@ -326,7 +287,7 @@
                         class="w-full px-4 py-2.5 bg-muted/50 border border-border rounded-xl text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary">
                 </div>
 
-                <p id="error" class="hidden text-sm text-rose-600 dark:text-rose-400"></p>
+                <p id="error" class="hidden text-sm text-destructive"></p>
 
                 <button type="submit"
                     class="w-full px-4 py-2.5 bg-primary hover:bg-primary/90 text-primary-foreground font-medium rounded-xl transition-colors">
