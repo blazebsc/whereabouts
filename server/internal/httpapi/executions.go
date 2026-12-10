@@ -69,19 +69,6 @@ func (s *Server) handleFunctionExecution(w http.ResponseWriter, r *http.Request)
 	routeKey := exec.Method + " " + exec.Path
 
 	handler := s.routeFor(routeKey)
-	if handler == nil {
-		// suffix match (location-upload etc.)
-		suffix := exec.Path
-		if idx := strings.LastIndex(suffix, "/"); idx >= 0 {
-			suffix = suffix[idx:]
-		}
-		for key, h := range s.routeTable() {
-			if strings.HasSuffix(key, suffix) && strings.HasPrefix(key, exec.Method) {
-				handler = h
-				break
-			}
-		}
-	}
 
 	statusCode := http.StatusNotFound
 	respBody := `{"data":{"type":"not_found","message":"No route: ` + routeKey + `","code":404}}`
@@ -92,6 +79,8 @@ func (s *Server) handleFunctionExecution(w http.ResponseWriter, r *http.Request)
 		if statusCode == 0 {
 			statusCode = http.StatusOK
 		}
+	} else {
+		slog.Warn("execution no route", "inner", routeKey)
 	}
 	slog.Info("execution", "inner", routeKey, "status", statusCode)
 

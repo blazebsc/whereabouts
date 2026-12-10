@@ -24,7 +24,8 @@ func (s *Server) handleGroupUpdate(w http.ResponseWriter, r *http.Request) {
 		Fail(w, http.StatusBadRequest, "validation_error", "Missing groupId")
 		return
 	}
-	doc, err := s.Docs.Update("groups", store.ToDocID("g"+groupID), map[string]any{
+	// the client addresses the group by its doc id (JS groupUpdate)
+	doc, err := s.Docs.Update("groups", groupID, map[string]any{
 		"resourceData": body["groupData"],
 	})
 	if err != nil {
@@ -47,7 +48,11 @@ func (s *Server) handleGroupDelete(w http.ResponseWriter, r *http.Request) {
 		Fail(w, http.StatusBadRequest, "validation_error", "Missing groupId")
 		return
 	}
-	if _, err := s.Docs.Get("groups", store.ToDocID("g"+groupID)); err != nil {
+	_, docErr := s.Docs.Get("groups", store.ToDocID("g"+groupID))
+	if docErr != nil {
+		_, docErr = s.Docs.Get("groups", groupID)
+	}
+	if docErr != nil {
 		Fail(w, http.StatusNotFound, "not_found", "Group not found")
 		return
 	}
