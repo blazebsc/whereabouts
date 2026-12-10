@@ -153,7 +153,6 @@ const V = {
   },
 };
 
-let CFG = null;
 async function load() {
   const t = document.querySelector('.nav button.on')?.dataset.t || 'status';
   document.getElementById('pgt').textContent = t.charAt(0).toUpperCase() + t.slice(1);
