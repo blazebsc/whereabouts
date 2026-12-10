@@ -52,6 +52,7 @@ func main() {
 		DBPath:  *dbPath,
 		Token:   *adminToken,
 		Config:  cfg,
+		ReqLog:  reqLog,
 		Log:     logger,
 		Start:   time.Now(),
 		Version: version,
