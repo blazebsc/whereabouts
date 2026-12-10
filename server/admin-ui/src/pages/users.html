@@ -69,44 +69,52 @@
     }
 
     // Expandable detail: one fetch per open, cached on the element.
-    $('#rows').addEventListener('click', async (e) => {
-        const act = e.target.closest('button');
-        if (act) return; // buttons handled below
-        const rowEl = e.target.closest('.user-row');
-        if (!rowEl) return;
-        const id = rowEl.dataset.id;
-        const detail = document.querySelector(`.detail[data-id="${CSS.escape(id)}"]`);
-        if (!detail.classList.contains('hidden')) { detail.classList.add('hidden'); return; }
-        if (!detail.dataset.loaded) {
-            try {
-                const d = await api('/user/detail?id=' + encodeURIComponent(id));
-                detail.innerHTML = Object.entries(d)
-                    .map(([k, v]) => `<span class="inline-block mr-4 mb-1"><span class="text-muted-foreground">${esc(k)}:</span> <span class="font-medium">${esc(v)}</span></span>`)
-                    .join('');
-            } catch (err) {
-                detail.textContent = 'Failed to load: ' + err.message;
+    function init() {
+        $('#rows').addEventListener('click', async (e) => {
+            const act = e.target.closest('button');
+            if (act) return; // buttons handled below
+            const rowEl = e.target.closest('.user-row');
+            if (!rowEl) return;
+            const id = rowEl.dataset.id;
+            const detail = document.querySelector(`.detail[data-id="${CSS.escape(id)}"]`);
+            if (!detail.classList.contains('hidden')) { detail.classList.add('hidden'); return; }
+            if (!detail.dataset.loaded) {
+                try {
+                    const d = await api('/user/detail?id=' + encodeURIComponent(id));
+                    detail.innerHTML = Object.entries(d)
+                        .map(([k, v]) => `<span class="inline-block mr-4 mb-1"><span class="text-muted-foreground">${esc(k)}:</span> <span class="font-medium">${esc(v)}</span></span>`)
+                        .join('');
+                } catch (err) {
+                    detail.textContent = 'Failed to load: ' + err.message;
+                }
+                detail.dataset.loaded = '1';
             }
-            detail.dataset.loaded = '1';
-        }
-        detail.classList.remove('hidden');
-    });
+            detail.classList.remove('hidden');
+        });
 
-    $('#rows').addEventListener('click', (e) => {
-        const revoke = e.target.closest('.act-revoke');
-        if (revoke) {
-            confirmPost('/users/revoke', { userId: revoke.dataset.id },
-                'Revoke all sessions for ' + revoke.dataset.email, load);
-            return;
-        }
-        const del = e.target.closest('.act-delete');
-        if (del) {
-            confirmPost('/users/delete', { userId: del.dataset.id },
-                'DELETE account ' + del.dataset.email + ' and all its data', load);
-        }
-    });
+        $('#rows').addEventListener('click', (e) => {
+            const revoke = e.target.closest('.act-revoke');
+            if (revoke) {
+                confirmPost('/users/revoke', { userId: revoke.dataset.id },
+                    'Revoke all sessions for ' + revoke.dataset.email, load);
+                return;
+            }
+            const del = e.target.closest('.act-delete');
+            if (del) {
+                confirmPost('/users/delete', { userId: del.dataset.id },
+                    'DELETE account ' + del.dataset.email + ' and all its data', load);
+            }
+        });
 
-    $('#refresh').addEventListener('click', load);
-    load();
+        $('#refresh').addEventListener('click', load);
+        load();
+    }
+
+    // SPA re-init: only when the router lands back on THIS page.
+    document.addEventListener('page:show', (e) => {
+        if (e.detail && e.detail.path === '/admin/pages/users.html') init();
+    });
+    init();
 </script>
 
 {{> end }}

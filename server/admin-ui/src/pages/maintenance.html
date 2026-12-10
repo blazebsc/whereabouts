@@ -41,26 +41,34 @@
 <script type="module">
     import { api, $, esc } from '/js/admin.js';
 
-    $('#purge').addEventListener('click', async () => {
-        if (!confirm('Purge expired shares and sessions now?')) return;
-        try {
-            const out = await api('/purge', { body: {} });
-            $('#purge-out').textContent = `Purged ${out.shares} shares, ${out.sessions} sessions.`;
-            window.toast?.success?.('Purge complete');
-        } catch (e) {
-            window.toast?.error?.('Purge failed: ' + e.message);
-        }
-    });
+    function init() {
+        $('#purge').addEventListener('click', async () => {
+            if (!confirm('Purge expired shares and sessions now?')) return;
+            try {
+                const out = await api('/purge', { body: {} });
+                $('#purge-out').textContent = `Purged ${out.shares} shares, ${out.sessions} sessions.`;
+                window.toast?.success?.('Purge complete');
+            } catch (e) {
+                window.toast?.error?.('Purge failed: ' + e.message);
+            }
+        });
 
-    $('#backup').addEventListener('click', async () => {
-        try {
-            const out = await api('/backup', { body: {} });
-            $('#backup-out').innerHTML = 'Written to <span class="font-mono text-xs">' + esc(out.file) + '</span>';
-            window.toast?.success?.('Backup created');
-        } catch (e) {
-            window.toast?.error?.('Backup failed: ' + e.message);
-        }
+        $('#backup').addEventListener('click', async () => {
+            try {
+                const out = await api('/backup', { body: {} });
+                $('#backup-out').innerHTML = 'Written to <span class="font-mono text-xs">' + esc(out.file) + '</span>';
+                window.toast?.success?.('Backup created');
+            } catch (e) {
+                window.toast?.error?.('Backup failed: ' + e.message);
+            }
+        });
+    }
+
+    // SPA re-init: only when the router lands back on THIS page.
+    document.addEventListener('page:show', (e) => {
+        if (e.detail && e.detail.path === '/admin/pages/maintenance.html') init();
     });
+    init();
 </script>
 
 {{> end }}

@@ -54,14 +54,22 @@
         }
     }
 
-    $('#rows').addEventListener('click', (e) => {
-        const del = e.target.closest('.act-delete');
-        if (del) {
-            confirmPost('/shares/delete', { id: del.dataset.id }, 'Delete this share', load);
-        }
+    function init() {
+        $('#rows').addEventListener('click', (e) => {
+            const del = e.target.closest('.act-delete');
+            if (del) {
+                confirmPost('/shares/delete', { id: del.dataset.id }, 'Delete this share', load);
+            }
+        });
+        $('#refresh').addEventListener('click', load);
+        load();
+    }
+
+    // SPA re-init: only when the router lands back on THIS page.
+    document.addEventListener('page:show', (e) => {
+        if (e.detail && e.detail.path === '/admin/pages/shares.html') init();
     });
-    $('#refresh').addEventListener('click', load);
-    load();
+    init();
 </script>
 
 {{> end }}

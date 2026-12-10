@@ -249,10 +249,11 @@ func (a *Admin) apiHealth(w http.ResponseWriter, r *http.Request) {
 	var size int64
 	_ = a.DB.QueryRow(`SELECT page_count * page_size FROM pragma_page_count(), pragma_page_size()`).Scan(&size)
 	writeJSON(w, map[string]any{
-		"version": a.Version,
-		"uptime":  time.Since(a.Start).Round(time.Second).String(),
-		"dbBytes": size,
-		"now":     time.Now().UTC().Format(time.RFC3339),
+		"version":   a.Version,
+		"uptime":    time.Since(a.Start).Round(time.Second).String(),
+		"startedAt": a.Start.UTC().Format(time.RFC3339),
+		"dbBytes":   size,
+		"now":       time.Now().UTC().Format(time.RFC3339),
 	})
 }
 

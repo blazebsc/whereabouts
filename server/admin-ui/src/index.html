@@ -5,7 +5,7 @@
     <div class="flex items-center justify-between mb-6">
         <div>
             <h1 class="text-2xl font-bold text-foreground">Overview</h1>
-            <p class="text-sm text-muted-foreground">Server health, row counts, and live config. Auto-refreshes every 5 s.</p>
+            <p class="text-sm text-muted-foreground">Server health, row counts, and live config. Uptime ticks every second; the rest refreshes every 5 s.</p>
         </div>
         <button id="refresh"
             class="px-4 py-2 bg-primary hover:bg-primary/90 text-primary-foreground text-sm font-medium rounded-xl transition-colors">
@@ -95,10 +95,6 @@
         .replace(/([A-Z])([A-Z][a-z])/g, '$1 $2')
         .replace(/^./, (c) => c.toUpperCase());
 
-    const yesNo = (v) => v
-        ? '<span class="inline-flex items-center gap-1 text-success"><i class="ri-checkbox-circle-fill"></i>on</span>'
-        : '<span class="inline-flex items-center gap-1 text-muted-foreground"><i class="ri-close-circle-line"></i>off</span>';
-
     function renderConfig(cfg) {
         $('#cfg-badges').innerHTML = ['emailEnabled', 'registrationOpen', 'maintenanceMode']
             .map((k) => `<span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium border ${cfg[k]
@@ -144,14 +140,37 @@
         }).join('') || '<div class="bg-card border border-border rounded-xl p-5 text-sm text-muted-foreground">No plans configured.</div>';
     }
 
+    // Uptime ticks locally from the server's start time — no requests.
+    let startedAt = null;
+
+    function uptimeStr() {
+        if (!startedAt) return '—';
+        let s = Math.max(0, Math.floor((Date.now() - new Date(startedAt).getTime()) / 1000));
+        const d = Math.floor(s / 86400); s %= 86400;
+        const h = Math.floor(s / 3600); s %= 3600;
+        const m = Math.floor(s / 60); s %= 60;
+        const parts = [];
+        if (d) parts.push(d + 'd');
+        if (h) parts.push(h + 'h');
+        if (m) parts.push(m + 'm');
+        parts.push(s + 's');
+        return parts.slice(-3).join('');
+    }
+
     let lastData = '';
+    let tickTimer = null;
+    let pollTimer = null;
 
     async function load() {
+        // The poll timer keeps running after SPA-navigating away; if this
+        // page's DOM is gone, skip the tick (timers are cleared on re-init).
+        if (!$('#cards')) return;
         if (document.hidden) return;
         try {
             const [stats, health, cfg, log] = await Promise.all([
                 api('/stats'), api('/health'), api('/config'), api('/log'),
             ]);
+            if (health.startedAt) startedAt = health.startedAt;
             // Skip the DOM rewrite when nothing changed — no flicker, no lost
             // text selection while the 5s poll runs.
             const snap = JSON.stringify([stats, health, cfg, log]);
@@ -160,7 +179,6 @@
             $('#cards').innerHTML = cardNames.map(([k, lbl, icon]) =>
                 card(lbl, icon, stats[k] ?? 0)).join('');
             $('#h-version').textContent = health.version || '—';
-            $('#h-uptime').textContent = health.uptime || '—';
             $('#h-db').textContent = fmtBytes(health.dbBytes ?? 0);
             $('#h-now').textContent = fmtDate(health.now);
             renderConfig(cfg);
@@ -174,9 +192,27 @@
         }
     }
 
-    $('#refresh').addEventListener('click', load);
-    load();
-    setInterval(load, 5000);
+    function init() {
+        // SPA re-init: drop the previous page's timers, reset state.
+        if (tickTimer) clearInterval(tickTimer);
+        if (pollTimer) clearInterval(pollTimer);
+        lastData = '';
+        startedAt = null;
+
+        $('#refresh').addEventListener('click', load);
+        load();
+        tickTimer = setInterval(() => {
+            const el = $('#h-uptime');
+            if (el) el.textContent = uptimeStr();
+        }, 1000);
+        pollTimer = setInterval(load, 5000);
+    }
+
+    // SPA re-init: only when the router lands back on THIS page.
+    document.addEventListener('page:show', (e) => {
+        if (e.detail && e.detail.path === '/admin/') init();
+    });
+    init();
 </script>
 
 {{> end }}

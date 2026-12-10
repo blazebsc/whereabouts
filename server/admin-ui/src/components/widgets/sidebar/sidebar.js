@@ -99,6 +99,12 @@ function renderMenu(container) {
     openActiveParentMenu(container);
 }
 
+// SPA navigation: re-render so the active highlight follows the new page.
+document.addEventListener('page:show', () => {
+    const container = document.getElementById('sidebar');
+    if (container) renderMenu(container);
+});
+
 // Render Category Header - THEME-AWARE
 function renderCategory(item) {
     return `

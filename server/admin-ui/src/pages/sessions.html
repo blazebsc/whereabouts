@@ -52,11 +52,19 @@
         }
     }
 
-    $('#revoke-all').addEventListener('click', () => {
-        confirmPost('/sessions/revoke', {}, 'Revoke EVERY session (logs out all devices)', load);
+    function init() {
+        $('#revoke-all').addEventListener('click', () => {
+            confirmPost('/sessions/revoke', {}, 'Revoke EVERY session (logs out all devices)', load);
+        });
+        $('#refresh').addEventListener('click', load);
+        load();
+    }
+
+    // SPA re-init: only when the router lands back on THIS page.
+    document.addEventListener('page:show', (e) => {
+        if (e.detail && e.detail.path === '/admin/pages/sessions.html') init();
     });
-    $('#refresh').addEventListener('click', load);
-    load();
+    init();
 </script>
 
 {{> end }}

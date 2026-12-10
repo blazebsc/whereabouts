@@ -17,6 +17,9 @@ import '../styles/global.scss';
 import { initNavbar } from '../components/widgets/navbar';
 import { initSidebar } from '../components/widgets/sidebar';
 
+// SPA navigation (see router.js for the load-order contract)
+import { initRouter } from '../components/layout/router';
+
 // UI Components
 import { initAccordion } from '../components/ui/accordion';
 import { initCheckbox } from '../components/ui/checkbox';
@@ -42,6 +45,7 @@ function initComponents() {
 
 document.addEventListener('DOMContentLoaded', () => {
     initComponents();
+    initRouter();
 
     // Logout: clear the admin cookie server-side, then land on login.
     document.addEventListener('click', async (e) => {

@@ -55,8 +55,16 @@
         }
     }
 
-    $('#refresh').addEventListener('click', load);
-    load();
+    function init() {
+        $('#refresh').addEventListener('click', load);
+        load();
+    }
+
+    // SPA re-init: only when the router lands back on THIS page.
+    document.addEventListener('page:show', (e) => {
+        if (e.detail && e.detail.path === '/admin/pages/push.html') init();
+    });
+    init();
 </script>
 
 {{> end }}

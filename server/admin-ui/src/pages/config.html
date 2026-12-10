@@ -146,66 +146,74 @@
     }
 
     // Keep the model in sync while typing.
-    $('#plans').addEventListener('input', (e) => {
-        const el = e.target;
-        if (!el.dataset.key) return;
-        const p = plans[+el.dataset.idx];
-        if (!p) return;
-        p[el.dataset.key] = el.type === 'checkbox' ? el.checked
-            : el.type === 'number' ? (parseInt(el.value, 10) || 0)
-            : el.value;
-        if (el.dataset.key === 'planType') {
-            const card = el.closest('.border');
-            const title = card && card.querySelector('.font-semibold');
-            if (title) title.textContent = p.planType || 'plan';
-        }
-    });
+    function init() {
+        $('#plans').addEventListener('input', (e) => {
+            const el = e.target;
+            if (!el.dataset.key) return;
+            const p = plans[+el.dataset.idx];
+            if (!p) return;
+            p[el.dataset.key] = el.type === 'checkbox' ? el.checked
+                : el.type === 'number' ? (parseInt(el.value, 10) || 0)
+                : el.value;
+            if (el.dataset.key === 'planType') {
+                const card = el.closest('.border');
+                const title = card && card.querySelector('.font-semibold');
+                if (title) title.textContent = p.planType || 'plan';
+            }
+        });
 
-    $('#plans').addEventListener('click', (e) => {
-        const rm = e.target.closest('.rm-plan');
-        if (rm) {
-            plans.splice(+rm.dataset.idx, 1);
+        $('#plans').addEventListener('click', (e) => {
+            const rm = e.target.closest('.rm-plan');
+            if (rm) {
+                plans.splice(+rm.dataset.idx, 1);
+                renderPlans();
+            }
+        });
+
+        $('#add-plan').addEventListener('click', () => {
+            const skeleton = {};
+            for (const k of fieldOrder) {
+                skeleton[k] = typeof defaultPlan[k] === 'boolean' ? false
+                    : typeof defaultPlan[k] === 'number' ? 0 : '';
+            }
+            plans.push(Object.keys(skeleton).length ? skeleton : { ...defaultPlan });
+            renderPlans();
+        });
+
+        async function load() {
+            const cfg = await api('/config');
+            for (const id of boolIds) $('#' + id).checked = !!cfg[id];
+            for (const id of numIds) $('#' + id).value = cfg[id] ?? 0;
+            for (const id of strIds) $('#' + id).value = cfg[id] ?? '';
+            plans = (cfg.plans && cfg.plans.length) ? cfg.plans : [{ ...defaultPlan }];
+            fieldOrder = Object.keys(plans[0]);
             renderPlans();
         }
-    });
 
-    $('#add-plan').addEventListener('click', () => {
-        const skeleton = {};
-        for (const k of fieldOrder) {
-            skeleton[k] = typeof defaultPlan[k] === 'boolean' ? false
-                : typeof defaultPlan[k] === 'number' ? 0 : '';
-        }
-        plans.push(Object.keys(skeleton).length ? skeleton : { ...defaultPlan });
-        renderPlans();
-    });
+        $('#form').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const body = {};
+            for (const id of boolIds) body[id] = $('#' + id).checked;
+            for (const id of numIds) body[id] = parseInt($('#' + id).value, 10) || 0;
+            for (const id of strIds) body[id] = $('#' + id).value;
+            body.plans = plans;
+            try {
+                await api('/config', { body });
+                $('#saved').textContent = 'Saved at ' + new Date().toLocaleTimeString();
+                window.toast?.success?.('Config saved');
+            } catch (ex) {
+                window.toast?.error?.('Save failed: ' + ex.message);
+            }
+        });
 
-    async function load() {
-        const cfg = await api('/config');
-        for (const id of boolIds) $('#' + id).checked = !!cfg[id];
-        for (const id of numIds) $('#' + id).value = cfg[id] ?? 0;
-        for (const id of strIds) $('#' + id).value = cfg[id] ?? '';
-        plans = (cfg.plans && cfg.plans.length) ? cfg.plans : [{ ...defaultPlan }];
-        fieldOrder = Object.keys(plans[0]);
-        renderPlans();
+        load();
     }
 
-    $('#form').addEventListener('submit', async (e) => {
-        e.preventDefault();
-        const body = {};
-        for (const id of boolIds) body[id] = $('#' + id).checked;
-        for (const id of numIds) body[id] = parseInt($('#' + id).value, 10) || 0;
-        for (const id of strIds) body[id] = $('#' + id).value;
-        body.plans = plans;
-        try {
-            await api('/config', { body });
-            $('#saved').textContent = 'Saved at ' + new Date().toLocaleTimeString();
-            window.toast?.success?.('Config saved');
-        } catch (ex) {
-            window.toast?.error?.('Save failed: ' + ex.message);
-        }
+    // SPA re-init: only when the router lands back on THIS page.
+    document.addEventListener('page:show', (e) => {
+        if (e.detail && e.detail.path === '/admin/pages/config.html') init();
     });
-
-    load();
+    init();
 </script>
 
 {{> end }}

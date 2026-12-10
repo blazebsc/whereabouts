@@ -66,39 +66,47 @@
         }
     }
 
-    $('#rows').addEventListener('click', async (e) => {
-        if (e.target.closest('button')) return;
-        const rowEl = e.target.closest('.group-row');
-        if (!rowEl) return;
-        const id = rowEl.dataset.id;
-        const detail = document.querySelector(`.detail[data-id="${CSS.escape(id)}"]`);
-        if (!detail.classList.contains('hidden')) { detail.classList.add('hidden'); return; }
-        if (!detail.dataset.loaded) {
-            try {
-                const d = await api('/group/detail?id=' + encodeURIComponent(id));
-                detail.innerHTML = Object.entries(d)
-                    .filter(([k]) => k !== 'id')
-                    .map(([k, list]) => `<div class="mb-2"><span class="text-muted-foreground">${esc(k)}</span>
-                        <span class="font-medium ml-1">${list.length}</span>
-                        <div class="font-mono text-xs text-muted-foreground break-all mt-0.5">${esc(list.slice(0, 5).join(', '))}${list.length > 5 ? ', …' : ''}</div></div>`)
-                    .join('');
-            } catch (err) {
-                detail.textContent = 'Failed to load: ' + err.message;
+    function init() {
+        $('#rows').addEventListener('click', async (e) => {
+            if (e.target.closest('button')) return;
+            const rowEl = e.target.closest('.group-row');
+            if (!rowEl) return;
+            const id = rowEl.dataset.id;
+            const detail = document.querySelector(`.detail[data-id="${CSS.escape(id)}"]`);
+            if (!detail.classList.contains('hidden')) { detail.classList.add('hidden'); return; }
+            if (!detail.dataset.loaded) {
+                try {
+                    const d = await api('/group/detail?id=' + encodeURIComponent(id));
+                    detail.innerHTML = Object.entries(d)
+                        .filter(([k]) => k !== 'id')
+                        .map(([k, list]) => `<div class="mb-2"><span class="text-muted-foreground">${esc(k)}</span>
+                            <span class="font-medium ml-1">${list.length}</span>
+                            <div class="font-mono text-xs text-muted-foreground break-all mt-0.5">${esc(list.slice(0, 5).join(', '))}${list.length > 5 ? ', …' : ''}</div></div>`)
+                        .join('');
+                } catch (err) {
+                    detail.textContent = 'Failed to load: ' + err.message;
+                }
+                detail.dataset.loaded = '1';
             }
-            detail.dataset.loaded = '1';
-        }
-        detail.classList.remove('hidden');
-    });
+            detail.classList.remove('hidden');
+        });
 
-    $('#rows').addEventListener('click', (e) => {
-        const del = e.target.closest('.act-delete');
-        if (del) {
-            confirmPost('/groups/delete', { id: del.dataset.id }, 'DELETE this group and all its data', load);
-        }
-    });
+        $('#rows').addEventListener('click', (e) => {
+            const del = e.target.closest('.act-delete');
+            if (del) {
+                confirmPost('/groups/delete', { id: del.dataset.id }, 'DELETE this group and all its data', load);
+            }
+        });
 
-    $('#refresh').addEventListener('click', load);
-    load();
+        $('#refresh').addEventListener('click', load);
+        load();
+    }
+
+    // SPA re-init: only when the router lands back on THIS page.
+    document.addEventListener('page:show', (e) => {
+        if (e.detail && e.detail.path === '/admin/pages/groups.html') init();
+    });
+    init();
 </script>
 
 {{> end }}
