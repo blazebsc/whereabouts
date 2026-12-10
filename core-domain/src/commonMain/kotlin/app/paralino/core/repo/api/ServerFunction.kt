@@ -63,6 +63,7 @@ enum class ServerFunction constructor(
 
     KEYS_UPDATE_GROUP(method = "POST", path = "/keys/group"),
     KEYS_UPDATE_MEMBERS(method = "POST", path = "/keys/member"),
+    KEYS_UPDATE_PERSONAL_GROUP_KEY(method = "POST", path = "/keys/personal_group_key"),
     KEYS_UPDATE_LOCATIONS(method = "POST", path = "/keys/location"),
     KEYS_UPDATE_CODE(method = "POST", path = "/keys/personal_code"),
     KEYS_UPDATE_USER(method = "POST", path = "/keys/user"),

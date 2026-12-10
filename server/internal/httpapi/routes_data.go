@@ -663,6 +663,57 @@ func (s *Server) handleKeysUpdateMember(w http.ResponseWriter, r *http.Request) 
 			"memberIntegrity": body.Integrity, "memberIntegrityUserKeyVersion": memberKeyVersion,
 		})
 	}
+	// the member's group exchange keypair, encrypted with their own user key —
+	// slot 0 is the membership keypair every group-key encrypt/decrypt against
+	// this member uses (groupCreate seeds it for creators; added members only
+	// get it here). Without it the member can never decrypt their group key.
+	if body.EncryptedMemberPersonalKeys != "" {
+		s.upsertPersonalGroupKey(user.ID, body.GroupID, body.EncryptedMemberPersonalKeys, num(map[string]any{"v": body.UserKeyVersion}, "v"))
+	}
+	OK(w, map[string]any{})
+}
+
+// upsertPersonalGroupKey stores (or replaces at slot 0) the caller's
+// encrypted group exchange keypair for one of their groups.
+func (s *Server) upsertPersonalGroupKey(userID, groupID, encryptedUserKeys string, userKeyVersion float64) {
+	members, _ := s.Docs.List("group_members", []store.Query{
+		{Method: "equal", Attribute: "groupId", Values: []any{groupID}},
+		{Method: "equal", Attribute: "ownerUserId", Values: []any{userID}},
+		{Method: "limit", Values: []any{2}},
+	})
+	if len(members) == 0 {
+		return // only for groups the caller belongs to
+	}
+	docID := store.ToDocID("pk" + groupID + "v0" + userID[:min(10, len(userID))])
+	_, _ = s.Docs.Create("personal_group_keys", docID, map[string]any{
+		"ownerUserId":             userID,
+		"encryptedUserKeys":       encryptedUserKeys,
+		"groupId":                 groupID,
+		"personalGroupKeyVersion": 0,
+		"userKeyVersion":          userKeyVersion,
+		"isArchived":              false,
+	})
+}
+
+// POST /keys/personal_group_key — a member registering (or re-registering,
+// e.g. after joining via a consumed personal code) their group exchange
+// keypair for one of their groups.
+func (s *Server) handleKeysUpdatePersonalGroupKey(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.requireUser(w, r)
+	if !ok {
+		return
+	}
+	body, ok := decodeBody(w, r)
+	if !ok {
+		return
+	}
+	groupID := str(body, "groupId")
+	enc := str(body, "encryptedUserKeys")
+	if groupID == "" || enc == "" {
+		Fail(w, http.StatusBadRequest, "validation_error", "Missing fields")
+		return
+	}
+	s.upsertPersonalGroupKey(user.ID, groupID, enc, num(body, "userKeyVersion"))
 	OK(w, map[string]any{})
 }
 

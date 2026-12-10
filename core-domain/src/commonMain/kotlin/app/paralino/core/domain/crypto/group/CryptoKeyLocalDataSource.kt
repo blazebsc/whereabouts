@@ -426,4 +426,10 @@ class CryptoKeyLocalDataSource constructor(
         cachedGroupDeviceKeys.value = emptyList()
         cachedPersonalGroupKeys.value = emptyList()
     }
+
+    /** Inserts one personal group key row and refreshes the local cache. */
+    suspend fun savePersonalGroupKey(entity: PersonalGroupKeyEntity) {
+        database.groupRelatedKeysDao.createPersonalGroupKeys(listOf(entity))
+        cachedPersonalGroupKeys.value = emptyList()
+    }
 }

@@ -10,6 +10,7 @@ import app.paralino.core.domain.crypto.RawCryptoPresentation
 import app.paralino.core.domain.crypto.group.CryptoKEKLocalRepository
 import app.paralino.core.domain.crypto.group.ArchiveMemberSenderKeyUseCase
 import app.paralino.core.domain.crypto.group.CryptoKEKRefreshUseCase
+import app.paralino.core.domain.crypto.group.EstablishGroupPreKeyUseCase
 import app.paralino.core.domain.crypto.group.GetMemberSenderKeyForReadUseCase
 import app.paralino.core.domain.crypto.group.CryptoKeyLocalDataSource
 import app.paralino.core.domain.crypto.group.CryptoKeyRemoteDataSource
@@ -424,7 +425,8 @@ val coreModule = module {
     single { GetPersonalHistoryKeyUseCase(get(), get()) }
     single { CryptoKEKLocalRepository(get(), get(), get(), get(), get(), get(), get(), get()) }
     single { CryptoUserKeysLocalSource(get(), get(), get()) }
-    single { CryptoKEKRefreshUseCase(get(), get(), get(), get()) }
+    single { EstablishGroupPreKeyUseCase(get(), get(), get(), get(), get(), get(), get()) }
+    single { CryptoKEKRefreshUseCase(get(), get(), get(), get(), get()) }
 
     factory { NotificationPreCheckProcessor(get(), get(), get()) }
     factory { PushNotificationDeleteUseCase(get(), get()) }

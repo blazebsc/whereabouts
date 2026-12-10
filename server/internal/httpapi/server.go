@@ -78,6 +78,7 @@ func (s *Server) routeTable() map[string]http.HandlerFunc {
 		"DELETE /places":                   s.requireUserWrap(s.handlePlaceDelete),
 		"POST /keys/group":                 s.requireUserWrap(s.handleKeysUpdateGroup),
 		"POST /keys/member":                s.requireUserWrap(s.handleKeysUpdateMember),
+		"POST /keys/personal_group_key":    s.requireUserWrap(s.handleKeysUpdatePersonalGroupKey),
 		"POST /keys/location":              s.requireUserWrap(s.handleKeysUpdateLocation),
 		"POST /keys/space":                 s.requireUserWrap(s.handleKeysUpdateSpace),
 		"POST /sos":                        s.requireUserWrap(s.handleSOS),

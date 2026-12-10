@@ -10,7 +10,8 @@ class CryptoKEKRefreshUseCase(
     private val remote: CryptoKeyRemoteDataSource,
     private val local: CryptoKeyLocalDataSource,
     private val cryptoKEKRepo: CryptoKEKLocalRepository,
-    private val archiveMemberSenderKey: ArchiveMemberSenderKeyUseCase
+    private val archiveMemberSenderKey: ArchiveMemberSenderKeyUseCase,
+    private val establishGroupPreKey: EstablishGroupPreKeyUseCase,
 ): BaseRepository() {
 
     suspend fun refreshAllKeys(groups: List<GroupWithMembersAndPlacesRaw>, force: Boolean) {
@@ -22,6 +23,12 @@ class CryptoKEKRefreshUseCase(
             }
 
             logg.tag("tag_crypto_key").d("Need to refresh all keys for all groups (${groups.size})")
+
+            // added members have no personal_group_keys row until they
+            // establish it from their consumed personal code's pre-key
+            groups.forEach { group ->
+                establishGroupPreKey.establishIfNeeded(groupId = group.group.group.id)
+            }
 
             // rotations that finish after this point are not covered by this refresh
             val refreshStartedAt = nowUTC()
@@ -94,6 +101,10 @@ class CryptoKEKRefreshUseCase(
             }
 
             logg.tag("tag_crypto_key_group").d("Need to refresh all keys for group $groupId")
+
+            // added members: establish the group pre-key from their consumed
+            // personal code before the fetch, so this refresh seeds it
+            establishGroupPreKey.establishIfNeeded(groupId = groupId)
 
             // rotations that finish after this point are not covered by this refresh
             val refreshStartedAt = nowUTC()

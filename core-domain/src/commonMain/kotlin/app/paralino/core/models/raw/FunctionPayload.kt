@@ -94,6 +94,13 @@ data class GroupKeysPayload(
 )
 
 @Serializable
+data class PersonalGroupKeyPayload(
+    val groupId: String,
+    val encryptedUserKeys: String,
+    val userKeyVersion: Long
+)
+
+@Serializable
 data class UpdateGroupMemberSenderKeysPayload(
     val groupId: String,
     val locationData: MemberLocationDataPayload,

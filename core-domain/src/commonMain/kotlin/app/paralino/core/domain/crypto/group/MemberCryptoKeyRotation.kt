@@ -142,8 +142,6 @@ class MemberCryptoKeyRotation(
         if (myMembershipKeys !is UserGroupPersonalKeyPair.Valid)
             throw MissingMemberKeyException(group.id, appPrefs.userId)
 
-        val newExchangeKeys = cryptoCore.getNewCryptoKeyPair()
-
         val userKey = userKeyRepo.activePersonalKeyWithVersion()
         val groupIntegrity = GroupIntegrity(
             timeUtc = nowUTC().toString(),
@@ -206,9 +204,12 @@ class MemberCryptoKeyRotation(
                 myPrivateKey = myKey.privateKey
             ),
             encryptedMemberPersonalKeys = cryptoCore.encryptModel(
+                // the membership keypair — the server stores this as the
+                // member's personal_group_keys slot 0, which is exactly the
+                // pair group-key encrypt/decrypt against this member uses
                 data = SimpleKeyPairData(
-                    privateKey = newExchangeKeys.privateKey,
-                    publicKey = newExchangeKeys.publicKey
+                    privateKey = myMembershipKeys.key.privateKey,
+                    publicKey = myMembershipKeys.key.publicKey
                 ),
                 key = userKey.key
             ),
