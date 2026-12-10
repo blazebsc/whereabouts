@@ -35,10 +35,10 @@ type PlanConfig struct {
 
 // Settings — everything the panel edits.
 type Settings struct {
-	EmailEnabled  bool       `json:"emailEnabled"`
-	SessionTTLDays int       `json:"sessionTTLDays"`
-	PhotonURL     string     `json:"photonURL"`
-	Plans         []PlanConfig `json:"plans"`
+	EmailEnabled   bool         `json:"emailEnabled"`
+	SessionTTLDays int          `json:"sessionTTLDays"`
+	PhotonURL      string       `json:"photonURL"`
+	Plans          []PlanConfig `json:"plans"`
 }
 
 // defaults — the values the server shipped with.
@@ -72,8 +72,8 @@ func defaults() Settings {
 // ConfigStore holds the live settings, loaded from the DB at boot and updated
 // by the panel.
 type ConfigStore struct {
-	mu   sync.RWMutex
-	val  Settings
+	mu  sync.RWMutex
+	val Settings
 }
 
 // LoadConfig reads the persisted settings (or falls back to defaults).

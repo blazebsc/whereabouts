@@ -89,6 +89,15 @@ func (a *Admin) Mux() http.Handler {
 	mux.HandleFunc("GET /admin/api/log", a.guard(a.logTail))
 	mux.HandleFunc("POST /admin/api/purge", a.guard(a.purge))
 	mux.HandleFunc("POST /admin/api/backup", a.guard(a.backup))
+	mux.HandleFunc("GET /admin/api/groups", a.guard(a.groups))
+	mux.HandleFunc("GET /admin/api/group/detail", a.guard(a.groupDetail))
+	mux.HandleFunc("POST /admin/api/groups/delete", a.guard(a.deleteGroup))
+	mux.HandleFunc("GET /admin/api/sessions", a.guard(a.sessions))
+	mux.HandleFunc("POST /admin/api/sessions/revoke", a.guard(a.revokeAllSessions))
+	mux.HandleFunc("GET /admin/api/shares", a.guard(a.shares))
+	mux.HandleFunc("POST /admin/api/shares/delete", a.guard(a.deleteShare))
+	mux.HandleFunc("GET /admin/api/notifications", a.guard(a.notifications))
+	mux.HandleFunc("GET /admin/api/user/detail", a.guard(a.userDetail))
 	return mux
 }
 

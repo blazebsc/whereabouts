@@ -3,51 +3,83 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Whereabouts Admin Panel</title>
+<title>Whereabouts — Operations Console</title>
 <style>
-  :root { --bg:#101418; --panel:#181e24; --line:#242c34; --fg:#d8dee6; --dim:#7d8894; --acc:#5fa8ff; --bad:#ff6b6b; }
+  :root {
+    --bg:#0c0e12; --panel:#14181f; --panel2:#1a2028; --line:#262e38;
+    --fg:#d6dce4; --dim:#6b7684; --acc:#e8a13c; --acc2:#4fb3a9;
+    --bad:#e05c5c; --ok:#57c785; --mono:ui-monospace,'JetBrains Mono','Cascadia Code',monospace;
+  }
   * { box-sizing:border-box; }
-  body { margin:0; background:var(--bg); color:var(--fg); font:14px/1.5 system-ui, sans-serif; }
-  header { display:flex; align-items:center; gap:12px; padding:12px 20px; border-bottom:1px solid var(--line); }
-  header h1 { font-size:16px; margin:0; }
-  header .ver { color:var(--dim); }
-  nav { display:flex; gap:4px; padding:8px 20px; border-bottom:1px solid var(--line); flex-wrap:wrap; }
-  nav button { background:none; border:1px solid transparent; color:var(--dim); padding:6px 14px; border-radius:6px; cursor:pointer; font:inherit; }
-  nav button.on { color:var(--fg); border-color:var(--line); background:var(--panel); }
-  main { padding:16px 20px; max-width:1100px; }
-  table { border-collapse:collapse; width:100%; margin:8px 0; }
-  th, td { text-align:left; padding:6px 10px; border-bottom:1px solid var(--line); }
-  th { color:var(--dim); font-weight:500; }
-  td.num, th.num { text-align:right; }
-  .cards { display:grid; grid-template-columns:repeat(auto-fill,minmax(200px,1fr)); gap:10px; margin:10px 0; }
-  .card { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:12px; }
-  .card .k { color:var(--dim); font-size:12px; }
-  .card .v { font-size:20px; margin-top:2px; }
-  input, select { background:var(--bg); color:var(--fg); border:1px solid var(--line); border-radius:6px; padding:6px 10px; font:inherit; }
-  button.act { background:var(--acc); color:#0a1016; border:0; border-radius:6px; padding:8px 16px; cursor:pointer; font:inherit; font-weight:600; }
-  button.danger { background:var(--bad); color:#1a0a0a; }
-  .row { display:flex; gap:8px; align-items:center; margin:6px 0; flex-wrap:wrap; }
-  pre#log { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:12px; max-height:480px; overflow:auto; font:12px/1.4 ui-monospace, monospace; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:13px/1.5 ui-sans-serif,system-ui; }
+  body::before { content:''; position:fixed; inset:0; pointer-events:none; opacity:.04;
+    background-image:repeating-linear-gradient(0deg,transparent,transparent 2px,#fff 2px,#fff 3px); }
+  header { display:flex; align-items:center; gap:14px; padding:14px 22px; border-bottom:2px solid var(--acc); background:var(--panel); }
+  header h1 { font:600 15px/1 var(--mono); margin:0; letter-spacing:.12em; text-transform:uppercase; }
+  header h1 b { color:var(--acc); }
+  header .ver { font:11px var(--mono); color:var(--dim); border:1px solid var(--line); padding:2px 8px; border-radius:3px; }
+  header .sp { flex:1; }
+  header .clock { font:11px var(--mono); color:var(--dim); }
+  nav { display:flex; gap:2px; padding:0 22px; background:var(--panel); border-bottom:1px solid var(--line); overflow-x:auto; }
+  nav button { background:none; border:0; border-bottom:2px solid transparent; color:var(--dim); padding:10px 16px; cursor:pointer; font:600 11px var(--mono); letter-spacing:.08em; text-transform:uppercase; }
+  nav button:hover { color:var(--fg); }
+  nav button.on { color:var(--acc); border-bottom-color:var(--acc); }
+  main { padding:18px 22px; max-width:1200px; }
+  h3.sec { font:600 11px var(--mono); letter-spacing:.12em; text-transform:uppercase; color:var(--dim); margin:22px 0 8px; }
+  table { border-collapse:collapse; width:100%; margin:8px 0; background:var(--panel); border:1px solid var(--line); }
+  th, td { text-align:left; padding:7px 12px; border-bottom:1px solid var(--line); font-size:12.5px; }
+  th { color:var(--dim); font:600 10px var(--mono); letter-spacing:.1em; text-transform:uppercase; }
+  tr:hover td { background:var(--panel2); }
+  td.mono, .mono { font-family:var(--mono); font-size:12px; }
+  .cards { display:grid; grid-template-columns:repeat(auto-fill,minmax(170px,1fr)); gap:10px; margin:12px 0; }
+  .card { background:var(--panel); border:1px solid var(--line); border-left:3px solid var(--acc); border-radius:4px; padding:12px 14px; }
+  .card .k { color:var(--dim); font:600 10px var(--mono); letter-spacing:.1em; text-transform:uppercase; }
+  .card .v { font:20px var(--mono); margin-top:4px; }
+  .card .v.small { font-size:13px; }
+  .row { display:flex; gap:8px; align-items:center; margin:8px 0; flex-wrap:wrap; }
+  input, select { background:var(--bg); color:var(--fg); border:1px solid var(--line); border-radius:3px; padding:7px 10px; font:13px var(--mono); }
+  input:focus { outline:1px solid var(--acc); }
+  button.act { background:var(--acc); color:#14100a; border:0; border-radius:3px; padding:7px 14px; cursor:pointer; font:600 11px var(--mono); letter-spacing:.08em; text-transform:uppercase; }
+  button.ghost { background:none; color:var(--acc2); border:1px solid var(--acc2); }
+  button.danger { background:none; color:var(--bad); border:1px solid var(--bad); }
+  button.mini { padding:4px 10px; font-size:10px; }
+  .tag { font:600 10px var(--mono); padding:2px 8px; border-radius:3px; letter-spacing:.06em; }
+  .tag.ok { color:var(--ok); border:1px solid var(--ok); }
+  .tag.bad { color:var(--bad); border:1px solid var(--bad); }
+  .tag.dim { color:var(--dim); border:1px solid var(--line); }
+  pre#logbox { background:var(--panel); border:1px solid var(--line); border-radius:4px; padding:12px; max-height:520px; overflow:auto; font:11.5px/1.6 var(--mono); }
   .muted { color:var(--dim); }
-  .ok { color:#7ddc8f; }
-  .err { color:var(--bad); }
-  dialog { background:var(--panel); color:var(--fg); border:1px solid var(--line); border-radius:10px; padding:20px; }
-  dialog::backdrop { background:rgba(0,0,0,.6); }
-  label.f { display:block; margin:10px 0 2px; color:var(--dim); font-size:12px; }
-  input.f { width:100%; }
+  .foot { margin-top:26px; padding-top:12px; border-top:1px solid var(--line); color:var(--dim); font-size:11px; }
+  .foot b { color:var(--acc); }
+  dialog { background:var(--panel); color:var(--fg); border:1px solid var(--acc); border-radius:6px; padding:24px; min-width:320px; }
+  dialog::backdrop { background:rgba(5,7,10,.85); }
+  dialog input { width:100%; margin:10px 0; }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:8px 20px; }
+  .cfg-row { display:flex; align-items:center; justify-content:space-between; gap:14px; padding:8px 0; border-bottom:1px solid var(--line); }
+  .cfg-row label { color:var(--fg); }
+  .cfg-row .hint { color:var(--dim); font-size:11px; }
+  input[type=number] { width:110px; text-align:right; }
+  .banner { border:1px solid var(--line); border-left:3px solid var(--acc2); background:var(--panel); padding:10px 14px; margin:10px 0; font-size:12px; color:var(--dim); }
+  .banner b { color:var(--acc2); }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.35} }
+  .live::after { content:'●'; color:var(--ok); margin-left:6px; animation:pulse 2s infinite; }
 </style>
 </head>
 <body>
 <header>
-  <h1>Whereabouts Admin Panel</h1><span class="ver" id="ver"></span>
-  <span style="flex:1"></span>
-  <span class="muted" id="now"></span>
-  <button class="act" onclick="logout()" style="background:none;border:1px solid var(--line);color:var(--dim)">lock</button>
+  <h1>Whereabouts <b>//</b> Ops Console</h1>
+  <span class="ver" id="ver">—</span>
+  <span class="sp"></span>
+  <span class="clock" id="now"></span>
+  <button class="ghost mini" onclick="logout()">lock</button>
 </header>
 <nav id="tabs">
   <button data-t="status" class="on">Status</button>
   <button data-t="users">Users</button>
-  <button data-t="data">Data</button>
+  <button data-t="groups">Groups</button>
+  <button data-t="sessions">Sessions</button>
+  <button data-t="shares">Shares</button>
+  <button data-t="push">Push Queue</button>
   <button data-t="config">Config</button>
   <button data-t="log">Log</button>
   <button data-t="maint">Maintenance</button>
@@ -55,9 +87,10 @@
 <main id="view"><p class="muted">Unlock with the admin token.</p></main>
 
 <dialog id="tokdlg">
-  <h3>Admin token</h3>
-  <input class="f" type="password" id="tokin" placeholder="admin token" autofocus>
-  <p class="err" id="tokerr" style="display:none">Wrong token.</p>
+  <h3 style="margin:0 0 4px">Admin token</h3>
+  <p class="muted" style="margin:0 0 8px;font-size:12px">Set at server start: <span class="mono">-admin-token</span></p>
+  <input class="f" type="password" id="tokin" placeholder="paste token" autofocus>
+  <p class="err" id="tokerr" style="display:none;color:var(--bad);font-size:12px">Wrong token.</p>
   <div class="row" style="justify-content:flex-end;margin-top:12px">
     <button class="act" onclick="saveToken()">Unlock</button>
   </div>
@@ -65,95 +98,177 @@
 
 <script>
 let TOKEN = sessionStorage.getItem('adm') || '';
-let CFG = null;
 const $ = s => document.querySelector(s);
 const api = (p, opt={}) => fetch('/admin/api/'+p, {
   ...opt,
   headers: {'Authorization':'Bearer '+TOKEN, 'Content-Type':'application/json', ...(opt.headers||{})},
 }).then(async r => { if (r.status===401) { showDlg(); throw new Error('unauthorized'); } return r; });
-
-function showDlg() { $('#tokdlg').showModal(); }
-function saveToken() {
-  TOKEN = $('#tokin').value;
-  api('health').then(()=>{ sessionStorage.setItem('adm', TOKEN); $('#tokdlg').close(); load(); })
-    .catch(()=> $('#tokerr').style.display='block');
-}
-function logout() { TOKEN=''; sessionStorage.removeItem('adm'); showDlg(); }
-
-async function j(p, opt) { return (await api(p, opt)).json(); }
-function esc(s){ const d=document.createElement('div'); d.textContent=s??''; return d.innerHTML; }
-function fmtBytes(n){ if(!n) return '0 B'; const u=['B','KB','MB','GB']; let i=0; while(n>=1024&&i<3){n/=1024;i++;} return n.toFixed(1)+' '+u[i]; }
-function msg(ok, text){ const e=document.createElement('div'); e.className=ok?'ok':'err'; e.textContent=text;
-  e.style.margin='8px 0'; $('#view').prepend(e); setTimeout(()=>e.remove(), 4000); }
+const j = async (p, opt) => (await api(p, opt)).json();
+const esc = s => { const d=document.createElement('div'); d.textContent=s??''; return d.innerHTML; };
+const fmtB = n => { if(!n) return '0 B'; const u=['B','KB','MB','GB']; let i=0; while(n>=1024&&i<3){n/=1024;i++;} return n.toFixed(1)+' '+u[i]; };
+const trunc = s => s && s.length > 24 ? s.slice(0,24)+'…' : (s||'');
+function showDlg(){ $('#tokdlg').showModal(); }
+function saveToken(){ TOKEN = $('#tokin').value;
+  j('health').then(()=>{ sessionStorage.setItem('adm',TOKEN); $('#tokdlg').close(); load(); })
+    .catch(()=> $('#tokerr').style.display='block'); }
+function logout(){ TOKEN=''; sessionStorage.removeItem('adm'); showDlg(); }
+function msg(ok, text){ const e=document.createElement('div'); e.className=ok?'ok':'err';
+  e.style.cssText='font-family:var(--mono);font-size:12px;margin:8px 0'; e.textContent=text;
+  $('#view').prepend(e); setTimeout(()=>e.remove(), 4000); }
+function tag(txt, cls){ return `<span class="tag ${cls}">${esc(txt)}</span>`; }
+function tbl(head, rows){ return `<table><tr>${head.map(h=>`<th>${h}</th>`).join('')}</tr>` +
+  (rows.length ? rows.join('') : `<tr><td colspan="${head.length}" class="muted">— empty —</td></tr>`) + '</table>'; }
 
 const VIEWS = {
   status: async () => {
-    const h = await j('health');
+    const h = await j('health'); const s = await j('stats');
     $('#ver').textContent = 'v'+(h.version||'?');
-    $('#view').innerHTML = `<div class="cards">
-      <div class="card"><div class="k">Version</div><div class="v">${esc(h.version)}</div></div>
-      <div class="card"><div class="k">Uptime</div><div class="v">${esc(h.uptime)}</div></div>
-      <div class="card"><div class="k">Database</div><div class="v">${fmtBytes(h.dbBytes)}</div></div>
-      <div class="card"><div class="k">UTC now</div><div class="v" style="font-size:14px">${esc(h.now)}</div></div>
-    </div>
-    <p class="muted">This panel sees metadata and ciphertext only — user data is end-to-end encrypted and is not visible here by design.</p>`;
+    const tot = Object.entries(s).reduce((a,[k,v])=> k==='users'||k==='sessions' ? a : a+v, 0);
+    $('#view').innerHTML = `
+      <div class="cards">
+        <div class="card"><div class="k">Version</div><div class="v small">${esc(h.version)}</div></div>
+        <div class="card"><div class="k">Uptime</div><div class="v small">${esc(h.uptime)}</div></div>
+        <div class="card"><div class="k">Database</div><div class="v">${fmtB(h.dbBytes)}</div></div>
+        <div class="card"><div class="k">Accounts</div><div class="v">${s.users??0}</div></div>
+        <div class="card"><div class="k">Sessions</div><div class="v">${s.sessions??0}</div></div>
+        <div class="card"><div class="k">Groups</div><div class="v">${s.groups??0}</div></div>
+        <div class="card"><div class="k">Locations</div><div class="v">${s.locations??0}</div></div>
+        <div class="card"><div class="k">Rows total</div><div class="v">${tot}</div></div>
+      </div>
+      <h3 class="sec">All tables</h3>
+      ${tbl(['table','rows'], Object.entries(s).sort().map(([k,v])=>
+        `<tr><td class="mono">${esc(k)}</td><td class="num">${v}</td></tr>`))}
+      <div class="foot"><b>E2EE notice:</b> this console sees metadata and ciphertext only. User data is end-to-end encrypted and is not visible here by design.</div>`;
   },
 
   users: async () => {
     const users = await j('users');
-    $('#view').innerHTML = `<h3>Accounts</h3><table><tr><th>Identity (opaque)</th><th>Registered</th><th class="num">Sessions</th><th></th></tr>` +
-      users.map(u => `<tr><td>${esc(u.email)}</td><td>${esc((u.registered||'').slice(0,19))}</td><td class="num">${u.sessions}</td>
-        <td><button onclick="revoke('${esc(u.id)}')">revoke sessions</button>
-        <button class="danger" onclick="delUser('${esc(u.id)}')">delete</button></td></tr>`).join('') + `</table>
-        <p class="muted">Revoke = force re-login. Delete removes the account and its group memberships.</p>`;
+    $('#view').innerHTML = `<h3 class="sec">Accounts (${users.length})</h3>` +
+      tbl(['identity (opaque)','registered','sessions',''],
+        users.map(u => `<tr>
+          <td class="mono">${esc(u.email)}</td>
+          <td class="mono">${esc((u.registered||'').slice(0,19))}</td>
+          <td class="num">${u.sessions}</td>
+          <td><button class="ghost mini" onclick="userDetail('${esc(u.id)}')">detail</button>
+          <button class="ghost mini" onclick="revoke('${esc(u.id)}')">revoke</button>
+          <button class="danger mini" onclick="delUser('${esc(u.id)}')">delete</button></td></tr>`)) +
+      `<div id="udetail"></div>`;
   },
 
-  data: async () => {
-    const s = await j('stats');
-    $('#view').innerHTML = '<h3>Row counts</h3><table><tr><th>Table</th><th class="num">Rows</th></tr>' +
-      Object.entries(s).sort().map(([k,v])=>`<tr><td>${esc(k)}</td><td class="num">${v}</td></tr>`).join('') + '</table>';
+  groups: async () => {
+    const groups = await j('groups');
+    $('#view').innerHTML = `<h3 class="sec">Groups (${groups.length})</h3>` +
+      tbl(['group id','plan','key ver','members','created',''],
+        groups.map(g => `<tr>
+          <td class="mono">${esc(g.id)}</td>
+          <td>${esc(g.plan)}</td><td class="num">${g.groupKeyVersion}</td>
+          <td class="num">${g.members}</td>
+          <td class="mono">${esc((g.created||'').slice(0,19))}</td>
+          <td><button class="ghost mini" onclick="groupDetail('${esc(g.id)}')">detail</button>
+          <button class="danger mini" onclick="delGroup('${esc(g.id)}')">delete</button></td></tr>`)) +
+      `<div id="gdetail"></div>`;
+  },
+
+  sessions: async () => {
+    const ss = await j('sessions');
+    $('#view').innerHTML = `<h3 class="sec">Sessions (${ss.length})</h3>
+      <div class="row"><button class="danger" onclick="revokeAll()">revoke ALL sessions</button>
+      <span class="muted">every device is forced to re-login</span></div>` +
+      tbl(['user','identity (opaque)','expiry','token'], ss.map(s => `<tr>
+        <td class="mono">${esc(s.userId.slice(0,12))}…</td>
+        <td class="mono">${esc(trunc(s.email))}</td>
+        <td class="mono">${esc((s.expiry||'').slice(0,19))}</td>
+        <td class="mono">${esc(s.tokenPrefix)}</td></tr>`));
+  },
+
+  shares: async () => {
+    const shares = await j('shares');
+    $('#view').innerHTML = `<h3 class="sec">Timed shares (${shares.length})</h3>` +
+      tbl(['share id','owner','created','expires','state',''], shares.map(s => `<tr>
+        <td class="mono">${esc(s.id.slice(0,16))}…</td>
+        <td class="mono">${esc(s.owner.slice(0,12))}…</td>
+        <td class="mono">${esc((s.created||'').slice(0,19))}</td>
+        <td class="mono">${esc((s.expiresAt||'').slice(0,19))}</td>
+        <td>${s.expired ? tag('EXPIRED','bad') : tag('LIVE','ok')}</td>
+        <td><button class="danger mini" onclick="delShare('${esc(s.id)}')">delete</button></td></tr>`));
+  },
+
+  push: async () => {
+    const n = await j('notifications');
+    $('#view').innerHTML = `<h3 class="sec">Push notification queue (${n.length})</h3>` +
+      tbl(['type','importance','content','created'], n.map(x => `<tr>
+        <td class="mono">${esc(x.type)}</td><td>${esc(x.importance)}</td>
+        <td class="mono">${esc(x.content)}</td>
+        <td class="mono">${esc((x.created||'').slice(0,19))}</td></tr>`));
   },
 
   config: async () => {
-    CFG = await j('config');
-    const p = CFG.plans[0] || {};
-    $('#view').innerHTML = `<h3>Server configuration</h3>
-      <div class="row"><label class="row"><input type="checkbox" id="c-mail" ${CFG.emailEnabled?'checked':''}> email login enabled</label></div>
-      <div class="row"><span class="muted" style="width:180px">session TTL (days)</span><input id="c-ttl" type="number" min="1" max="3650" value="${CFG.sessionTTLDays}" style="width:100px"></div>
-      <div class="row"><span class="muted" style="width:180px">geocoder (Photon) URL</span><input id="c-photo" value="${esc(CFG.photonURL)}" style="flex:1"></div>
-      <h3 style="margin-top:18px">Plan: ${esc(p.planType||'free')}</h3><div class="cards">
+    CFG = await j('config'); const p = CFG.plans[0] || {};
+    $('#view').innerHTML = `<h3 class="sec">Server configuration</h3>
+      <div class="banner"><b>Live applies</b> — the app's <span class="mono">/config</span> and session issuance read these values immediately. No restart needed.</div>
+      <div class="cfg-row"><div><label>email login enabled</label><div class="hint">password login available on the auth screen</div></div>
+        <input type="checkbox" id="c-mail" ${CFG.emailEnabled?'checked':''}></div>
+      <div class="cfg-row"><div><label>session TTL</label><div class="hint">days until a session expires (1–3650)</div></div>
+        <input type="number" id="c-ttl" min="1" max="3650" value="${CFG.sessionTTLDays}"></div>
+      <div class="cfg-row"><div><label>geocoder URL</label><div class="hint">Photon instance for place search</div></div>
+        <input id="c-photo" value="${esc(CFG.photonURL)}" style="width:340px"></div>
+      <h3 class="sec">Plan limits — ${esc(p.planType||'free')}</h3><div class="grid2">
         ${['groupsLimit','membersLimit','devicesLimit','placesLimit','privacyZonesLimit','personalPlacesLimit','paralinoIdsLimit','personalDevicesLimit']
-          .map(k=>`<div class="card"><div class="k">${k}</div><input id="p-${k}" type="number" value="${p[k]??0}" style="width:100%"></div>`).join('')}
+          .map(k=>`<div class="cfg-row"><label>${k.replace('Limit','')}</label>
+          <input id="p-${k}" type="number" value="${p[k]??0}"></div>`).join('')}
         ${['historyDaysLimit','personalHistoryDaysLimit']
-          .map(k=>`<div class="card"><div class="k">${k} (-1 = unlimited)</div><input id="p-${k}" type="number" value="${p[k]??-1}" style="width:100%"></div>`).join('')}
+          .map(k=>`<div class="cfg-row"><label>${k.replace('Limit',' days')} (-1 = ∞)</label>
+          <input id="p-${k}" type="number" value="${p[k]??-1}"></div>`).join('')}
       </div>
       <div class="row" style="margin-top:14px">
         ${['hasLocationRequests','hasOngoingRealtime','hasSharingAlerts','hasLowBatteryAlerts','hasPersonalSpace']
           .map(k=>`<label class="row"><input type="checkbox" id="p-${k}" ${p[k]?'checked':''}> ${k.replace('has','')}</label>`).join('')}
       </div>
-      <div class="row" style="margin-top:14px"><button class="act" onclick="saveCfg()">Save configuration</button>
-      <span class="muted">applies immediately — sessions keep their TTL from issue time</span></div>`;
+      <div class="row" style="margin-top:16px"><button class="act" onclick="saveCfg()">Save configuration</button></div>`;
   },
 
   log: async () => {
     const lines = await j('log');
-    $('#view').innerHTML = '<h3>Recent requests</h3><pre id="log">'+ esc(lines.map(l=>l.time.slice(11,19)+' '+l.text).join('\n')) +'</pre>';
+    $('#view').innerHTML = `<h3 class="sec live">Request log — last ${lines.length}</h3>
+      <pre id="logbox">${esc(lines.map(l=>l.time.slice(11,19)+'  '+l.text).join('\n'))}</pre>
+      <div class="row"><button class="ghost" onclick="VIEWS.log()">refresh</button></div>`;
   },
 
   maint: async () => {
-    $('#view').innerHTML = `<h3>Maintenance</h3>
-      <div class="row"><button class="act" onclick="doPurge()">Purge expired shares & sessions</button></div>
-      <div class="row"><button class="act" onclick="doBackup()">Write database backup (VACUUM INTO)</button></div>
-      <p class="muted">Backups land next to the database file as backup-&lt;timestamp&gt;.db.</p>`;
+    $('#view').innerHTML = `<h3 class="sec">Maintenance</h3>
+      <div class="cfg-row"><div><label>purge expired data</label><div class="hint">expired timed shares + expired sessions</div></div>
+        <button class="act" onclick="doPurge()">Purge</button></div>
+      <div class="cfg-row"><div><label>database backup</label><div class="hint">VACUUM INTO — lands next to the DB file</div></div>
+        <button class="act" onclick="doBackup()">Backup now</button></div>
+      <div class="cfg-row"><div><label>revoke all sessions</label><div class="hint">global re-login enforcement</div></div>
+        <button class="danger" onclick="revokeAll()">Revoke all</button></div>`;
+  },
+
+  userDetail: async (id) => { const d = await j('user/detail?id='+id);
+    $('#udetail').innerHTML = `<h3 class="sec">Account detail — ${esc(id.slice(0,12))}…</h3>
+      <div class="cards">
+        <div class="card"><div class="k">Registered</div><div class="v small">${esc((d.registered||'').slice(0,19))}</div></div>
+        ${Object.entries(d).filter(([k])=>k!=='id'&&k!=='registered').map(([k,v])=>
+          `<div class="card"><div class="k">${esc(k)}</div><div class="v">${v}</div></div>`).join('')}
+      </div>`;
+    document.getElementById('udetail').scrollIntoView({behavior:'smooth'});
+  },
+
+  groupDetail: async (id) => { const d = await j('group/detail?id='+id);
+    $('#gdetail').innerHTML = `<h3 class="sec">Group detail</h3><div class="cards">
+      ${Object.entries(d).filter(([k])=>k!=='id').map(([k,v])=>
+        `<div class="card"><div class="k">${esc(k)}</div><div class="v">${Array.isArray(v)?v.length:'—'}</div></div>`).join('')}
+    </div><p class="muted mono">ids: ${esc(JSON.stringify(d))}</p>`;
+    document.getElementById('gdetail').scrollIntoView({behavior:'smooth'});
   },
 };
 
-async function load() {
+let CFG = null;
+async function load(){
   const t = document.querySelector('#tabs button.on')?.dataset.t || 'status';
-  await VIEWS[t]();
-  if (t !== 'status') { try { const h = await j('health'); $('#ver').textContent='v'+(h.version||'?'); } catch(e){} }
+  try { await VIEWS[t](); } catch(e) { if (e.message !== 'unauthorized') msg(false, e.message); }
 }
-function saveCfg() {
+function saveCfg(){
   const p = CFG.plans[0] || {};
   ['groupsLimit','membersLimit','devicesLimit','placesLimit','privacyZonesLimit','personalPlacesLimit','paralinoIdsLimit','personalDevicesLimit','historyDaysLimit','personalHistoryDaysLimit']
     .forEach(k => { const el = document.getElementById('p-'+k); if (el) p[k] = parseInt(el.value)||0; });
@@ -162,27 +277,33 @@ function saveCfg() {
   CFG.emailEnabled = document.getElementById('c-mail').checked;
   CFG.sessionTTLDays = parseInt(document.getElementById('c-ttl').value)||90;
   CFG.photonURL = document.getElementById('c-photo').value;
-  j('config', {method:'POST', body: JSON.stringify(CFG)})
-    .then(()=>msg(true,'Configuration saved'))
+  j('config', {method:'POST', body:JSON.stringify(CFG)})
+    .then(()=>msg(true,'Configuration saved — live immediately'))
     .catch(e=>msg(false,e.message));
 }
 async function revoke(id){ await j('users/revoke', {method:'POST', body:JSON.stringify({userId:id})}); msg(true,'Sessions revoked'); load(); }
-async function delUser(id){ if(!confirm('Delete account '+id+'? This cascades its data.')) return;
+async function delUser(id){ if(!confirm('Delete account '+id.slice(0,12)+'…? Cascades its data.')) return;
   await j('users/delete', {method:'POST', body:JSON.stringify({userId:id})}); msg(true,'Account deleted'); load(); }
-async function doPurge(){ const r = await j('purge', {method:'POST'}); msg(true, 'Purged '+r.shares+' shares, '+r.sessions+' sessions'); }
-async function doBackup(){ const r = await j('backup', {method:'POST'}); msg(true, 'Backup written: '+r.file); }
+async function delGroup(id){ if(!confirm('Delete group '+id.slice(0,12)+'…? Full cascade.')) return;
+  await j('groups/delete', {method:'POST', body:JSON.stringify({id})}); msg(true,'Group deleted'); load(); }
+async function delShare(id){ await j('shares/delete', {method:'POST', body:JSON.stringify({id})}); msg(true,'Share deleted'); load(); }
+async function revokeAll(){ if(!confirm('Revoke ALL sessions? Every device re-logins.')) return;
+  const r = await j('sessions/revoke', {method:'POST'}); msg(true,'Revoked '+r.revoked+' sessions'); load(); }
+async function doPurge(){ const r = await j('purge', {method:'POST'}); msg(true,'Purged '+r.shares+' shares, '+r.sessions+' sessions'); }
+async function doBackup(){ const r = await j('backup', {method:'POST'}); msg(true,'Backup: '+r.file); }
+
+function userDetail(id){ VIEWS.userDetail(id); }
+function groupDetail(id){ VIEWS.groupDetail(id); }
 
 document.getElementById('tabs').addEventListener('click', e => {
   if (e.target.tagName !== 'BUTTON') return;
   document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('on', b===e.target));
   load();
 });
-setInterval(()=>{ const n = document.getElementById('now'); if (n) n.textContent = new Date().toISOString().slice(0,19)+'Z'; }, 1000);
+setInterval(()=>{ const n = document.getElementById('now');
+  if (n) n.textContent = new Date().toISOString().slice(0,19)+'Z'; }, 1000);
 
-// boot
-api('health').then(()=>{ /* token from sessionStorage is valid */ })
-  .catch(()=>{ /* dialog already shown */ });
-load();
+api('health').then(()=>load()).catch(()=>{});
 </script>
 </body>
 </html>
