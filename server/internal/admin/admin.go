@@ -113,23 +113,28 @@ func (a *Admin) Mux() http.Handler {
 	return mux
 }
 
+// tokenOK — cookie, bearer, or ?token= query, constant-time compared
+// against the admin token.
+func (a *Admin) tokenOK(r *http.Request) bool {
+	tok := ""
+	if c, err := r.Cookie(sessionCookie); err == nil {
+		tok = c.Value
+	}
+	if tok == "" {
+		if h := r.Header.Get("Authorization"); strings.HasPrefix(h, "Bearer ") {
+			tok = strings.TrimPrefix(h, "Bearer ")
+		}
+	}
+	if tok == "" {
+		tok = r.URL.Query().Get("token")
+	}
+	return subtle.ConstantTimeCompare([]byte(tok), []byte(a.Token)) == 1
+}
+
 // guard — cookie or bearer token, constant-time compared against the admin token.
 func (a *Admin) guard(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		tok := ""
-		if c, err := r.Cookie(sessionCookie); err == nil {
-			tok = c.Value
-		}
-		if tok == "" {
-			if h := r.Header.Get("Authorization"); strings.HasPrefix(h, "Bearer ") {
-				tok = strings.TrimPrefix(h, "Bearer ")
-			}
-		}
-		if tok == "" {
-			jsonError(w, http.StatusUnauthorized, "unauthorized")
-			return
-		}
-		if subtle.ConstantTimeCompare([]byte(tok), []byte(a.Token)) != 1 {
+		if !a.tokenOK(r) {
 			jsonError(w, http.StatusUnauthorized, "unauthorized")
 			return
 		}
@@ -159,7 +164,9 @@ func (a *Admin) login(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{"ok": true})
 }
 
-// serveStatic — the embedded page, stylesheet, and script.
+// serveStatic — the embedded page, stylesheet, and script. Pages (HTML)
+// require the token: without one the browser is bounced to the login page.
+// Assets stay open so the login page itself can load its css/js/icons.
 func (a *Admin) serveStatic(w http.ResponseWriter, r *http.Request) {
 	name := strings.TrimPrefix(r.URL.Path, "/admin")
 	if name == "" || name == "/" {
@@ -170,6 +177,11 @@ func (a *Admin) serveStatic(w http.ResponseWriter, r *http.Request) {
 	}
 	if strings.Contains(name, "..") {
 		http.NotFound(w, r)
+		return
+	}
+	isPage := strings.HasSuffix(name, ".html")
+	if isPage && name != "/login.html" && !a.tokenOK(r) {
+		http.Redirect(w, r, "/admin/login.html", http.StatusFound)
 		return
 	}
 	data, err := staticFS.ReadFile("static" + name)

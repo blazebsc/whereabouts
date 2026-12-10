@@ -144,12 +144,19 @@
         }).join('') || '<div class="bg-card border border-border rounded-xl p-5 text-sm text-muted-foreground">No plans configured.</div>';
     }
 
+    let lastData = '';
+
     async function load() {
         if (document.hidden) return;
         try {
             const [stats, health, cfg, log] = await Promise.all([
                 api('/stats'), api('/health'), api('/config'), api('/log'),
             ]);
+            // Skip the DOM rewrite when nothing changed — no flicker, no lost
+            // text selection while the 5s poll runs.
+            const snap = JSON.stringify([stats, health, cfg, log]);
+            if (snap === lastData) return;
+            lastData = snap;
             $('#cards').innerHTML = cardNames.map(([k, lbl, icon]) =>
                 card(lbl, icon, stats[k] ?? 0)).join('');
             $('#h-version').textContent = health.version || '—';
