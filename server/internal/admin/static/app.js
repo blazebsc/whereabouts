@@ -2,6 +2,17 @@
 // Fetches /admin/api/* and renders tables. Actions POST JSON.
 
 let CFG = null;
+const SUB = {
+  status: 'Server health, storage, and row counts across all tables.',
+  users: 'Every account with its identity, registration date, and live sessions.',
+  groups: 'All sharing groups with their key versions and member counts.',
+  sessions: 'Active sessions — each row is one logged-in device.',
+  shares: 'Time-limited location shares and their expiry state.',
+  push: 'The notification fan-out queue — place alerts, battery alerts, status changes.',
+  config: 'Server-wide settings. Saved values apply to all clients immediately, no restart needed.',
+  log: 'The most recent requests hitting this server.',
+  maint: 'Purges, backups, and global session control.',
+};
 const $ = s => document.querySelector(s);
 const esc = s => { const d = document.createElement('div'); d.textContent = s ?? ''; return d.innerHTML; };
 const tr19 = s => esc((s || '').slice(0, 19));
