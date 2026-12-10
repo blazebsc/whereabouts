@@ -196,7 +196,13 @@ class MemberCryptoKeyRotation(
                     )
                 },
             signedPublicKey = cryptoCore.signData(
-                data = newExchangeKeys.publicKey,
+                // the membership keypair (personalGroupKeyVersion 0) is the
+                // stable group-key exchange identity — it must NOT rotate with
+                // the member key version, or GetMemberPublicKeyUseCase's
+                // self-ownership check (server key == own v0 public key) fails
+                // and the group key becomes undecryptable for the rotating
+                // member (MissingGroupKeyException).
+                data = myMembershipKeys.key.publicKey,
                 myPrivateKey = myKey.privateKey
             ),
             encryptedMemberPersonalKeys = cryptoCore.encryptModel(

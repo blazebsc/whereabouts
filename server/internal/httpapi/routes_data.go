@@ -885,7 +885,17 @@ func (s *Server) handleKeysUpdateGroup(w http.ResponseWriter, r *http.Request) {
 			_ = s.Docs.Delete("group_keys", doc["$id"].(string))
 		}
 	}
-	newVersion := 0.0
+	// the app's rotation payload carries no per-key version — bump the
+	// group's current one so rotated keys land on a fresh version (old
+	// versions stay alive via keyVersionsToKeep, which member docs keep
+	// referencing). A client that does send versions still wins via the max.
+	current := 1.0
+	if len(groups) > 0 {
+		if v, ok := groups[0]["groupKeyVersion"].(float64); ok && v > current {
+			current = v
+		}
+	}
+	newVersion := current + 1
 	for _, k := range body.EncryptedGroupKeys {
 		if f, ok := k.Version.(float64); ok && f > newVersion {
 			newVersion = f
