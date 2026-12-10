@@ -1,0 +1,112 @@
+{{> start title="Users" hidePageHeader=true }}
+
+<div class="p-6">
+    <!-- Heading -->
+    <div class="flex items-center justify-between mb-6">
+        <div>
+            <h1 class="text-2xl font-bold text-foreground">Users</h1>
+            <p class="text-sm text-muted-foreground">Every account. Click a row for its footprint; revoke or delete from the row menu.</p>
+        </div>
+        <button id="refresh"
+            class="px-4 py-2 bg-primary hover:bg-primary/90 text-primary-foreground text-sm font-medium rounded-xl transition-colors">
+            Refresh
+        </button>
+    </div>
+
+    <!-- Table -->
+    <div class="bg-card border border-border rounded-xl overflow-hidden">
+        <div
+            class="grid grid-cols-12 gap-4 px-4 py-3 bg-muted/30 dark:bg-muted/10 border-b border-border text-sm font-medium text-muted-foreground">
+            <div class="col-span-4">Email</div>
+            <div class="col-span-2">Registered</div>
+            <div class="col-span-2 text-center">Sessions</div>
+            <div class="col-span-2 text-center">Devices</div>
+            <div class="col-span-2 text-center">IDs</div>
+        </div>
+        <div id="rows" class="divide-y divide-border">
+            <div class="px-4 py-3 text-sm text-muted-foreground">Loading…</div>
+        </div>
+    </div>
+</div>
+
+<script type="module">
+    import { api, $, esc, mono, fmtDate, confirmPost } from '/js/admin.js';
+
+    const countCell = (n) =>
+        `<span class="inline-flex items-center justify-center min-w-8 px-2 py-0.5 rounded-full text-xs font-medium bg-muted/60 text-foreground">${n}</span>`;
+
+    function row(u) {
+        return `
+        <div>
+            <div class="user-row grid grid-cols-12 gap-4 px-4 py-3 items-center text-sm cursor-pointer hover:bg-muted/30" data-id="${esc(u.id)}">
+                <div class="col-span-4 font-medium text-foreground break-all">${esc(u.email || '(no email)')}</div>
+                <div class="col-span-2 text-muted-foreground">${fmtDate(u.registered)}</div>
+                <div class="col-span-2 text-center">${countCell(u.sessions)}</div>
+                <div class="col-span-2 text-center">${countCell(u.devices)}</div>
+                <div class="col-span-2 text-center">${countCell(u.codes)}</div>
+            </div>
+            <div class="detail hidden px-4 py-4 bg-muted/20 border-t border-border text-sm" data-id="${esc(u.id)}"></div>
+            <div class="px-4 pb-3 flex gap-2">
+                <button class="act-revoke px-3 py-1.5 text-xs font-medium rounded-lg bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300 hover:bg-amber-200 dark:hover:bg-amber-900/50 transition-colors" data-id="${esc(u.id)}" data-email="${esc(u.email)}">
+                    <i class="ri-logout-box-r-line mr-1"></i>Revoke sessions
+                </button>
+                <button class="act-delete px-3 py-1.5 text-xs font-medium rounded-lg bg-rose-100 dark:bg-rose-900/30 text-rose-700 dark:text-rose-300 hover:bg-rose-200 dark:hover:bg-rose-900/50 transition-colors" data-id="${esc(u.id)}" data-email="${esc(u.email)}">
+                    <i class="ri-delete-bin-line mr-1"></i>Delete account
+                </button>
+            </div>
+        </div>`;
+    }
+
+    async function load() {
+        try {
+            const users = await api('/users');
+            $('#rows').innerHTML = users.length
+                ? users.map(row).join('')
+                : '<div class="px-4 py-3 text-sm text-muted-foreground">No accounts.</div>';
+        } catch (e) {
+            $('#rows').innerHTML = `<div class="px-4 py-3 text-sm text-rose-600">${esc(e.message)}</div>`;
+        }
+    }
+
+    // Expandable detail: one fetch per open, cached on the element.
+    $('#rows').addEventListener('click', async (e) => {
+        const act = e.target.closest('button');
+        if (act) return; // buttons handled below
+        const rowEl = e.target.closest('.user-row');
+        if (!rowEl) return;
+        const id = rowEl.dataset.id;
+        const detail = document.querySelector(`.detail[data-id="${CSS.escape(id)}"]`);
+        if (!detail.classList.contains('hidden')) { detail.classList.add('hidden'); return; }
+        if (!detail.dataset.loaded) {
+            try {
+                const d = await api('/user/detail?id=' + encodeURIComponent(id));
+                detail.innerHTML = Object.entries(d)
+                    .map(([k, v]) => `<span class="inline-block mr-4 mb-1"><span class="text-muted-foreground">${esc(k)}:</span> <span class="font-medium">${esc(v)}</span></span>`)
+                    .join('');
+            } catch (err) {
+                detail.textContent = 'Failed to load: ' + err.message;
+            }
+            detail.dataset.loaded = '1';
+        }
+        detail.classList.remove('hidden');
+    });
+
+    $('#rows').addEventListener('click', (e) => {
+        const revoke = e.target.closest('.act-revoke');
+        if (revoke) {
+            confirmPost('/users/revoke', { userId: revoke.dataset.id },
+                'Revoke all sessions for ' + revoke.dataset.email, load);
+            return;
+        }
+        const del = e.target.closest('.act-delete');
+        if (del) {
+            confirmPost('/users/delete', { userId: del.dataset.id },
+                'DELETE account ' + del.dataset.email + ' and all its data', load);
+        }
+    });
+
+    $('#refresh').addEventListener('click', load);
+    load();
+</script>
+
+{{> end }}

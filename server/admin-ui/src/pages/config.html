@@ -1,0 +1,126 @@
+{{> start title="Server Config" hidePageHeader=true }}
+
+<div class="p-6">
+    <!-- Heading -->
+    <div class="mb-6">
+        <h1 class="text-2xl font-bold text-foreground">Server config</h1>
+        <p class="text-sm text-muted-foreground">Saved values apply to all clients immediately, no restart needed.</p>
+    </div>
+
+    <form id="form" class="space-y-6 max-w-3xl">
+        <!-- Toggles -->
+        <div class="bg-card border border-border rounded-xl p-5">
+            <h2 class="font-semibold text-foreground mb-4">Access</h2>
+            <div class="space-y-3">
+                <label class="flex items-center gap-3 text-sm cursor-pointer">
+                    <input type="checkbox" id="emailEnabled" class="w-4 h-4 rounded border-border text-primary focus:ring-primary">
+                    <span class="text-foreground">Email features enabled</span>
+                </label>
+                <label class="flex items-center gap-3 text-sm cursor-pointer">
+                    <input type="checkbox" id="registrationOpen" class="w-4 h-4 rounded border-border text-primary focus:ring-primary">
+                    <span class="text-foreground">Registration open</span>
+                </label>
+                <label class="flex items-center gap-3 text-sm cursor-pointer">
+                    <input type="checkbox" id="maintenanceMode" class="w-4 h-4 rounded border-border text-primary focus:ring-primary">
+                    <span class="text-foreground">Maintenance mode</span>
+                </label>
+            </div>
+        </div>
+
+        <!-- Numbers + URLs -->
+        <div class="bg-card border border-border rounded-xl p-5">
+            <h2 class="font-semibold text-foreground mb-4">Limits & services</h2>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                    <label class="block text-sm font-medium text-foreground mb-1.5">Session TTL (days)</label>
+                    <input type="number" id="sessionTTLDays" min="1"
+                        class="w-full px-4 py-2.5 bg-muted/50 border border-border rounded-xl text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary">
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-foreground mb-1.5">Max share hours</label>
+                    <input type="number" id="maxShareHours" min="1"
+                        class="w-full px-4 py-2.5 bg-muted/50 border border-border rounded-xl text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary">
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-foreground mb-1.5">History upload jitter (%)</label>
+                    <input type="number" id="historyUploadJitter" min="0" max="100"
+                        class="w-full px-4 py-2.5 bg-muted/50 border border-border rounded-xl text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary">
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-foreground mb-1.5">Photon URL (geocoding)</label>
+                    <input type="text" id="photonURL"
+                        class="w-full px-4 py-2.5 bg-muted/50 border border-border rounded-xl text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary">
+                </div>
+                <div class="sm:col-span-2">
+                    <label class="block text-sm font-medium text-foreground mb-1.5">MapTiler token</label>
+                    <input type="text" id="mapTilerToken"
+                        class="w-full px-4 py-2.5 bg-muted/50 border border-border rounded-xl text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary">
+                </div>
+            </div>
+        </div>
+
+        <!-- Plans -->
+        <div class="bg-card border border-border rounded-xl p-5">
+            <h2 class="font-semibold text-foreground mb-1">Plans</h2>
+            <p class="text-sm text-muted-foreground mb-3">One JSON object per plan (the app's plan parser reads these fields).</p>
+            <textarea id="plans" rows="12" spellcheck="false"
+                class="w-full px-4 py-3 bg-muted/50 border border-border rounded-xl text-foreground font-mono text-xs focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary"></textarea>
+            <p id="plans-error" class="hidden mt-2 text-sm text-rose-600 dark:text-rose-400"></p>
+        </div>
+
+        <!-- Save -->
+        <div class="flex items-center gap-3">
+            <button type="submit"
+                class="px-6 py-2.5 bg-primary hover:bg-primary/90 text-primary-foreground font-medium rounded-xl transition-colors">
+                Save config
+            </button>
+            <span id="saved" class="text-sm text-muted-foreground"></span>
+        </div>
+    </form>
+</div>
+
+<script type="module">
+    import { api, $ } from '/js/admin.js';
+
+    const boolIds = ['emailEnabled', 'registrationOpen', 'maintenanceMode'];
+    const numIds = ['sessionTTLDays', 'maxShareHours', 'historyUploadJitter'];
+    const strIds = ['photonURL', 'mapTilerToken'];
+
+    async function load() {
+        const cfg = await api('/config');
+        for (const id of boolIds) $('#' + id).checked = !!cfg[id];
+        for (const id of numIds) $('#' + id).value = cfg[id] ?? 0;
+        for (const id of strIds) $('#' + id).value = cfg[id] ?? '';
+        $('#plans').value = JSON.stringify(cfg.plans ?? [], null, 2);
+    }
+
+    $('#form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const err = $('#plans-error');
+        err.classList.add('hidden');
+        let plans;
+        try {
+            plans = JSON.parse($('#plans').value);
+        } catch (ex) {
+            err.textContent = 'Plans is not valid JSON: ' + ex.message;
+            err.classList.remove('hidden');
+            return;
+        }
+        const body = {};
+        for (const id of boolIds) body[id] = $('#' + id).checked;
+        for (const id of numIds) body[id] = parseInt($('#' + id).value, 10) || 0;
+        for (const id of strIds) body[id] = $('#' + id).value;
+        body.plans = plans;
+        try {
+            await api('/config', { body });
+            $('#saved').textContent = 'Saved at ' + new Date().toLocaleTimeString();
+            window.toast?.success?.('Config saved');
+        } catch (ex) {
+            window.toast?.error?.('Save failed: ' + ex.message);
+        }
+    });
+
+    load();
+</script>
+
+{{> end }}

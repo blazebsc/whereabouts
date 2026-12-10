@@ -1,0 +1,68 @@
+[
+    {
+        "type": "menu",
+        "id": "server",
+        "label": "Server",
+        "icon": "ri-server-line",
+        "children": [
+            {
+                "id": "overview",
+                "label": "Overview",
+                "href": "/admin/"
+            },
+            {
+                "id": "users",
+                "label": "Users",
+                "href": "/admin/pages/users.html"
+            },
+            {
+                "id": "groups",
+                "label": "Groups",
+                "href": "/admin/pages/groups.html"
+            },
+            {
+                "id": "sessions",
+                "label": "Sessions",
+                "href": "/admin/pages/sessions.html"
+            },
+            {
+                "id": "shares",
+                "label": "Shares",
+                "href": "/admin/pages/shares.html"
+            },
+            {
+                "id": "push",
+                "label": "Push Log",
+                "href": "/admin/pages/push.html"
+            },
+            {
+                "id": "config",
+                "label": "Server Config",
+                "href": "/admin/pages/config.html"
+            },
+            {
+                "id": "maintenance",
+                "label": "Maintenance",
+                "href": "/admin/pages/maintenance.html"
+            }
+        ]
+    },
+    {
+        "type": "category",
+        "label": "TEMPLATE EXAMPLES"
+    },
+    {
+        "type": "link",
+        "id": "example-dashboard",
+        "label": "Analytics Dashboard",
+        "icon": "ri-dashboard-3-line",
+        "href": "/admin/pages/"
+    },
+    {
+        "type": "link",
+        "id": "example-users",
+        "label": "User Management",
+        "icon": "ri-team-line",
+        "href": "/admin/pages/apps/user-management.html"
+    }
+]

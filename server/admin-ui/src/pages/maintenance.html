@@ -1,0 +1,66 @@
+{{> start title="Maintenance" hidePageHeader=true }}
+
+<div class="p-6">
+    <!-- Heading -->
+    <div class="mb-6">
+        <h1 class="text-2xl font-bold text-foreground">Maintenance</h1>
+        <p class="text-sm text-muted-foreground">Purges, backups, and cleanup. Every action is logged to the request log.</p>
+    </div>
+
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 max-w-4xl">
+        <!-- Purge -->
+        <div class="bg-card border border-border rounded-xl p-5">
+            <div class="flex items-center gap-2 mb-2">
+                <i class="ri-delete-bin-6-line text-muted-foreground"></i>
+                <h2 class="font-semibold text-foreground">Purge expired rows</h2>
+            </div>
+            <p class="text-sm text-muted-foreground mb-4">Deletes timed shares and sessions whose expiry has passed.</p>
+            <button id="purge"
+                class="px-4 py-2 bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300 text-sm font-medium rounded-xl hover:bg-amber-200 dark:hover:bg-amber-900/50 transition-colors">
+                Run purge
+            </button>
+            <p id="purge-out" class="mt-3 text-sm text-muted-foreground"></p>
+        </div>
+
+        <!-- Backup -->
+        <div class="bg-card border border-border rounded-xl p-5">
+            <div class="flex items-center gap-2 mb-2">
+                <i class="ri-save-3-line text-muted-foreground"></i>
+                <h2 class="font-semibold text-foreground">Backup database</h2>
+            </div>
+            <p class="text-sm text-muted-foreground mb-4">Runs <span class="font-mono text-xs">VACUUM INTO</span> — writes a compacted copy next to the live database file.</p>
+            <button id="backup"
+                class="px-4 py-2 bg-primary hover:bg-primary/90 text-primary-foreground text-sm font-medium rounded-xl transition-colors">
+                Create backup
+            </button>
+            <p id="backup-out" class="mt-3 text-sm text-muted-foreground break-all"></p>
+        </div>
+    </div>
+</div>
+
+<script type="module">
+    import { api, $, esc } from '/js/admin.js';
+
+    $('#purge').addEventListener('click', async () => {
+        if (!confirm('Purge expired shares and sessions now?')) return;
+        try {
+            const out = await api('/purge', { body: {} });
+            $('#purge-out').textContent = `Purged ${out.shares} shares, ${out.sessions} sessions.`;
+            window.toast?.success?.('Purge complete');
+        } catch (e) {
+            window.toast?.error?.('Purge failed: ' + e.message);
+        }
+    });
+
+    $('#backup').addEventListener('click', async () => {
+        try {
+            const out = await api('/backup', { body: {} });
+            $('#backup-out').innerHTML = 'Written to <span class="font-mono text-xs">' + esc(out.file) + '</span>';
+            window.toast?.success?.('Backup created');
+        } catch (e) {
+            window.toast?.error?.('Backup failed: ' + e.message);
+        }
+    });
+</script>
+
+{{> end }}

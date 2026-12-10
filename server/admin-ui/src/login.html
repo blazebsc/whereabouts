@@ -1,0 +1,68 @@
+{{> start title="Sign in — Paralino Admin" hidePageHeader=true }}
+
+<div class="min-h-[80vh] flex items-center justify-center">
+    <div class="max-w-md w-full mx-auto px-4">
+
+        <!-- Login Card -->
+        <div class="bg-card border border-border rounded-2xl p-8 relative overflow-hidden">
+
+            <!-- Background decoration -->
+            <div class="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-primary/50 via-primary to-primary/50">
+            </div>
+            <div class="absolute -top-32 -right-32 w-64 h-64 bg-primary/5 rounded-full blur-3xl"></div>
+
+            <!-- Logo -->
+            <div class="text-center mb-8 relative z-10">
+                <div
+                    class="w-14 h-14 bg-gradient-to-br from-primary to-primary/80 rounded-2xl flex items-center justify-center mx-auto mb-4 shadow-lg shadow-primary/20">
+                    <i class="ri-map-pin-2-line text-3xl text-white"></i>
+                </div>
+                <h1 class="text-2xl font-bold text-foreground mb-1">Paralino Admin</h1>
+                <p class="text-sm text-muted-foreground">Enter the admin token to continue</p>
+            </div>
+
+            <!-- Login Form -->
+            <form id="login-form" class="space-y-4 relative z-10">
+                <div>
+                    <label class="block text-sm font-medium text-foreground mb-1.5">Admin token</label>
+                    <input type="password" id="token" autocomplete="current-password" placeholder="••••••••••••" required
+                        class="w-full px-4 py-2.5 bg-muted/50 border border-border rounded-xl text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary">
+                </div>
+
+                <p id="error" class="hidden text-sm text-rose-600 dark:text-rose-400"></p>
+
+                <button type="submit"
+                    class="w-full px-4 py-2.5 bg-primary hover:bg-primary/90 text-primary-foreground font-medium rounded-xl transition-colors">
+                    Unlock panel
+                </button>
+            </form>
+        </div>
+    </div>
+</div>
+
+<script type="module">
+    const form = document.getElementById('login-form');
+    const err = document.getElementById('error');
+    form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        err.classList.add('hidden');
+        try {
+            const res = await fetch('/admin/login', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ token: document.getElementById('token').value }),
+            });
+            if (res.ok) {
+                location.href = '/admin/';
+                return;
+            }
+            err.textContent = res.status === 401 ? 'Wrong token.' : ('Login failed (HTTP ' + res.status + ')');
+            err.classList.remove('hidden');
+        } catch {
+            err.textContent = 'Could not reach the server.';
+            err.classList.remove('hidden');
+        }
+    });
+</script>
+
+{{> end }}

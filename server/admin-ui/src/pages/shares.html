@@ -1,0 +1,67 @@
+{{> start title="Shares" hidePageHeader=true }}
+
+<div class="p-6">
+    <!-- Heading -->
+    <div class="flex items-center justify-between mb-6">
+        <div>
+            <h1 class="text-2xl font-bold text-foreground">Timed shares</h1>
+            <p class="text-sm text-muted-foreground">Time-limited location shares and their expiry state.</p>
+        </div>
+        <button id="refresh"
+            class="px-4 py-2 bg-primary hover:bg-primary/90 text-primary-foreground text-sm font-medium rounded-xl transition-colors">
+            Refresh
+        </button>
+    </div>
+
+    <!-- Table -->
+    <div class="bg-card border border-border rounded-xl overflow-hidden">
+        <div
+            class="grid grid-cols-12 gap-4 px-4 py-3 bg-muted/30 dark:bg-muted/10 border-b border-border text-sm font-medium text-muted-foreground">
+            <div class="col-span-4">Share ID</div>
+            <div class="col-span-3">Owner</div>
+            <div class="col-span-3">Expires</div>
+            <div class="col-span-2 text-right">Actions</div>
+        </div>
+        <div id="rows" class="divide-y divide-border">
+            <div class="px-4 py-3 text-sm text-muted-foreground">Loading…</div>
+        </div>
+    </div>
+</div>
+
+<script type="module">
+    import { api, $, esc, mono, fmtDate, confirmPost } from '/js/admin.js';
+
+    async function load() {
+        try {
+            const shares = await api('/shares');
+            $('#rows').innerHTML = shares.length
+                ? shares.map((s) => `
+                <div class="grid grid-cols-12 gap-4 px-4 py-3 items-center text-sm hover:bg-muted/30">
+                    <div class="col-span-4 break-all">${mono(s.id)}</div>
+                    <div class="col-span-3 break-all text-muted-foreground">${mono(s.owner)}</div>
+                    <div class="col-span-3 text-muted-foreground">${fmtDate(s.expiresAt)}</div>
+                    <div class="col-span-2 text-right">
+                        <span class="inline-block mr-2 px-2 py-0.5 rounded-full text-xs font-medium ${s.expired
+                        ? 'bg-muted/60 text-muted-foreground' : 'bg-emerald-100 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-300'}">${s.expired ? 'expired' : 'active'}</span>
+                        <button class="act-delete px-2 py-1 text-xs font-medium rounded-lg bg-rose-100 dark:bg-rose-900/30 text-rose-700 dark:text-rose-300 hover:bg-rose-200 dark:hover:bg-rose-900/50 transition-colors" data-id="${esc(s.id)}">
+                            <i class="ri-delete-bin-line"></i>
+                        </button>
+                    </div>
+                </div>`).join('')
+                : '<div class="px-4 py-3 text-sm text-muted-foreground">No timed shares.</div>';
+        } catch (e) {
+            $('#rows').innerHTML = `<div class="px-4 py-3 text-sm text-rose-600">${esc(e.message)}</div>`;
+        }
+    }
+
+    $('#rows').addEventListener('click', (e) => {
+        const del = e.target.closest('.act-delete');
+        if (del) {
+            confirmPost('/shares/delete', { id: del.dataset.id }, 'Delete this share', load);
+        }
+    });
+    $('#refresh').addEventListener('click', load);
+    load();
+</script>
+
+{{> end }}

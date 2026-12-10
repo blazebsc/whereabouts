@@ -1,0 +1,62 @@
+{{> start title="Push Log" hidePageHeader=true }}
+
+<div class="p-6">
+    <!-- Heading -->
+    <div class="flex items-center justify-between mb-6">
+        <div>
+            <h1 class="text-2xl font-bold text-foreground">Push log</h1>
+            <p class="text-sm text-muted-foreground">The notification fan-out queue — the most recent 200 entries.</p>
+        </div>
+        <button id="refresh"
+            class="px-4 py-2 bg-primary hover:bg-primary/90 text-primary-foreground text-sm font-medium rounded-xl transition-colors">
+            Refresh
+        </button>
+    </div>
+
+    <!-- Table -->
+    <div class="bg-card border border-border rounded-xl overflow-hidden">
+        <div
+            class="grid grid-cols-12 gap-4 px-4 py-3 bg-muted/30 dark:bg-muted/10 border-b border-border text-sm font-medium text-muted-foreground">
+            <div class="col-span-2">Type</div>
+            <div class="col-span-2 text-center">Importance</div>
+            <div class="col-span-6">Content</div>
+            <div class="col-span-2">Created</div>
+        </div>
+        <div id="rows" class="divide-y divide-border">
+            <div class="px-4 py-3 text-sm text-muted-foreground">Loading…</div>
+        </div>
+    </div>
+</div>
+
+<script type="module">
+    import { api, $, esc, fmtDate } from '/js/admin.js';
+
+    const impColor = (imp) => ({
+        high: 'bg-rose-100 dark:bg-rose-900/30 text-rose-700 dark:text-rose-300',
+        normal: 'bg-emerald-100 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-300',
+    }[String(imp).toLowerCase()] || 'bg-muted/60 text-muted-foreground');
+
+    async function load() {
+        try {
+            const notes = await api('/notifications');
+            $('#rows').innerHTML = notes.length
+                ? notes.map((n) => `
+                <div class="grid grid-cols-12 gap-4 px-4 py-3 items-center text-sm hover:bg-muted/30">
+                    <div class="col-span-2 font-medium break-all">${esc(n.type)}</div>
+                    <div class="col-span-2 text-center">
+                        <span class="inline-block px-2 py-0.5 rounded-full text-xs font-medium ${impColor(n.importance)}">${esc(n.importance)}</span>
+                    </div>
+                    <div class="col-span-6 text-muted-foreground break-all">${esc(n.content)}</div>
+                    <div class="col-span-2 text-muted-foreground">${fmtDate(n.created)}</div>
+                </div>`).join('')
+                : '<div class="px-4 py-3 text-sm text-muted-foreground">No notifications queued.</div>';
+        } catch (e) {
+            $('#rows').innerHTML = `<div class="px-4 py-3 text-sm text-rose-600">${esc(e.message)}</div>`;
+        }
+    }
+
+    $('#refresh').addEventListener('click', load);
+    load();
+</script>
+
+{{> end }}

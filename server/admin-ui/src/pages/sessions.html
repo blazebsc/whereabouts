@@ -1,0 +1,62 @@
+{{> start title="Sessions" hidePageHeader=true }}
+
+<div class="p-6">
+    <!-- Heading -->
+    <div class="flex items-center justify-between mb-6">
+        <div>
+            <h1 class="text-2xl font-bold text-foreground">Sessions</h1>
+            <p class="text-sm text-muted-foreground">Each row is one logged-in device.</p>
+        </div>
+        <div class="flex gap-2">
+            <button id="revoke-all"
+                class="px-4 py-2 bg-rose-100 dark:bg-rose-900/30 text-rose-700 dark:text-rose-300 text-sm font-medium rounded-xl hover:bg-rose-200 dark:hover:bg-rose-900/50 transition-colors">
+                <i class="ri-logout-box-r-line mr-1"></i>Revoke ALL sessions
+            </button>
+            <button id="refresh"
+                class="px-4 py-2 bg-primary hover:bg-primary/90 text-primary-foreground text-sm font-medium rounded-xl transition-colors">
+                Refresh
+            </button>
+        </div>
+    </div>
+
+    <!-- Table -->
+    <div class="bg-card border border-border rounded-xl overflow-hidden">
+        <div
+            class="grid grid-cols-12 gap-4 px-4 py-3 bg-muted/30 dark:bg-muted/10 border-b border-border text-sm font-medium text-muted-foreground">
+            <div class="col-span-4">Email</div>
+            <div class="col-span-5">User ID</div>
+            <div class="col-span-3">Expires</div>
+        </div>
+        <div id="rows" class="divide-y divide-border">
+            <div class="px-4 py-3 text-sm text-muted-foreground">Loading…</div>
+        </div>
+    </div>
+</div>
+
+<script type="module">
+    import { api, $, esc, mono, fmtDate, confirmPost } from '/js/admin.js';
+
+    async function load() {
+        try {
+            const sessions = await api('/sessions');
+            $('#rows').innerHTML = sessions.length
+                ? sessions.map((s) => `
+                <div class="grid grid-cols-12 gap-4 px-4 py-3 items-center text-sm hover:bg-muted/30">
+                    <div class="col-span-4 font-medium text-foreground break-all">${esc(s.email || '(deleted account)')}</div>
+                    <div class="col-span-5 break-all text-muted-foreground">${mono(s.userId)}</div>
+                    <div class="col-span-3 text-muted-foreground">${fmtDate(s.expiry)}</div>
+                </div>`).join('')
+                : '<div class="px-4 py-3 text-sm text-muted-foreground">No active sessions.</div>';
+        } catch (e) {
+            $('#rows').innerHTML = `<div class="px-4 py-3 text-sm text-rose-600">${esc(e.message)}</div>`;
+        }
+    }
+
+    $('#revoke-all').addEventListener('click', () => {
+        confirmPost('/sessions/revoke', {}, 'Revoke EVERY session (logs out all devices)', load);
+    });
+    $('#refresh').addEventListener('click', load);
+    load();
+</script>
+
+{{> end }}

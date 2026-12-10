@@ -1,0 +1,100 @@
+{{> start title="Overview" hidePageHeader=true }}
+
+<div class="p-6">
+    <!-- Heading -->
+    <div class="flex items-center justify-between mb-6">
+        <div>
+            <h1 class="text-2xl font-bold text-foreground">Overview</h1>
+            <p class="text-sm text-muted-foreground">Server health and row counts across all tables.</p>
+        </div>
+        <button id="refresh"
+            class="px-4 py-2 bg-primary hover:bg-primary/90 text-primary-foreground text-sm font-medium rounded-xl transition-colors">
+            Refresh
+        </button>
+    </div>
+
+    <!-- Stat cards -->
+    <div id="cards" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 mb-8"></div>
+
+    <!-- Health row -->
+    <div class="grid grid-cols-1 lg:grid-cols-4 gap-4 mb-8">
+        <div class="bg-card border border-border rounded-xl p-5">
+            <p class="text-sm text-muted-foreground mb-1">Version</p>
+            <span id="h-version" class="text-xl font-bold text-foreground">—</span>
+        </div>
+        <div class="bg-card border border-border rounded-xl p-5">
+            <p class="text-sm text-muted-foreground mb-1">Uptime</p>
+            <span id="h-uptime" class="text-xl font-bold text-foreground">—</span>
+        </div>
+        <div class="bg-card border border-border rounded-xl p-5">
+            <p class="text-sm text-muted-foreground mb-1">Database size</p>
+            <span id="h-db" class="text-xl font-bold text-foreground">—</span>
+        </div>
+        <div class="bg-card border border-border rounded-xl p-5">
+            <p class="text-sm text-muted-foreground mb-1">Server time (UTC)</p>
+            <span id="h-now" class="text-xl font-bold text-foreground">—</span>
+        </div>
+    </div>
+
+    <!-- Request log -->
+    <div class="bg-card border border-border rounded-xl overflow-hidden">
+        <div class="px-4 py-3 border-b border-border flex items-center justify-between">
+            <h2 class="font-semibold text-foreground">Request log</h2>
+            <span class="text-xs text-muted-foreground">most recent 200 lines</span>
+        </div>
+        <div class="max-h-96 overflow-y-auto">
+            <table class="w-full text-sm">
+                <tbody id="log" class="divide-y divide-border font-mono text-xs"></tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<script type="module">
+    import { api, $, esc, fmtBytes, fmtDate } from '/js/admin.js';
+
+    const cardNames = [
+        ['users', 'Accounts', 'ri-user-line'],
+        ['groups', 'Groups', 'ri-team-line'],
+        ['sessions', 'Sessions', 'ri-smartphone-line'],
+        ['timed_shares', 'Timed shares', 'ri-share-forward-line'],
+        ['push_notifications', 'Push queue', 'ri-notification-3-line'],
+    ];
+
+    function card(key, label, icon, n) {
+        return `
+        <div class="bg-card border border-border rounded-xl p-5">
+            <div class="flex items-center justify-between mb-2">
+                <p class="text-sm text-muted-foreground">${label}</p>
+                <i class="${icon} text-muted-foreground"></i>
+            </div>
+            <span class="text-3xl font-bold text-foreground">${n}</span>
+        </div>`;
+    }
+
+    async function load() {
+        try {
+            const [stats, health, log] = await Promise.all([
+                api('/stats'), api('/health'), api('/log'),
+            ]);
+            $('#cards').innerHTML = cardNames.map(([k, label, icon]) =>
+                card(k, label, icon, stats[k] ?? 0)).join('');
+            $('#h-version').textContent = health.version || '—';
+            $('#h-uptime').textContent = health.uptime || '—';
+            $('#h-db').textContent = fmtBytes(health.dbBytes ?? 0);
+            $('#h-now').textContent = fmtDate(health.now);
+            $('#log').innerHTML = (log || []).map((l) => `
+                <tr class="hover:bg-muted/30">
+                    <td class="px-4 py-1.5 text-muted-foreground whitespace-nowrap align-top">${esc(l.time)}</td>
+                    <td class="px-4 py-1.5 break-all">${esc(l.text)}</td>
+                </tr>`).join('') || '<tr><td class="px-4 py-3 text-muted-foreground">No requests yet.</td></tr>';
+        } catch (e) {
+            console.error(e);
+        }
+    }
+
+    $('#refresh').addEventListener('click', load);
+    load();
+</script>
+
+{{> end }}

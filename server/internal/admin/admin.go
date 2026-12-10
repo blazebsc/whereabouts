@@ -1,8 +1,9 @@
 package admin
 
-// The admin panel: one embedded HTML page + a JSON API. No build step, no
-// framework — the page is a few hundred lines of readable vanilla JS that
-// fetches /admin/api/* and renders tables.
+// The admin panel: a built (vite/Cleopatra) HTML UI in internal/admin/static
+// plus a JSON API under /admin/api. Rebuild the UI with:
+//
+//	cd server/admin-ui && pnpm run build
 //
 // Auth: the operator posts the admin token once to /admin/login; the server
 // sets an HttpOnly cookie and every later request is authenticated by it.
@@ -164,6 +165,9 @@ func (a *Admin) serveStatic(w http.ResponseWriter, r *http.Request) {
 	if name == "" || name == "/" {
 		name = "/index.html"
 	}
+	if strings.HasSuffix(name, "/") {
+		name += "index.html"
+	}
 	if strings.Contains(name, "..") {
 		http.NotFound(w, r)
 		return
@@ -178,6 +182,22 @@ func (a *Admin) serveStatic(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/css; charset=utf-8")
 	case strings.HasSuffix(name, ".js"):
 		w.Header().Set("Content-Type", "application/javascript")
+	case strings.HasSuffix(name, ".svg"):
+		w.Header().Set("Content-Type", "image/svg+xml")
+	case strings.HasSuffix(name, ".png"):
+		w.Header().Set("Content-Type", "image/png")
+	case strings.HasSuffix(name, ".jpg"), strings.HasSuffix(name, ".jpeg"):
+		w.Header().Set("Content-Type", "image/jpeg")
+	case strings.HasSuffix(name, ".webp"):
+		w.Header().Set("Content-Type", "image/webp")
+	case strings.HasSuffix(name, ".ico"):
+		w.Header().Set("Content-Type", "image/x-icon")
+	case strings.HasSuffix(name, ".woff2"):
+		w.Header().Set("Content-Type", "font/woff2")
+	case strings.HasSuffix(name, ".woff"):
+		w.Header().Set("Content-Type", "font/woff")
+	case strings.HasSuffix(name, ".ttf"):
+		w.Header().Set("Content-Type", "font/ttf")
 	default:
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	}
