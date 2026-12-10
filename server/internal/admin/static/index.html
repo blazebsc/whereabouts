@@ -303,7 +303,7 @@
     <div class="flex items-center justify-between mb-6">
         <div>
             <h1 class="text-2xl font-bold text-foreground">Overview</h1>
-            <p class="text-sm text-muted-foreground">Server health and row counts across all tables.</p>
+            <p class="text-sm text-muted-foreground">Server health, row counts, and live config. Auto-refreshes every 5 s.</p>
         </div>
         <button id="refresh"
             class="px-4 py-2 bg-primary hover:bg-primary/90 text-primary-foreground text-sm font-medium rounded-xl transition-colors">
@@ -331,6 +331,23 @@
         <div class="bg-card border border-border rounded-xl p-5">
             <p class="text-sm text-muted-foreground mb-1">Server time (UTC)</p>
             <span id="h-now" class="text-xl font-bold text-foreground">—</span>
+        </div>
+    </div>
+
+    <!-- Live config -->
+    <div class="mb-8">
+        <div class="flex items-center justify-between mb-3">
+            <h2 class="font-semibold text-foreground">Current config</h2>
+            <a href="/admin/pages/config.html" class="text-sm text-primary hover:text-primary/80 transition-colors">Edit on Server Config page →</a>
+        </div>
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <!-- Access + limits -->
+            <div class="bg-card border border-border rounded-xl p-5">
+                <div id="cfg-badges" class="flex flex-wrap gap-2 mb-4"></div>
+                <div id="cfg-values" class="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2 text-sm"></div>
+            </div>
+            <!-- Plans -->
+            <div id="cfg-plans" class="flex flex-col gap-4"></div>
         </div>
     </div>
 

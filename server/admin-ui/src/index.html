@@ -5,7 +5,7 @@
     <div class="flex items-center justify-between mb-6">
         <div>
             <h1 class="text-2xl font-bold text-foreground">Overview</h1>
-            <p class="text-sm text-muted-foreground">Server health and row counts across all tables.</p>
+            <p class="text-sm text-muted-foreground">Server health, row counts, and live config. Auto-refreshes every 5 s.</p>
         </div>
         <button id="refresh"
             class="px-4 py-2 bg-primary hover:bg-primary/90 text-primary-foreground text-sm font-medium rounded-xl transition-colors">
@@ -36,6 +36,23 @@
         </div>
     </div>
 
+    <!-- Live config -->
+    <div class="mb-8">
+        <div class="flex items-center justify-between mb-3">
+            <h2 class="font-semibold text-foreground">Current config</h2>
+            <a href="/admin/pages/config.html" class="text-sm text-primary hover:text-primary/80 transition-colors">Edit on Server Config page →</a>
+        </div>
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <!-- Access + limits -->
+            <div class="bg-card border border-border rounded-xl p-5">
+                <div id="cfg-badges" class="flex flex-wrap gap-2 mb-4"></div>
+                <div id="cfg-values" class="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2 text-sm"></div>
+            </div>
+            <!-- Plans -->
+            <div id="cfg-plans" class="flex flex-col gap-4"></div>
+        </div>
+    </div>
+
     <!-- Request log -->
     <div class="bg-card border border-border rounded-xl overflow-hidden">
         <div class="px-4 py-3 border-b border-border flex items-center justify-between">
@@ -61,7 +78,7 @@
         ['push_notifications', 'Push queue', 'ri-notification-3-line'],
     ];
 
-    function card(key, label, icon, n) {
+    function card(label, icon, n) {
         return `
         <div class="bg-card border border-border rounded-xl p-5">
             <div class="flex items-center justify-between mb-2">
@@ -72,17 +89,74 @@
         </div>`;
     }
 
+    // camelCase -> "Groups limit" (also splits TTLDays -> TTL Days)
+    const label = (k) => k.replace(/has([A-Z])/g, 'Has $1')
+        .replace(/([a-z])([A-Z])/g, '$1 $2')
+        .replace(/([A-Z])([A-Z][a-z])/g, '$1 $2')
+        .replace(/^./, (c) => c.toUpperCase());
+
+    const yesNo = (v) => v
+        ? '<span class="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400"><i class="ri-checkbox-circle-fill"></i>on</span>'
+        : '<span class="inline-flex items-center gap-1 text-muted-foreground"><i class="ri-close-circle-line"></i>off</span>';
+
+    function renderConfig(cfg) {
+        $('#cfg-badges').innerHTML = ['emailEnabled', 'registrationOpen', 'maintenanceMode']
+            .map((k) => `<span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium border ${cfg[k]
+                ? 'bg-emerald-100 dark:bg-emerald-900/30 border-emerald-200 dark:border-emerald-900 text-emerald-700 dark:text-emerald-300'
+                : 'bg-muted/40 border-border text-muted-foreground'}">${label(k)}: ${cfg[k] ? 'on' : 'off'}</span>`)
+            .join('');
+
+        $('#cfg-values').innerHTML = [
+            ['sessionTTLDays', (v) => v + ' days'],
+            ['maxShareHours', (v) => v + ' h'],
+            ['historyUploadJitter', (v) => v + ' %'],
+            ['photonURL', esc],
+            ['mapTilerToken', (v) => v ? esc(v) : '<span class="text-muted-foreground">not set</span>'],
+        ].map(([k, fmt]) => `
+            <div class="flex items-center justify-between gap-4">
+                <span class="text-muted-foreground">${label(k)}</span>
+                <span class="font-medium text-right break-all normal-case font-mono text-xs">${fmt(cfg[k])}</span>
+            </div>`).join('');
+
+        $('#cfg-plans').innerHTML = (cfg.plans || []).map((p) => {
+            const limits = Object.entries(p).filter(([k]) => k.endsWith('Limit'));
+            const features = Object.entries(p).filter(([k]) => k.startsWith('has'));
+            return `
+            <div class="bg-card border border-border rounded-xl p-5">
+                <div class="flex items-center justify-between mb-3">
+                    <span class="font-semibold text-foreground">${esc(p.planType || 'plan')}</span>
+                    <span class="text-xs px-2 py-0.5 rounded-full bg-primary/10 text-primary font-medium">plan</span>
+                </div>
+                <div class="grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-1.5 text-sm mb-3">
+                    ${limits.map(([k, v]) => `
+                    <div class="flex items-center justify-between gap-2">
+                        <span class="text-muted-foreground">${label(k)}</span>
+                        <span class="font-medium">${esc(v)}</span>
+                    </div>`).join('')}
+                </div>
+                <div class="flex flex-wrap gap-2">
+                    ${features.map(([k, v]) => `
+                    <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium ${v
+                        ? 'bg-emerald-100 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-300'
+                        : 'bg-muted/40 text-muted-foreground line-through'}">${esc(label(k).replace(/^Has /, ''))}</span>`).join('')}
+                </div>
+            </div>`;
+        }).join('') || '<div class="bg-card border border-border rounded-xl p-5 text-sm text-muted-foreground">No plans configured.</div>';
+    }
+
     async function load() {
+        if (document.hidden) return;
         try {
-            const [stats, health, log] = await Promise.all([
-                api('/stats'), api('/health'), api('/log'),
+            const [stats, health, cfg, log] = await Promise.all([
+                api('/stats'), api('/health'), api('/config'), api('/log'),
             ]);
-            $('#cards').innerHTML = cardNames.map(([k, label, icon]) =>
-                card(k, label, icon, stats[k] ?? 0)).join('');
+            $('#cards').innerHTML = cardNames.map(([k, lbl, icon]) =>
+                card(lbl, icon, stats[k] ?? 0)).join('');
             $('#h-version').textContent = health.version || '—';
             $('#h-uptime').textContent = health.uptime || '—';
             $('#h-db').textContent = fmtBytes(health.dbBytes ?? 0);
             $('#h-now').textContent = fmtDate(health.now);
+            renderConfig(cfg);
             $('#log').innerHTML = (log || []).map((l) => `
                 <tr class="hover:bg-muted/30">
                     <td class="px-4 py-1.5 text-muted-foreground whitespace-nowrap align-top">${esc(l.time)}</td>
@@ -95,6 +169,7 @@
 
     $('#refresh').addEventListener('click', load);
     load();
+    setInterval(load, 5000);
 </script>
 
 {{> end }}
