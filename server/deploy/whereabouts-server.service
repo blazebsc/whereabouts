@@ -11,6 +11,8 @@ Wants=network-online.target
 User=whereabouts
 DynamicUser=yes
 StateDirectory=whereabouts
+# Environment=ADMIN_TOKEN=<generate-one: openssl rand -hex 32>
+EnvironmentFile=-/etc/default/whereabouts-server
 ExecStart=/usr/local/bin/whereabouts-server -addr :8081 -db /var/lib/whereabouts/whereabouts.db
 Restart=always
 RestartSec=3
