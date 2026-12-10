@@ -155,7 +155,21 @@ func (s *Server) Mux() http.Handler {
 		}
 		mux.ServeHTTP(w, r)
 	})
-	return logMiddleware(v1, s.ReqLog)
+	// maintenance mode: when the panel flags it, only /admin, /health and
+	// /config respond — everything else gets a 503
+	handler := http.Handler(v1)
+	if s.Admin != nil && s.Admin.Config != nil {
+		handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if s.Admin.Config.Get().MaintenanceMode &&
+				!strings.HasPrefix(r.URL.Path, "/admin") &&
+				r.URL.Path != "/health" && r.URL.Path != "/config" {
+				Fail(w, http.StatusServiceUnavailable, "maintenance_mode", "Server is in maintenance mode")
+				return
+			}
+			v1.ServeHTTP(w, r)
+		})
+	}
+	return logMiddleware(handler, s.ReqLog)
 }
 
 // bareWriter unwraps the {"data": ...} envelope so responses match the

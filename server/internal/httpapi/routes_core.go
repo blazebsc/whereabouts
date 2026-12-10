@@ -147,6 +147,11 @@ func (s *Server) handleUserConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	styleToken := s.MapTilerToken
+	if s.Admin != nil && s.Admin.Config != nil {
+		if t := s.Admin.Config.Get().MapTilerToken; t != "" {
+			styleToken = t
+		}
+	}
 	OK(w, map[string]any{
 		"billingCustomerId":      nil,
 		"mapTilerStyleToken":     styleToken,

@@ -1,345 +1,299 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-bs-theme="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Whereabouts — Server Administration</title>
+<link rel="stylesheet" href="/admin/tabler.css">
+<script src="/admin/tabler.js"></script>
 <style>
-  :root {
-    --paper:#f4f1ea; --panel:#fffdf8; --ink:#1a1c1e; --ink2:#43484e;
-    --faint:#8b9099; --line:#d8d3c8; --line2:#eae6dd;
-    --amber:#b45309; --amber-dk:#92400e; --teal:#0f766e; --red:#b91c1c; --green:#15803d;
-    --mono:'JetBrains Mono','SF Mono',Menlo,Consolas,monospace;
-    --serif:Georgia,'Times New Roman',serif;
-    --sans:-apple-system,'Segoe UI',Helvetica,sans-serif;
-  }
-  * { box-sizing:border-box; }
-  body { margin:0; background:var(--paper); color:var(--ink); font:14px/1.55 var(--sans); }
-  a { color:var(--teal); }
-
-  /* ── layout: left rail + content ── */
-  .shell { display:flex; min-height:100vh; }
-  .rail { width:210px; flex-shrink:0; background:var(--ink); color:var(--paper); padding:0; position:sticky; top:0; height:100vh; display:flex; flex-direction:column; }
-  .rail .brand { padding:22px 18px 18px; border-bottom:1px solid #2c2f33; }
-  .rail .brand h1 { font:italic 700 19px var(--serif); margin:0; letter-spacing:.01em; }
-  .rail .brand h1 span { color:var(--acc, #e8a13c); }
-  .rail .brand p { margin:4px 0 0; font:10px var(--mono); color:#7d8288; letter-spacing:.14em; text-transform:uppercase; }
-  .rail nav { flex:1; padding:10px 0; }
-  .rail nav button { display:block; width:100%; text-align:left; background:none; border:0; color:#9aa0a8; padding:9px 18px; cursor:pointer; font:500 13px var(--sans); border-left:3px solid transparent; }
-  .rail nav button:hover { color:var(--paper); background:#1e2126; }
-  .rail nav button.on { color:var(--paper); background:#26292e; border-left-color:var(--amber-dk); }
-  .rail .foot { padding:14px 18px; font:10px var(--mono); color:#565b61; border-top:1px solid #2c2f33; }
-  .rail .foot .live { color:#e8a13c; }
-
-  .content { flex:1; padding:26px 32px; max-width:1100px; }
-  .content h2 { font:italic 400 26px var(--serif); margin:0 0 4px; }
-  .content .sub { color:var(--faint); font-size:13px; margin-bottom:18px; }
-
-  /* ── stat strip ── */
-  .strip { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:1px; background:var(--line); border:1px solid var(--line); margin:14px 0 20px; }
-  .strip .stat { background:var(--panel); padding:14px 16px; }
-  .strip .stat .k { font:600 10px var(--mono); letter-spacing:.12em; text-transform:uppercase; color:var(--faint); }
-  .strip .stat .v { font:600 22px var(--mono); color:var(--ink); margin-top:2px; }
-  .strip .stat .v.acc { color:var(--amber-dk); }
-
-  /* ── tables: ledger style ── */
-  table { border-collapse:collapse; width:100%; margin:10px 0 18px; background:var(--panel); border:1px solid var(--line); }
-  th { text-align:left; font:600 10px var(--mono); letter-spacing:.1em; text-transform:uppercase; color:var(--ink2); padding:9px 14px; background:var(--line2); border-bottom:2px solid var(--line); }
-  td { padding:8px 14px; border-bottom:1px solid var(--line2); font-size:13px; }
-  tr:nth-child(even) td { background:#fbf9f4; }
-  tr:hover td { background:#f3efe6; }
-  td.mono { font-family:var(--mono); font-size:12px; }
-
-  /* ── controls ── */
-  .row { display:flex; gap:10px; align-items:center; margin:10px 0; flex-wrap:wrap; }
-  input, select { background:var(--panel); color:var(--ink); border:1px solid var(--line); padding:7px 11px; font:13px var(--mono); }
-  input:focus { outline:2px solid var(--amber); outline-offset:-1px; }
-  input[type=checkbox] { width:auto; accent-color:var(--amber-dk); }
-  button { cursor:pointer; font:600 12px var(--mono); letter-spacing:.04em; padding:8px 16px; border-radius:2px; }
-  button.p { background:var(--amber-dk); color:#fff; border:0; }
-  button.p:hover { background:var(--amber); }
-  button.o { background:var(--panel); color:var(--ink); border:1px solid var(--ink2); }
-  button.o:hover { border-color:var(--ink); }
-  button.d { background:none; color:var(--red); border:1px solid var(--red); }
-  button.d:hover { background:var(--red); color:#fff; }
-  button.mini { padding:4px 10px; font-size:10.5px; }
-
-  .badge { display:inline-block; font:600 10px var(--mono); letter-spacing:.08em; text-transform:uppercase; padding:2px 9px; border-radius:2px; }
-  .badge.ok { color:var(--green); background:#e7f4ec; border:1px solid var(--green); }
-  .badge.bad { color:var(--red); background:#fbeaea; border:1px solid var(--red); }
-  .badge.dim { color:var(--faint); background:var(--line2); border:1px solid var(--line); }
-
-  /* ── config ── */
-  .cfg { background:var(--panel); border:1px solid var(--line); padding:4px 20px; margin:10px 0; }
-  .cfg-row { display:flex; align-items:center; justify-content:space-between; gap:20px; padding:12px 0; border-bottom:1px solid var(--line2); }
-  .cfg-row:last-child { border-bottom:0; }
-  .cfg-row label { font-weight:500; }
-  .cfg-row .hint { color:var(--faint); font-size:11.5px; }
-  input[type=number] { width:110px; text-align:right; }
-  .num-input { width:110px; text-align:right; }
-
-  /* ── log ── */
-  .logbox { background:var(--ink); color:#c8d0da; padding:14px 18px; font:12px/1.7 var(--mono); max-height:560px; overflow:auto; border:1px solid var(--ink); }
-  .logbox .t { color:#5c6670; margin-right:10px; }
-
-  .note { border-left:3px solid var(--amber-dk); background:#fdf8ef; padding:10px 16px; margin:14px 0; font-size:12.5px; color:var(--ink2); }
-  .note b { color:var(--amber-dk); }
-  .flash { position:fixed; bottom:24px; right:24px; background:var(--ink); color:var(--paper); font:600 12px var(--mono); padding:10px 18px; border-radius:3px; z-index:99; }
-  .flash.ok { border-left:3px solid var(--green); }
-  .flash.err { border-left:3px solid var(--red); }
+  .brand { font-weight:700; letter-spacing:-.02em; }
+  .brand span { color:var(--tblr-primary); }
+  .mono { font-family:ui-monospace,monospace; font-size:.85em; }
+  .stat-value { font-size:1.6rem; font-weight:700; }
+  .table td { vertical-align:middle; }
+  .note-e2ee { border-left:3px solid var(--tblr-primary); padding-left:12px; color:var(--tblr-secondary); font-size:.825rem; }
 </style>
 </head>
 <body>
-<div class="shell">
-  <aside class="rail">
-    <div class="brand">
-      <h1>Where<span>abouts</span></h1>
-      <p>Server Administration</p>
+<script>document.documentElement.setAttribute('data-bs-theme', matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');</script>
+<div class="page">
+  <!-- navbar -->
+  <header class="navbar navbar-expand-md d-print-none">
+    <div class="container-xl">
+      <h1 class="navbar-brand mb-0"><span class="brand">Where<span>abouts</span></span></h1>
+      <div class="ms-auto d-flex gap-2 align-items-center">
+        <span class="badge bg-secondary-lt" id="ver">v—</span>
+        <span class="text-secondary" id="clock" style="font-size:.8rem"></span>
+        <button class="btn btn-icon" onclick="logout()" title="Lock console">
+          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+        </button>
+      </div>
     </div>
-    <nav id="tabs">
-      <button data-t="status" class="on">Overview</button>
-      <button data-t="users">Accounts</button>
-      <button data-t="groups">Groups</button>
-      <button data-t="sessions">Sessions</button>
-      <button data-t="shares">Timed Shares</button>
-      <button data-t="push">Push Queue</button>
-      <button data-t="config">Configuration</button>
-      <button data-t="log">Request Log</button>
-      <button data-t="maint">Maintenance</button>
-    </nav>
-    <div class="foot">
-      <div class="live">● CONNECTED</div>
-      <div id="ver" style="margin-top:3px">v—</div>
-    </div>
-  </aside>
-  <div class="content">
-    <h2 id="pgtitle">Overview</h2>
-    <div class="sub" id="pgsub"></div>
-    <div id="view"><p class="muted">Unlock with the admin token.</p></div>
+  </header>
+
+  <!-- tab nav -->
+  <ul class="nav nav-tabs container-xl mt-2" id="tabs">
+    <li class="nav-item"><a class="nav-link active" data-t="status" href="#">Overview</a></li>
+    <li class="nav-item"><a class="nav-link" data-t="users" href="#">Accounts</a></li>
+    <li class="nav-item"><a class="nav-link" data-t="groups" href="#">Groups</a></li>
+    <li class="nav-item"><a class="nav-link" data-t="sessions" href="#">Sessions</a></li>
+    <li class="nav-item"><a class="nav-link" data-t="shares" href="#">Timed Shares</a></li>
+    <li class="nav-item"><a class="nav-link" data-t="push" href="#">Push Queue</a></li>
+    <li class="nav-item"><a class="nav-link" data-t="config" href="#">Configuration</a></li>
+    <li class="nav-item"><a class="nav-link" data-t="log" href="#">Request Log</a></li>
+    <li class="nav-item"><a class="nav-link" data-t="maint" href="#">Maintenance</a></li>
+  </ul>
+
+  <div class="container-xl py-4" id="view">
+    <div class="card"><div class="card-body"><span class="text-secondary">Unlock with the admin token.</span></div></div>
   </div>
 </div>
 
-<dialog id="tokdlg">
-  <h3 style="font:italic 700 20px var(--serif);margin:0 0 6px">Administration</h3>
-  <p style="margin:0 0 14px;color:var(--ink2);font-size:13px">Enter the admin token set at server start.</p>
-  <input style="width:100%" type="password" id="tokin" placeholder="admin token" autofocus>
-  <p id="tokerr" style="display:none;color:var(--red);font-size:12px">Incorrect token.</p>
-  <div class="row" style="justify-content:flex-end;margin-top:14px">
-    <button class="p" onclick="saveToken()">Unlock console</button>
-  </div>
+<div id="flash" class="d-none position-fixed top-0 end-0 m-3">
+  <div class="alert alert-important" role="alert" id="flash-inner"></div>
+</div>
+
+<dialog class="modal" id="tokdlg">
+  <div class="modal-dialog modal-dialog-centered"><div class="modal-content">
+    <div class="modal-body">
+      <h3 class="modal-title">Admin token</h3>
+      <p class="text-secondary" style="font-size:.825rem">Set at server start: <code>-admin-token</code></p>
+      <input class="form-control" type="password" id="tokin" placeholder="paste admin token" autofocus>
+      <p id="tokerr" class="text-danger d-none" style="font-size:.825rem">Incorrect token.</p>
+    </div>
+    <div class="modal-footer"><button class="btn btn-primary" onclick="saveToken()">Unlock</button></div>
+  </div></div>
 </dialog>
 
 <script>
 let TOKEN = sessionStorage.getItem('adm') || '';
+let CFG = null;
 const $ = s => document.querySelector(s);
-const api = (p, opt={}) => fetch('/admin/api/'+p, {
-  ...opt,
-  headers: {'Authorization':'Bearer '+TOKEN, 'Content-Type':'application/json', ...(opt.headers||{})},
-}).then(async r => { if (r.status===401) { showDlg(); throw new Error('unauthorized'); } return r; });
-const j = async (p, opt) => (await api(p, opt)).json();
-const esc = s => { const d=document.createElement('div'); d.textContent=s??''; return d.innerHTML; };
+const api = (p, opt={}) => fetch('/admin/api/'+p, {...opt,
+  headers: {'Authorization':'Bearer '+TOKEN, 'Content-Type':'application/json', ...(opt.headers||{})}})
+  .then(async r => { if (r.status===401) { new bootstrap.Modal($('#tokdlg')).show(); throw new Error('unauthorized'); } return r; });
+const j = async (p,o) => (await api(p,o)).json();
+const esc = s => { const d = document.createElement('div'); d.textContent = s ?? ''; return d.innerHTML; };
+const tr19 = s => esc((s||'').slice(0,19));
 const fmtB = n => { if(!n) return '0 B'; const u=['B','KB','MB','GB']; let i=0; while(n>=1024&&i<3){n/=1024;i++;} return n.toFixed(1)+' '+u[i]; };
-const tr24 = s => esc((s||'').slice(0,19));
-const tbl = (head, rows) => `<table><tr>${head.map(h=>`<th>${h}</th>`).join('')}</tr>` +
-  (rows.length ? rows.join('') : `<tr><td colspan="${head.length}" style="color:var(--faint)">no entries</td></tr>`) + '</table>';
-function flash(ok, text){ const e=document.createElement('div'); e.className='flash '+(ok?'ok':'err'); e.textContent=text;
-  document.body.appendChild(e); setTimeout(()=>e.remove(), 3500); }
-function showDlg(){ $('#tokdlg').showModal(); }
+function showDlg(){ new bootstrap.Modal($('#tokdlg')).show(); }
 function saveToken(){ TOKEN = $('#tokin').value;
-  j('health').then(()=>{ sessionStorage.setItem('adm',TOKEN); $('#tokdlg').close(); load(); })
-    .catch(()=> $('#tokerr').style.display='block'); }
+  j('health').then(()=>{ sessionStorage.setItem('adm',TOKEN); bootstrap.Modal.getInstance($('#tokdlg')).hide(); load(); })
+    .catch(()=> $('#tokerr').classList.remove('d-none')); }
 function logout(){ TOKEN=''; sessionStorage.removeItem('adm'); showDlg(); }
+function flash(ok, t){
+  const f = $('#flash'); f.classList.remove('d-none');
+  $('#flash-inner').className = 'alert alert-important ' + (ok ? 'alert-success' : 'alert-danger');
+  $('#flash-inner').textContent = t;
+  setTimeout(()=>f.classList.add('d-none'), 3500);
+}
+const tbl = (head, rows) => `<div class="card"><div class="table-responsive"><table class="table table-vcenter card-table">
+  <thead><tr>${head.map(h=>`<th>${h}</th>`).join('')}</tr></thead>
+  <tbody>${rows.length ? rows.join('') : `<tr><td colspan="${head.length}" class="text-secondary">nothing here yet</td></tr>`}</tbody>
+</table></div></div>`;
 
 const SUBS = {
-  status:'Server health, resource usage, and row counts across all tables.',
+  status:'Server health, storage, and row counts across all tables.',
   users:'Every account with its identity, registration date, and live sessions.',
   groups:'All sharing groups with their key versions and member counts.',
-  sessions:'Active login sessions across all devices.',
+  sessions:'Active sessions — each row is one logged-in device.',
   shares:'Time-limited location shares and their expiry state.',
   push:'The notification fan-out queue — place alerts, battery alerts, status changes.',
-  config:'Server-wide settings. Changes apply immediately, no restart required.',
+  config:'Server-wide settings. Saved values apply to all clients immediately, no restart needed.',
   log:'The most recent requests hitting this server.',
   maint:'Purges, backups, and global session control.',
 };
 
-const VIEWS = {
+const V = {
   status: async () => {
     const h = await j('health'); const s = await j('stats');
-    document.getElementById('ver').textContent = 'v'+(h.version||'?');
-    $('#pgtitle').textContent = 'Overview';
-    $('#pgsub').textContent = SUBS.status;
+    $('#ver').textContent = 'v'+(h.version||'?');
+    const cards = [['Version',esc(h.version)],['Uptime',esc(h.uptime)],['Database',fmtB(h.dbBytes)],
+      ['Accounts',s.users??0],['Sessions',s.sessions??0],['Groups',s.groups??0],['Members',s.group_members??0],['Locations',s.locations??0]];
     $('#view').innerHTML = `
-      <div class="strip">
-        <div class="stat"><div class="k">Version</div><div class="v" style="font-size:15px">${esc(h.version)}</div></div>
-        <div class="stat"><div class="k">Uptime</div><div class="v" style="font-size:15px">${esc(h.uptime)}</div></div>
-        <div class="stat"><div class="k">Database</div><div class="v">${fmtB(h.dbBytes)}</div></div>
-        <div class="stat"><div class="k">Accounts</div><div class="v">${s.users??0}</div></div>
-        <div class="stat"><div class="k">Sessions</div><div class="v">${s.sessions??0}</div></div>
-        <div class="stat"><div class="k">Groups</div><div class="v acc">${s.groups??0}</div></div>
-        <div class="stat"><div class="k">Locations</div><div class="v">${s.locations??0}</div></div>
-      </div>
-      <h3 class="sec" style="font:600 11px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--faint);margin:20px 0 8px">All tables</h3>
-      ${tbl(['table','rows'], Object.entries(s).sort().map(([k,v])=>
-        `<tr><td class="mono">${esc(k)}</td><td class="num">${v}</td></tr>`))}
-      <div class="note"><b>End-to-end encryption:</b> this console reads metadata and ciphertext only. No plaintext user data exists on this server — nothing here can reveal locations, names, or group contents.</div>`;
+      <div class="row row-deck row-cards mb-3">${cards.map(([k,v])=>
+        `<div class="col-6 col-md-3"><div class="card"><div class="card-body py-3">
+          <div class="subheader">${k}</div><div class="h2 mb-0">${v}</div>
+        </div></div></div>`).join('')}</div>
+      <h3 class="subheader">All tables</h3>
+      <div class="card"><div class="table-responsive"><table class="table table-vcenter card-table">
+        <thead><tr><th>table</th><th class="text-end">rows</th></tr></thead>
+        <tbody>${Object.entries(s).sort().map(([k,v])=>`<tr><td class="mono">${esc(k)}</td><td class="text-end">${v}</td></tr>`).join('')}</tbody>
+      </table></div></div>
+      <div class="note-e2ee mt-3"><b>End-to-end encryption:</b> this console reads metadata and ciphertext only. No plaintext user data exists on this server.</div>`;
   },
 
   users: async () => {
-    const users = await j('users');
-    $('#pgtitle').textContent = 'Accounts';
-    $('#pgsub').textContent = SUBS.users;
-    $('#view').innerHTML = tbl(['identity (opaque)','registered','sessions',''],
-      users.map(u => `<tr>
-        <td class="mono">${esc(u.email)}</td>
-        <td class="mono">${tr24(u.registered)}</td>
-        <td class="num">${u.sessions}</td>
-        <td><button class="o mini" onclick="userDetail('${esc(u.id)}')">detail</button>
-        <button class="o mini" onclick="revoke('${esc(u.id)}')">revoke sessions</button>
-        <button class="d mini" onclick="delUser('${esc(u.id)}')">delete</button></td></tr>`)) +
-      `<div id="udetail"></div>`;
+    const us = await j('users');
+    $('#pgt') && 0;
+    $('#view').innerHTML = `<h2>Accounts</h2>` + tbl(['identity (opaque)','registered','sessions','actions'],
+      us.map(u => `<tr><td class="mono">${esc(u.email)}</td>
+        <td class="mono">${tr19(u.registered)}</td><td>${u.sessions}</td>
+        <td><button class="btn btn-sm" onclick="uDetail('${esc(u.id)}')">detail</button>
+        <button class="btn btn-sm" onclick="revoke('${esc(u.id)}')">revoke sessions</button>
+        <button class="btn btn-sm btn-danger" onclick="delUser('${esc(u.id)}')">delete</button></td></tr>`)) +
+      `<div id="ud"></div>`;
   },
 
   groups: async () => {
-    const groups = await j('groups');
-    $('#pgtitle').textContent = 'Groups';
-    $('#pgsub').textContent = SUBS.groups;
-    $('#view').innerHTML = tbl(['group id','plan','key version','members','created',''],
-      groups.map(g => `<tr>
-        <td class="mono">${esc(g.id)}</td><td>${esc(g.plan)}</td>
-        <td class="num">${g.groupKeyVersion}</td><td class="num">${g.members}</td>
-        <td class="mono">${tr24(g.created)}</td>
-        <td><button class="o mini" onclick="groupDetail('${esc(g.id)}')">detail</button>
-        <button class="d mini" onclick="delGroup('${esc(g.id)}')">delete</button></td></tr>`)) +
-      `<div id="gdetail"></div>`;
+    const gs = await j('groups');
+    $('#view').innerHTML = `<h2>Groups</h2>` + tbl(['group id','owner','plan','key version','members','created','actions'],
+      gs.map(g => `<tr><td class="mono">${esc(g.id)}</td><td class="mono">${esc(g.owner.slice(0,12))}…</td>
+        <td>${esc(g.plan)}</td><td>${g.groupKeyVersion}</td><td>${g.members}</td><td class="mono">${tr19(g.created)}</td>
+        <td><button class="btn btn-sm" onclick="gDetail('${esc(g.id)}')">detail</button>
+        <button class="btn btn-sm btn-danger" onclick="delGroup('${esc(g.id)}')">delete</button></td></tr>`)) +
+      `<div id="gd"></div>`;
   },
 
   sessions: async () => {
     const ss = await j('sessions');
-    $('#pgtitle').textContent = 'Sessions';
-    $('#pgsub').textContent = SUBS.sessions;
-    $('#view').innerHTML = `<div class="row"><button class="d" onclick="revokeAll()">Revoke all sessions</button>
-      <span class="muted">forces every device to log in again</span></div>` +
-      tbl(['user','identity (opaque)','expires','token prefix'], ss.map(s => `<tr>
-        <td class="mono">${esc(s.userId.slice(0,12))}…</td>
-        <td class="mono">${esc(trunc(s.email))}</td>
-        <td class="mono">${tr24(s.expiry)}</td>
-        <td class="mono">${esc(s.tokenPrefix)}</td></tr>`));
+    $('#view').innerHTML = `<h2>Sessions</h2>
+      <p><button class="btn btn-danger" onclick="revokeAll()">Revoke all sessions</button>
+      <span class="text-secondary">every device must log in again</span></p>` +
+      tbl(['user id','identity (opaque)','expires','token prefix','actions'],
+        ss.map(s => `<tr><td class="mono">${esc(s.userId.slice(0,12))}…</td>
+          <td class="mono">${esc(trunc(s.email))}</td><td class="mono">${tr19(s.expiry)}</td>
+          <td class="mono">${esc(s.tokenPrefix)}</td>
+          <td><button class="btn btn-sm" onclick="revokeOne('${esc(s.userId)}')">revoke</button></td></tr>`));
   },
 
   shares: async () => {
-    const shares = await j('shares');
-    $('#pgtitle').textContent = 'Timed Shares';
-    $('#pgsub').textContent = SUBS.shares;
-    $('#view').innerHTML = tbl(['share','owner','created','expires','state',''], shares.map(s => `<tr>
-      <td class="mono">${esc(s.id.slice(0,16))}…</td>
-      <td class="mono">${esc(s.owner.slice(0,12))}…</td>
-      <td class="mono">${tr24(s.created)}</td><td class="mono">${tr24(s.expiresAt)}</td>
-      <td>${s.expired ? '<span class="badge bad">expired</span>' : '<span class="badge ok">live</span>'}</td>
-      <td><button class="d mini" onclick="delShare('${esc(s.id)}')">delete</button></td></tr>`));
+    const ss = await j('shares');
+    $('#view').innerHTML = `<h2>Timed shares</h2>` + tbl(['share id','owner','created','expires','state','actions'],
+      ss.map(s => `<tr><td class="mono">${esc(s.id)}</td><td class="mono">${esc(s.owner.slice(0,12))}…</td>
+        <td class="mono">${tr19(s.created)}</td><td class="mono">${tr19(s.expiresAt)}</td>
+        <td>${s.expired ? '<span class="badge bg-danger-lt">expired</span>' : '<span class="badge bg-success-lt">live</span>'}</td>
+        <td><button class="btn btn-sm btn-danger" onclick="delShare('${esc(s.id)}')">delete</button></td></tr>`));
   },
 
   push: async () => {
     const n = await j('notifications');
-    $('#pgtitle').textContent = 'Push Queue';
-    $('#pgsub').textContent = SUBS.push;
-    $('#view').innerHTML = tbl(['type','importance','content (ciphertext)','created'], n.map(x => `<tr>
-      <td class="mono">${esc(x.type)}</td><td>${esc(x.importance)}</td>
-      <td class="mono">${esc(x.content)}</td><td class="mono">${tr24(x.created)}</td></tr>`));
+    $('#view').innerHTML = `<h2>Push queue</h2>` + tbl(['type','importance','content (ciphertext prefix)','created'],
+      n.map(x => `<tr><td class="mono">${esc(x.type)}</td><td>${esc(x.importance)}</td>
+        <td class="mono">${esc(x.content)}</td><td class="mono">${tr19(x.created)}</td></tr>`));
   },
 
   config: async () => {
     CFG = await j('config'); const p = CFG.plans[0] || {};
-    $('#pgtitle').textContent = 'Configuration';
-    $('#pgsub').textContent = SUBS.config;
-    const num = (k, label, hint) => `<div class="cfg-row"><div><label>${label}</label><div class="hint">${hint}</div></div>
-      <input class="num-input" type="number" id="p-${k}" value="${p[k]??0}"></div>`;
-    const chk = (k, label) => `<div class="cfg-row"><div><label>${label}</label></div>
-      <input type="checkbox" id="p-${k}" ${p[k]?'checked':''}></div>`;
+    const num = (k,l,h) => `<div class="mb-3"><label class="form-label">${l}</label>
+      <input class="form-control" style="max-width:180px" type="number" id="p-${k}" value="${p[k]??0}">
+      ${h?`<span class="text-secondary" style="font-size:.8rem">${h}</span>`:''}</div>`;
+    const chk = (k,l) => `<div class="mb-3"><label class="form-check form-switch">
+      <input class="form-check-input" type="checkbox" id="p-${k}" ${p[k]?'checked':''}>
+      <span class="form-check-label">${l}</span></label></div>`;
     $('#view').innerHTML = `
-      <div class="cfg">
-        <div class="cfg-row"><div><label>Email login</label><div class="hint">password login on the auth screen</div></div>
-          <input type="checkbox" id="c-mail" ${CFG.emailEnabled?'checked':''}></div>
-        <div class="cfg-row"><div><label>Session TTL</label><div class="hint">days until a session expires (1–3650)</div></div>
-          <input class="num-input" type="number" id="c-ttl" min="1" max="3650" value="${CFG.sessionTTLDays}"></div>
-        <div class="cfg-row"><div><label>Geocoder URL</label><div class="hint">Photon instance for place search</div></div>
-          <input id="c-photo" value="${esc(CFG.photonURL)}" style="width:320px"></div>
+      <div class="row">
+        <div class="col-lg-6">
+          <div class="card"><div class="card-body">
+            <h3 class="card-title">General</h3>
+            <div class="mb-3"><label class="form-check form-switch">
+              <input class="form-check-input" type="checkbox" id="c-mail" ${CFG.emailEnabled?'checked':''}>
+              <span class="form-check-label">Email login enabled</span></label>
+              <span class="text-secondary" style="font-size:.8rem">password login on the auth screen</span></div>
+            <div class="mb-3"><label class="form-label">Session TTL (days)</label>
+              <input class="form-control" style="max-width:140px" type="number" id="c-ttl" value="${CFG.sessionTTLDays}">
+              <span class="text-secondary" style="font-size:.8rem">1–3650</span></div>
+            <div class="mb-3"><label class="form-label">Geocoder URL</label>
+              <input class="form-control" id="c-photo" value="${esc(CFG.photonURL)}">
+              <span class="text-secondary" style="font-size:.8rem">Photon instance for place search</span></div>
+            <div class="mb-3"><label class="form-label">MapTiler token</label>
+              <input class="form-control" id="c-mtok" value="${esc(CFG.mapTilerToken||'')}">
+              <span class="text-secondary" style="font-size:.8rem">map style token sent to apps via user/config</span></div>
+          </div></div>
+          <div class="card"><div class="card-body">
+            <h3 class="card-title">Access control</h3>
+            <div class="mb-3"><label class="form-check form-switch">
+              <input class="form-check-input" type="checkbox" id="c-reg" ${CFG.registrationOpen!==false?'checked':''}>
+              <span class="form-check-label">Registration open</span></label>
+              <span class="text-secondary" style="font-size:.8rem">when off, new signups are rejected</span></div>
+            <div class="mb-3"><label class="form-check form-switch">
+              <input class="form-check-input" type="checkbox" id="c-maint" ${CFG.maintenanceMode?'checked':''}>
+              <span class="form-check-label">Maintenance mode</span></label>
+              <span class="text-secondary" style="font-size:.8rem">only the admin panel responds</span></div>
+          </div></div>
+        </div>
+        <div class="col-lg-6">
+          <div class="card"><div class="card-body">
+            <h3 class="card-title">Plan limits — ${esc(p.planType||'free')}</h3>
+            ${num('groupsLimit','Groups per account')}
+            ${num('membersLimit','Members per group')}
+            ${num('devicesLimit','Devices per account')}
+            ${num('placesLimit','Places per group')}
+            ${num('privacyZonesLimit','Privacy zones per group')}
+            ${num('personalPlacesLimit','Personal places per account')}
+            ${num('paralinoIdsLimit','Personal codes per account')}
+            ${num('personalDevicesLimit','Personal devices per account')}
+            ${num('historyDaysLimit','Group history retention (days, -1 = unlimited)')}
+            ${num('personalHistoryDaysLimit','Personal history retention (days, -1 = unlimited)')}
+          </div></div>
+          <div class="card"><div class="card-body">
+            <h3 class="card-title">Features</h3>
+            ${chk('hasLocationRequests','Location requests')}
+            ${chk('hasOngoingRealtime','Ongoing realtime')}
+            ${chk('hasSharingAlerts','Sharing alerts')}
+            ${chk('hasLowBatteryAlerts','Low battery alerts')}
+            ${chk('hasPersonalSpace','Personal space')}
+          </div></div>
+        </div>
       </div>
-      <h3 class="sec" style="font:600 11px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--faint);margin:20px 0 6px">Plan limits</h3>
-      <div class="cfg">
-        ${num('groupsLimit','Group limit','maximum groups per account')}
-        ${num('membersLimit','Member limit','maximum members per group')}
-        ${num('devicesLimit','Device limit','maximum registered devices')}
-        ${num('placesLimit','Place limit','maximum group places')}
-        ${num('privacyZonesLimit','Privacy zone limit','maximum privacy zones')}
-        ${num('personalPlacesLimit','Personal place limit','maximum personal-space places')}
-        ${num('paralinoIdsLimit','Personal code limit','maximum active personal codes')}
-        ${num('personalDevicesLimit','Personal device limit','maximum personal devices')}
-        ${num('historyDaysLimit','History retention','days of group history (-1 = unlimited)')}
-        ${num('personalHistoryDaysLimit','Personal history retention','days of personal history (-1 = unlimited)')}
-      </div>
-      <h3 class="sec" style="font:600 11px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--faint);margin:20px 0 6px">Features</h3>
-      <div class="cfg">
-        ${chk('hasLocationRequests','Location requests')}
-        ${chk('hasOngoingRealtime','Ongoing realtime')}
-        ${chk('hasSharingAlerts','Sharing alerts')}
-        ${chk('hasLowBatteryAlerts','Low battery alerts')}
-        ${chk('hasPersonalSpace','Personal space')}
-      </div>
-      <div class="row" style="margin-top:16px"><button class="p" onclick="saveCfg()">Save configuration</button>
-      <span class="muted" style="font-size:12px">applies immediately — the app's /config reads these on next boot</span></div>`;
+      <div class="mt-3"><button class="btn btn-primary" onclick="saveCfg()">Save configuration</button>
+      <span class="text-secondary">applies immediately to all clients</span></div>`;
   },
 
   log: async () => {
     const lines = await j('log');
-    $('#pgtitle').textContent = 'Request Log';
-    $('#pgsub').textContent = SUBS.log;
-    $('#view').innerHTML = `<div class="logbox">${lines.map(l =>
-      `<div><span class="t">${esc(l.time.slice(11,19))}</span>${esc(l.text)}</div>`).join('') ||
-      '<span class="t">no requests logged yet</span>'}</div>
-      <div class="row" style="margin-top:10px"><button class="o" onclick="VIEWS.log()">Refresh</button></div>`;
+    $('#view').innerHTML = `<h2>Request log</h2>
+      <div class="card"><div class="card-body logbox" style="font-family:ui-monospace,monospace;font-size:.8rem;max-height:520px;overflow:auto">
+      ${lines.map(l=>`<div><span class="text-secondary">${esc(l.time.slice(11,19))}</span> ${esc(l.text)}</div>`).join('') ||
+      '<span class="text-secondary">no requests yet</span>'}</div></div>
+      <div class="mt-2"><button class="btn" onclick="VIEWS.log()">Refresh</button></div>`;
   },
 
   maint: async () => {
-    $('#pgtitle').textContent = 'Maintenance';
-    $('#pgsub').textContent = SUBS.maint;
-    $('#view').innerHTML = `
-      <div class="cfg">
-        <div class="cfg-row"><div><label>Purge expired data</label><div class="hint">deletes expired timed shares and sessions</div></div>
-          <button class="p" onclick="doPurge()">Run purge</button></div>
-        <div class="cfg-row"><div><label>Database backup</label><div class="hint">VACUUM INTO — written next to the database file</div></div>
-          <button class="p" onclick="doBackup()">Write backup</button></div>
-        <div class="cfg-row"><div><label>Revoke all sessions</label><div class="hint">every device must log in again</div></div>
-          <button class="d" onclick="revokeAll()">Revoke all</button></div>
-      </div>
-      <div class="note"><b>Backup files</b> are plain SQLite databases containing ciphertext and metadata. Store them securely.</div>`;
-  },
-
-  userDetail: async (id) => { const d = await j('user/detail?id='+id);
-    document.getElementById('udetail').innerHTML = `
-      <h3 class="sec" style="font:600 11px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--faint);margin:20px 0 6px">Account detail</h3>
-      <div class="strip">
-        <div class="stat"><div class="k">Registered</div><div class="v" style="font-size:13px">${esc(tr24(d.registered))}</div></div>
-        ${Object.entries(d).filter(([k])=>k!=='id'&&k!=='registered').map(([k,v])=>
-          `<div class="stat"><div class="k">${esc(k)}</div><div class="v">${v}</div></div>`).join('')}
+    $('#view').innerHTML = `<h2>Maintenance</h2>
+      <div class="row row-cards">
+        <div class="col-md-4"><div class="card"><div class="card-body">
+          <h3 class="card-title">Purge expired data</h3>
+          <p class="text-secondary">Deletes expired timed shares and sessions.</p>
+          <button class="btn btn-primary" onclick="doPurge()">Run purge</button>
+        </div></div></div>
+        <div class="col-md-4"><div class="card"><div class="card-body">
+          <h3 class="card-title">Database backup</h3>
+          <p class="text-secondary">VACUUM INTO — written next to the database file.</p>
+          <button class="btn btn-primary" onclick="doBackup()">Write backup</button>
+        </div></div></div>
+        <div class="col-md-4"><div class="card"><div class="card-body">
+          <h3 class="card-title">Session control</h3>
+          <p class="text-secondary">Every device must log in again.</p>
+          <button class="btn btn-danger" onclick="revokeAll()">Revoke all sessions</button>
+        </div></div></div>
       </div>`;
   },
 
+  userDetail: async (id) => { const d = await j('user/detail?id='+id);
+    document.getElementById('ud').innerHTML = `<h3 class="mt-3">Account detail</h3>
+      <div class="row row-cards">${Object.entries(d).filter(([k])=>k!=='id'&&k!=='registered').map(([k,v])=>
+        `<div class="col-4"><div class="card"><div class="card-body py-2">
+          <div class="subheader">${esc(k)}</div><div class="h3 mb-0">${v}</div>
+        </div></div></div>`).join('')}</div>`;
+    document.getElementById('ud').scrollIntoView({behavior:'smooth'});
+  },
+
   groupDetail: async (id) => { const d = await j('group/detail?id='+id);
-    document.getElementById('gdetail').innerHTML = `
-      <h3 class="sec" style="font:600 11px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--faint);margin:20px 0 6px">Group detail</h3>
-      <div class="strip">${Object.entries(d).filter(([k])=>k!=='id').map(([k,v])=>
-        `<div class="stat"><div class="k">${esc(k)}</div><div class="v">${Array.isArray(v)?v.length:'—'}</div></div>`).join('')}</div>
-      <p class="muted mono" style="font-size:11px">${esc(JSON.stringify(d))}</p>`;
+    document.getElementById('gd').innerHTML = `<h3 class="mt-3">Group detail</h3>
+      <div class="row row-cards">${Object.entries(d).filter(([k])=>k!=='id').map(([k,v])=>
+        `<div class="col-4"><div class="card"><div class="card-body py-2">
+          <div class="subheader">${esc(k)}</div><div class="h3 mb-0">${Array.isArray(v)?v.length:'—'}</div>
+        </div></div></div>`).join('')}</div>`;
+    document.getElementById('gd').scrollIntoView({behavior:'smooth'});
   },
 };
 
-let CFG = null;
 async function load(){
-  const t = document.querySelector('#tabs button.on')?.dataset.t || 'status';
-  const titles = {status:'Overview'};
-  document.getElementById('pgtitle').textContent = t.charAt(0).toUpperCase()+t.slice(1);
-  document.getElementById('pgsub').textContent = SUBS[t] || '';
-  try { await VIEWS[t](); } catch(e) { if (e.message !== 'unauthorized') flash(false, e.message); }
+  const t = document.querySelector('#tabs .active')?.dataset.t || 'status';
+  document.getElementById('pgt') && 0;
+  try { await V[t](); } catch(e) { if (e.message !== 'unauthorized') flash(false, e.message); }
 }
 function saveCfg(){
   const p = CFG.plans[0] || {};
@@ -348,13 +302,17 @@ function saveCfg(){
   ['hasLocationRequests','hasOngoingRealtime','hasSharingAlerts','hasLowBatteryAlerts','hasPersonalSpace']
     .forEach(k => { const el = document.getElementById('p-'+k); if (el) p[k] = el.checked; });
   CFG.emailEnabled = document.getElementById('c-mail').checked;
+  CFG.registrationOpen = document.getElementById('c-reg').checked;
+  CFG.maintenanceMode = document.getElementById('c-maint').checked;
   CFG.sessionTTLDays = parseInt(document.getElementById('c-ttl').value)||90;
   CFG.photonURL = document.getElementById('c-photo').value;
+  CFG.mapTilerToken = document.getElementById('c-mtok').value;
   j('config', {method:'POST', body:JSON.stringify(CFG)})
-    .then(()=>flash(true,'Configuration saved — applied immediately'))
+    .then(()=>flash(true,'Configuration saved — applied to all clients immediately'))
     .catch(e=>flash(false,e.message));
 }
 async function revoke(id){ await j('users/revoke', {method:'POST', body:JSON.stringify({userId:id})}); flash(true,'Sessions revoked'); load(); }
+async function revokeOne(uid){ await j('users/revoke', {method:'POST', body:JSON.stringify({userId:uid})}); flash(true,'Session revoked'); load(); }
 async function delUser(id){ if(!confirm('Delete this account? All its data is cascaded.')) return;
   await j('users/delete', {method:'POST', body:JSON.stringify({userId:id})}); flash(true,'Account deleted'); load(); }
 async function delGroup(id){ if(!confirm('Delete this group? Full cascade.')) return;
@@ -365,16 +323,16 @@ async function revokeAll(){ if(!confirm('Revoke ALL sessions? Every device must 
 async function doPurge(){ const r = await j('purge', {method:'POST'}); flash(true,'Purged '+r.shares+' shares, '+r.sessions+' sessions'); }
 async function doBackup(){ const r = await j('backup', {method:'POST'}); flash(true,'Backup written: '+r.file); }
 
-function userDetail(id){ VIEWS.userDetail(id); }
-function groupDetail(id){ VIEWS.groupDetail(id); }
+function uDetail(id){ V.userDetail(id); }
+function gDetail(id){ V.groupDetail(id); }
 
 document.getElementById('tabs').addEventListener('click', e => {
-  if (e.target.tagName !== 'BUTTON') return;
-  document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('on', b===e.target));
+  if (e.target.tagName !== 'A') return;
+  document.querySelectorAll('#tabs .nav-link').forEach(a=>a.classList.toggle('active', a===e.target));
   load();
 });
-setInterval(()=>{ const n = document.getElementById('now');
-  if (n) n.textContent = new Date().toISOString().slice(0,19)+'Z'; }, 1000);
+setInterval(()=>{ const c = document.getElementById('clock');
+  if (c) c.textContent = new Date().toISOString().slice(0,19)+'Z'; }, 1000);
 
 api('health').then(()=>load()).catch(()=>{});
 </script>

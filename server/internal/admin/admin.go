@@ -78,7 +78,11 @@ func (a *Admin) Mux() http.Handler {
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("GET /admin", a.page)
-	mux.HandleFunc("GET /admin/", a.guard(a.api)) // dispatcher below
+	// static assets (CSS/JS) are unguarded — no secrets in them; the API
+	// routes below carry the token guard
+	mux.HandleFunc("GET /admin/tabler.css", a.staticFile)
+	mux.HandleFunc("GET /admin/tabler.js", a.staticFile)
+	mux.HandleFunc("GET /admin/", a.guard(a.api)) // unknown paths → 404
 	mux.HandleFunc("GET /admin/api/health", a.guard(a.health))
 	mux.HandleFunc("GET /admin/api/stats", a.guard(a.stats))
 	mux.HandleFunc("GET /admin/api/users", a.guard(a.users))
@@ -127,6 +131,30 @@ func (a *Admin) page(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	_, _ = w.Write(data)
+}
+
+// staticFile — serves vendored CSS/JS/assets from the embedded FS.
+func (a *Admin) staticFile(w http.ResponseWriter, r *http.Request) {
+	name := strings.TrimPrefix(r.URL.Path, "/admin/")
+	if strings.Contains(name, "..") || name == "" {
+		http.NotFound(w, r)
+		return
+	}
+	data, err := staticFS.ReadFile("static/" + name)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	switch {
+	case strings.HasSuffix(name, ".css"):
+		w.Header().Set("Content-Type", "text/css; charset=utf-8")
+	case strings.HasSuffix(name, ".js"):
+		w.Header().Set("Content-Type", "application/javascript")
+	default:
+		w.Header().Set("Content-Type", "application/octet-stream")
+	}
+	w.Header().Set("Cache-Control", "public, max-age=86400")
 	_, _ = w.Write(data)
 }
 

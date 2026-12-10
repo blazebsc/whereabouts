@@ -4,11 +4,11 @@ package httpapi
 
 import (
 	"crypto/rand"
-	"time"
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/blazebsc/whereabouts/server/internal/store"
 )
@@ -39,6 +39,17 @@ func (s *Server) handleTimedShareCreate(w http.ResponseWriter, r *http.Request) 
 	if expiresAt == "" {
 		Fail(w, http.StatusBadRequest, "validation_error", "Missing expiresAt")
 		return
+	}
+	// panel-configurable cap on share duration
+	if s.Admin != nil && s.Admin.Config != nil {
+		if maxH := s.Admin.Config.Get().MaxShareHours; maxH > 0 {
+			if t, err := time.Parse(time.RFC3339, expiresAt); err == nil {
+				if time.Until(t) > time.Duration(maxH)*time.Hour {
+					Fail(w, http.StatusBadRequest, "validation_error", "Share duration exceeds the server limit")
+					return
+				}
+			}
+		}
 	}
 
 	// lazy purge of expired shares

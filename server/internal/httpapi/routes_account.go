@@ -40,26 +40,30 @@ func userJSON(id, email, name, prefs string) map[string]any {
 
 func sessionJSON(id, userID, secret string, expiry time.Time) map[string]any {
 	return map[string]any{
-		"$id":            id,
-		"userId":         userID,
-		"expire":         expiry.Format("2006-01-02T15:04:05.000Z"),
-		"provider":       "email",
-		"providerUid":    "",
-		"secret":         secret,
-		"current":        true,
-		"factors":        []any{"email"},
-		"osName":         "Android",
-		"clientName":     "Whereabouts",
-		"deviceName":     "",
-		"ip":             "",
-		"countryCode":    "--",
-		"$createdAt":     nowUTC(),
-		"$updatedAt":     nowUTC(),
+		"$id":         id,
+		"userId":      userID,
+		"expire":      expiry.Format("2006-01-02T15:04:05.000Z"),
+		"provider":    "email",
+		"providerUid": "",
+		"secret":      secret,
+		"current":     true,
+		"factors":     []any{"email"},
+		"osName":      "Android",
+		"clientName":  "Whereabouts",
+		"deviceName":  "",
+		"ip":          "",
+		"countryCode": "--",
+		"$createdAt":  nowUTC(),
+		"$updatedAt":  nowUTC(),
 	}
 }
 
 // POST /account — create user. Body: {userId?, email, password (= loginKey), name}
 func (s *Server) handleAccountCreate(w http.ResponseWriter, r *http.Request) {
+	if s.Admin != nil && s.Admin.Config != nil && !s.Admin.Config.Get().RegistrationOpen {
+		Fail(w, http.StatusForbidden, "registration_closed", "New account registration is disabled")
+		return
+	}
 	var body struct {
 		UserID   string `json:"userId"`
 		Email    string `json:"email"`

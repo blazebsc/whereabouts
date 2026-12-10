@@ -39,10 +39,10 @@ func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 	// users table and verify with VerifyLoginKey. Foundation milestone.
 	token, expiry := s.Sessions.Create(body.Email, body.Email)
 	OK(w, map[string]any{
-		"userId":         body.Email, // replaced by the real user id once the users table is wired
-		"email":          body.Email,
-		"sessionToken":   token,
-		"sessionExpiry":  expiry.Format(time.RFC3339),
+		"userId":        body.Email, // replaced by the real user id once the users table is wired
+		"email":         body.Email,
+		"sessionToken":  token,
+		"sessionExpiry": expiry.Format(time.RFC3339),
 	})
 }
 

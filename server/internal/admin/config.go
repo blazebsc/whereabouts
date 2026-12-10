@@ -35,18 +35,28 @@ type PlanConfig struct {
 
 // Settings — everything the panel edits.
 type Settings struct {
-	EmailEnabled   bool         `json:"emailEnabled"`
-	SessionTTLDays int          `json:"sessionTTLDays"`
-	PhotonURL      string       `json:"photonURL"`
-	Plans          []PlanConfig `json:"plans"`
+	EmailEnabled        bool         `json:"emailEnabled"`
+	RegistrationOpen    bool         `json:"registrationOpen"`
+	MaintenanceMode     bool         `json:"maintenanceMode"`
+	SessionTTLDays      int          `json:"sessionTTLDays"`
+	PhotonURL           string       `json:"photonURL"`
+	MapTilerToken       string       `json:"mapTilerToken"`
+	MaxShareHours       int          `json:"maxShareHours"`
+	HistoryUploadJitter int          `json:"historyUploadJitter"`
+	Plans               []PlanConfig `json:"plans"`
 }
 
 // defaults — the values the server shipped with.
 func defaults() Settings {
 	return Settings{
-		EmailEnabled:   true,
-		SessionTTLDays: 90,
-		PhotonURL:      "https://photon.komoot.io",
+		EmailEnabled:        true,
+		RegistrationOpen:    true,
+		MaintenanceMode:     false,
+		SessionTTLDays:      90,
+		PhotonURL:           "https://photon.komoot.io",
+		MapTilerToken:       "",
+		MaxShareHours:       72,
+		HistoryUploadJitter: 20,
 		Plans: []PlanConfig{{
 			PlanType:                   "free",
 			GroupsLimit:                999999,
@@ -85,15 +95,21 @@ func LoadConfig(db *sql.DB) *ConfigStore {
 		var s Settings
 		if json.Unmarshal([]byte(blob), &s) == nil {
 			// merge over defaults so new fields survive old rows
-			d := defaults()
-			if s.EmailEnabled != d.EmailEnabled {
-				c.val.EmailEnabled = s.EmailEnabled
-			}
+			c.val.EmailEnabled = s.EmailEnabled
+			c.val.RegistrationOpen = s.RegistrationOpen
+			c.val.MaintenanceMode = s.MaintenanceMode
 			if s.SessionTTLDays > 0 {
 				c.val.SessionTTLDays = s.SessionTTLDays
 			}
 			if s.PhotonURL != "" {
 				c.val.PhotonURL = s.PhotonURL
+			}
+			c.val.MapTilerToken = s.MapTilerToken
+			if s.MaxShareHours > 0 {
+				c.val.MaxShareHours = s.MaxShareHours
+			}
+			if s.HistoryUploadJitter >= 0 {
+				c.val.HistoryUploadJitter = s.HistoryUploadJitter
 			}
 			if len(s.Plans) > 0 {
 				c.val.Plans = s.Plans
@@ -114,6 +130,9 @@ func (c *ConfigStore) Get() Settings {
 func (c *ConfigStore) Save(db *sql.DB, s Settings) error {
 	if s.SessionTTLDays < 1 || s.SessionTTLDays > 3650 {
 		return errBadConfig("sessionTTLDays must be 1..3650")
+	}
+	if s.MaxShareHours < 1 || s.MaxShareHours > 8760 {
+		return errBadConfig("maxShareHours must be 1..8760")
 	}
 	if len(s.Plans) == 0 {
 		return errBadConfig("at least one plan is required")
