@@ -153,8 +153,8 @@ func (d *DocStore) Create(table, docID string, data map[string]any) (map[string]
 	if rc, _ := d.Registry.Columns(table); len(rc) == 0 {
 		slog.Error("registry empty for table", "table", table)
 	}
-	cols = append(cols, "$id")
-	vals = append(vals, docID)
+	cols = append(cols, "$id", "$createdAt", "$updatedAt")
+	vals = append(vals, docID, timeNowUTC(), timeNowUTC())
 
 	ph := make([]string, len(cols))
 	for i := range ph {
@@ -355,3 +355,6 @@ func timeNowUTC() string {
 func timeNowUTCString() string {
 	return time.Now().UTC().Format("2006-01-02T15:04:05.000Z")
 }
+
+// NowUTCString is the exported form used by handlers building timestamps.
+func NowUTCString() string { return timeNowUTCString() }

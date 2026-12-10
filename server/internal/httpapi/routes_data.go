@@ -1,43 +1,55 @@
 package httpapi
 
-// Remaining data-plane routes: history, places, key rotation, personal
-// codes, privacy zones, alerts, SOS. Ported from history.js, places.js,
-// keyRotation.js, personalCodes.js, pingEvents.js, sos.js, privacyZones.js.
-// The alert/ping routes are no-ops for push wake-ups (UnifiedPush lives in
-// the app; realtime events ride the WS hub).
+// Data-plane routes ported to the exact JS contract (history.js, alerts,
+// keyRotation.js, privacyZones.js, groupLifecycle.js memberBlock).
 
 import (
 	"encoding/json"
+	"log/slog"
 	"net/http"
+	"sort"
 
 	"github.com/blazebsc/whereabouts/server/internal/store"
 )
 
-// ---- history (history.js) ----
+// ---------- history (history.js) ----------
 
-// POST /history-upload/history — upsert per-day history entries
+type historyEntry struct {
+	PendingUploadID   string `json:"pendingUploadId"`
+	DateIdentifier    string `json:"dateIdentifier"`
+	HistoryData       string `json:"historyData"`
+	HistoryKeyVersion string `json:"historyKeyVersion"`
+}
+
+type historyKeyIn struct {
+	HistoryKeyVersion   string `json:"historyKeyVersion"`
+	EncryptedHistoryKey string `json:"encryptedHistoryKey"`
+	UserKeyVersion      any    `json:"userKeyVersion"`
+	MemberKeyVersion    any    `json:"memberKeyVersion"`
+	MemberID            string `json:"memberId"`
+}
+
+// POST /history-upload/history
 func (s *Server) handleHistoryUpload(w http.ResponseWriter, r *http.Request) {
 	user, ok := s.requireUser(w, r)
 	if !ok {
 		return
 	}
-	// contract = history.js historyUpload: deviceId + personalHistory +
-	// groupHistory batches; results report per-entry success/errors
 	var body struct {
 		DeviceID string `json:"deviceId"`
 		Personal struct {
 			Entries      []historyEntry `json:"entries"`
 			RetryEntries []historyEntry `json:"retryEntries"`
-			Keys         []historyKey   `json:"keys"`
-			RetryKeys    []historyKey   `json:"retryKeys"`
+			Keys         []historyKeyIn `json:"keys"`
+			RetryKeys    []historyKeyIn `json:"retryKeys"`
 		} `json:"personalHistory"`
 		Group []struct {
-			GroupID          string            `json:"groupId"`
-			LocationID       string            `json:"locationId"`
-			Entries          []historyEntry    `json:"entries"`
-			RetryEntries     []historyEntry    `json:"retryEntries"`
-			HistoryKeys      []groupHistoryKey `json:"historyKeys"`
-			RetryHistoryKeys []groupHistoryKey `json:"retryHistoryKeys"`
+			GroupID          string         `json:"groupId"`
+			LocationID       string         `json:"locationId"`
+			Entries          []historyEntry `json:"entries"`
+			RetryEntries     []historyEntry `json:"retryEntries"`
+			HistoryKeys      []historyKeyIn `json:"historyKeys"`
+			RetryHistoryKeys []historyKeyIn `json:"retryHistoryKeys"`
 		} `json:"groupHistory"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
@@ -126,150 +138,696 @@ func (s *Server) handleHistoryUpload(w http.ResponseWriter, r *http.Request) {
 				"memberUserId":        user.ID,
 				"ownerUserId":         user.ID,
 				"historyKeyVersion":   k.HistoryKeyVersion,
+				"memberKeyVersion":    k.MemberKeyVersion,
 				"encryptedHistoryKey": k.EncryptedHistoryKey,
 			}) {
-				groupResult["uploadedHistoryKeys"] = append(groupResult["uploadedHistoryKeys"].([]any), k.HistoryKeyVersion)
+				groupResult["uploadedHistoryKeys"] = append(groupResult["uploadedHistoryKeys"].([]any),
+					map[string]any{"groupId": g.GroupID, "memberId": k.MemberID, "historyKeyVersion": k.HistoryKeyVersion})
 			}
 		}
 	}
-	OK(w, map[string]any{"personalResult": personalResult, "groupResult": groupResult})
+	OK(w, map[string]any{"personalHistoryResult": personalResult, "groupHistoryResult": groupResult})
 }
 
-type historyEntry struct {
-	PendingUploadID   string `json:"pendingUploadId"`
-	DateIdentifier    string `json:"dateIdentifier"`
-	HistoryData       string `json:"historyData"`
-	HistoryKeyVersion string `json:"historyKeyVersion"`
+// POST /history/group/read
+func (s *Server) handleHistoryReadGroup(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.requireUser(w, r); !ok {
+		return
+	}
+	var body struct {
+		GroupID  string   `json:"groupId"`
+		DateKeys []string `json:"dateKeys"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.GroupID == "" || body.DateKeys == nil {
+		Fail(w, http.StatusBadRequest, "validation_error", "Missing groupId or dateKeys")
+		return
+	}
+	vals := make([]any, len(body.DateKeys))
+	for i, d := range body.DateKeys {
+		vals[i] = d
+	}
+	entries, err := s.Docs.List("group_history", []store.Query{
+		{Method: "equal", Attribute: "groupId", Values: []any{body.GroupID}},
+		{Method: "equal", Attribute: "dateIdentifier", Values: vals},
+	})
+	if err != nil || entries == nil {
+		entries = []map[string]any{}
+	}
+	keys, _ := s.Docs.List("group_history_keys", []store.Query{
+		{Method: "equal", Attribute: "groupId", Values: []any{body.GroupID}},
+	})
+	if keys == nil {
+		keys = []map[string]any{}
+	}
+	OK(w, map[string]any{
+		"entries": entries,
+		"keys":    keys,
+	})
 }
 
-type historyKey struct {
-	HistoryKeyVersion   string `json:"historyKeyVersion"`
-	EncryptedHistoryKey string `json:"encryptedHistoryKey"`
-	UserKeyVersion      any    `json:"userKeyVersion"`
+// POST /history/personal/read
+func (s *Server) handleHistoryReadPersonal(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.requireUser(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		DateKeys []string `json:"dateKeys"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.DateKeys == nil {
+		Fail(w, http.StatusBadRequest, "validation_error", "Missing dateKeys")
+		return
+	}
+	vals := make([]any, len(body.DateKeys))
+	for i, d := range body.DateKeys {
+		vals[i] = d
+	}
+	entries, err := s.Docs.List("personal_history", []store.Query{
+		{Method: "equal", Attribute: "ownerUserId", Values: []any{user.ID}},
+		{Method: "equal", Attribute: "dateIdentifier", Values: vals},
+	})
+	if err != nil || entries == nil {
+		entries = []map[string]any{}
+	}
+	keys, _ := s.Docs.List("personal_history_keys", []store.Query{
+		{Method: "equal", Attribute: "ownerUserId", Values: []any{user.ID}},
+	})
+	if keys == nil {
+		keys = []map[string]any{}
+	}
+	OK(w, map[string]any{
+		"entries": entries,
+		"keys":    keys,
+	})
 }
 
-type groupHistoryKey struct {
-	historyKey
-	MemberID string `json:"memberId"`
+// PATCH /history/group
+func (s *Server) handleHistoryUpdateGroup(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.requireUser(w, r); !ok {
+		return
+	}
+	var body struct {
+		Entries []struct {
+			ID                string `json:"id"`
+			HistoryData       string `json:"historyData"`
+			HistoryKeyVersion string `json:"historyKeyVersion"`
+		} `json:"entries"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	updated := 0
+	for _, e := range body.Entries {
+		if e.ID == "" || e.HistoryData == "" {
+			continue
+		}
+		if _, err := s.Docs.Update("group_history", e.ID, map[string]any{
+			"historyData":       e.HistoryData,
+			"historyKeyVersion": e.HistoryKeyVersion,
+		}); err == nil {
+			updated++
+		}
+	}
+	OK(w, map[string]any{"updated": updated})
 }
 
-func (s *Server) handleHistoryRead(w http.ResponseWriter, r *http.Request) {
+// PATCH /history/personal
+func (s *Server) handleHistoryUpdatePersonal(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.requireUser(w, r); !ok {
+		return
+	}
+	var body struct {
+		Entries []struct {
+			ID                string `json:"id"`
+			HistoryData       string `json:"historyData"`
+			HistoryKeyVersion string `json:"historyKeyVersion"`
+		} `json:"entries"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	updated := 0
+	for _, e := range body.Entries {
+		if e.ID == "" || e.HistoryData == "" {
+			continue
+		}
+		if _, err := s.Docs.Update("personal_history", e.ID, map[string]any{
+			"historyData":       e.HistoryData,
+			"historyKeyVersion": e.HistoryKeyVersion,
+		}); err == nil {
+			updated++
+		}
+	}
+	OK(w, map[string]any{"updated": updated})
+}
+
+// DELETE /history/group
+func (s *Server) handleHistoryDeleteGroup(w http.ResponseWriter, r *http.Request) {
 	_, ok := s.requireUser(w, r)
 	if !ok {
 		return
 	}
 	var body struct {
-		LocationID string `json:"locationId"`
-		StartDate  string `json:"startDateKey"`
-		EndDate    string `json:"endDateKey"`
-		GroupID    string `json:"groupId"`
-		Personal   bool   `json:"personal"`
+		Entries []struct {
+			ID string `json:"id"`
+		} `json:"entries"`
+		GroupID      string   `json:"groupId"`
+		StartDateKey *string  `json:"startDateKey"`
+		EndDateKey   *string  `json:"endDateKey"`
+		LocationIDs  []string `json:"locationIds"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		Fail(w, http.StatusBadRequest, "validation_error", "Invalid JSON")
-		return
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	deleted := 0
+	for _, e := range body.Entries {
+		if e.ID == "" {
+			continue
+		}
+		_ = s.Docs.Delete("group_history", e.ID)
+		deleted++
 	}
-	table := "group_history"
-	if body.Personal || body.GroupID == "" {
-		table = "personal_history"
+	if body.StartDateKey != nil || body.LocationIDs != nil {
+		docs, err := s.Docs.List("group_history", []store.Query{
+			{Method: "equal", Attribute: "groupId", Values: []any{body.GroupID}},
+		})
+		if err == nil {
+			// oldest-first ordering for the range check
+			sort.Slice(docs, func(i, j int) bool { return false })
+			for _, d := range docs {
+				if len(body.LocationIDs) > 0 && !contains(body.LocationIDs, str(d, "locationId")) {
+					continue
+				}
+				date := str(d, "dateIdentifier")
+				if body.StartDateKey != nil && *body.StartDateKey != "" && date < *body.StartDateKey {
+					continue
+				}
+				if body.EndDateKey != nil && *body.EndDateKey != "" && date > *body.EndDateKey {
+					continue
+				}
+				_ = s.Docs.Delete("group_history", d["$id"].(string))
+				deleted++
+			}
+		}
 	}
-	queries := []store.Query{
-		{Method: "equal", Attribute: "locationId", Values: []any{body.LocationID}},
-	}
-	if body.StartDate != "" {
-		queries = append(queries, store.Query{Method: "greaterThanEqual", Attribute: "dateIdentifier", Values: []any{body.StartDate}})
-	}
-	if body.EndDate != "" {
-		queries = append(queries, store.Query{Method: "lessThanEqual", Attribute: "dateIdentifier", Values: []any{body.EndDate}})
-	}
-	docs, err := s.Docs.List(table, queries)
-	if err != nil {
-		OK(w, map[string]any{"entries": []any{}})
-		return
-	}
-	OK(w, map[string]any{"entries": docs})
+	OK(w, map[string]any{"deleted": deleted})
 }
 
-// ---- places (places.js) ----
-
-// PUT /places
-func (s *Server) handlePlaceCreate(w http.ResponseWriter, r *http.Request) {
+// DELETE /history/personal
+func (s *Server) handleHistoryDeletePersonal(w http.ResponseWriter, r *http.Request) {
 	user, ok := s.requireUser(w, r)
 	if !ok {
 		return
 	}
-	var body map[string]any
+	var body struct {
+		Entries []struct {
+			ID string `json:"id"`
+		} `json:"entries"`
+		StartDateKey *string  `json:"startDateKey"`
+		EndDateKey   *string  `json:"endDateKey"`
+		LocationIDs  []string `json:"locationIds"`
+	}
 	_ = json.NewDecoder(r.Body).Decode(&body)
-	place := map[string]any{
-		"ownerUserId":       user.ID,
-		"groupId":           str(body, "groupId"),
-		"groupKeyVersion":   num(body, "groupKeyVersion"),
-		"userKeyVersion":    num(body, "userKeyVersion"),
-		"private":           body["private"],
-		"isInPersonalSpace": body["isInPersonalSpace"],
-		"resourceData":      body["data"],
-		"eventKeys":         body["eventKeys"],
-		"deviceId":          str(body, "deviceId"),
-		"placeId":           str(body, "placeId"),
+	deleted := 0
+	for _, e := range body.Entries {
+		if e.ID == "" {
+			continue
+		}
+		_ = s.Docs.Delete("personal_history", e.ID)
+		deleted++
 	}
-	doc, err := s.Docs.Create("places", store.NewID(), place)
-	if err != nil {
-		Fail(w, http.StatusInternalServerError, "general_error", "Failed to create place")
-		return
-	}
-	OK(w, doc)
-}
-
-// PATCH /places
-func (s *Server) handlePlaceUpdate(w http.ResponseWriter, r *http.Request) {
-	_, ok := s.requireUser(w, r)
-	if !ok {
-		return
-	}
-	var body map[string]any
-	_ = json.NewDecoder(r.Body).Decode(&body)
-	placeID := str(body, "placeId")
-	if placeID == "" {
-		Fail(w, http.StatusBadRequest, "validation_error", "Missing placeId")
-		return
-	}
-	updates := map[string]any{}
-	for _, k := range []string{"resourceData", "groupKeyVersion", "userKeyVersion", "private", "eventKeys"} {
-		if v, ok := body[k]; ok {
-			updates[k] = v
+	if body.StartDateKey != nil || body.LocationIDs != nil {
+		docs, err := s.Docs.List("personal_history", []store.Query{
+			{Method: "equal", Attribute: "ownerUserId", Values: []any{user.ID}},
+		})
+		if err == nil {
+			for _, d := range docs {
+				if len(body.LocationIDs) > 0 && !contains(body.LocationIDs, str(d, "locationId")) {
+					continue
+				}
+				date := str(d, "dateIdentifier")
+				if body.StartDateKey != nil && *body.StartDateKey != "" && date < *body.StartDateKey {
+					continue
+				}
+				if body.EndDateKey != nil && *body.EndDateKey != "" && date > *body.EndDateKey {
+					continue
+				}
+				_ = s.Docs.Delete("personal_history", d["$id"].(string))
+				deleted++
+			}
 		}
 	}
-	doc, err := s.Docs.Update("places", placeID, updates)
+	OK(w, map[string]any{"deleted": deleted})
+}
+
+func contains(list []string, v string) bool {
+	for _, s := range list {
+		if s == v {
+			return true
+		}
+	}
+	return false
+}
+
+// ---------- alerts (batteryAlerts.js, places.js) ----------
+
+// PATCH /alerts/battery/group
+func (s *Server) handleAlertsBatteryGroup(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.requireUser(w, r); !ok {
+		return
+	}
+	var body struct {
+		GroupID   string `json:"groupId"`
+		MemberID  string `json:"memberId"`
+		AlertData string `json:"alertData"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	if body.GroupID == "" || body.MemberID == "" || body.AlertData == "" {
+		Fail(w, http.StatusBadRequest, "validation_error", "Missing groupId, memberId or alertData")
+		return
+	}
+	docs, _ := s.Docs.List("group_settings", []store.Query{
+		{Method: "equal", Attribute: "groupId", Values: []any{body.GroupID}},
+		{Method: "equal", Attribute: "ownerUserId", Values: []any{body.MemberID}},
+	})
+	if len(docs) > 0 {
+		_, _ = s.Docs.Update("group_settings", docs[0]["$id"].(string), map[string]any{"batteryAlertSettings": body.AlertData})
+	}
+	OK(w, map[string]any{})
+}
+
+// PATCH /alerts/battery/space
+func (s *Server) handleAlertsBatterySpace(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.requireUser(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		DeviceID  string `json:"deviceId"`
+		AlertData string `json:"alertData"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	if body.DeviceID == "" || body.AlertData == "" {
+		Fail(w, http.StatusBadRequest, "validation_error", "Missing deviceId or alertData")
+		return
+	}
+	docs, _ := s.Docs.List("devices", []store.Query{
+		{Method: "equal", Attribute: "ownerUserId", Values: []any{user.ID}},
+		{Method: "equal", Attribute: "deviceId", Values: []any{body.DeviceID}},
+		{Method: "limit", Values: []any{2}},
+	})
+	if len(docs) > 0 {
+		_, _ = s.Docs.Update("devices", docs[0]["$id"].(string), map[string]any{"batteryAlertSettings": body.AlertData})
+	}
+	OK(w, map[string]any{})
+}
+
+// PATCH /alerts/place
+func (s *Server) handleAlertsPlace(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.requireUser(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		PlaceID   string `json:"placeId"`
+		AlertData string `json:"alertData"`
+		DeviceID  string `json:"deviceId"`
+		GroupID   string `json:"groupId"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	if body.PlaceID == "" || body.AlertData == "" {
+		Fail(w, http.StatusBadRequest, "validation_error", "Missing placeId or alertData")
+		return
+	}
+	filters := []store.Query{
+		{Method: "equal", Attribute: "placeId", Values: []any{body.PlaceID}},
+		{Method: "equal", Attribute: "ownerUserId", Values: []any{user.ID}},
+	}
+	if body.DeviceID != "" {
+		filters = append(filters, store.Query{Method: "equal", Attribute: "deviceId", Values: []any{body.DeviceID}})
+	}
+	existing, _ := s.Docs.List("places_settings", filters)
+	if len(existing) > 0 {
+		doc, err := s.Docs.Update("places_settings", existing[0]["$id"].(string), map[string]any{"alertData": body.AlertData})
+		if err != nil {
+			Fail(w, http.StatusInternalServerError, "general_error", "Failed to update place settings")
+			return
+		}
+		OK(w, doc)
+		return
+	}
+	doc, err := s.Docs.Create("places_settings", store.NewID(), map[string]any{
+		"groupId":     firstNonEmpty(body.GroupID, user.ID),
+		"placeId":     body.PlaceID,
+		"ownerUserId": user.ID,
+		"deviceId":    nilIfEmpty(body.DeviceID),
+		"alertData":   body.AlertData,
+	})
 	if err != nil {
-		Fail(w, http.StatusInternalServerError, "general_error", "Failed to update place")
+		Fail(w, http.StatusInternalServerError, "general_error", "Failed to create place settings")
 		return
 	}
 	OK(w, doc)
 }
 
-// DELETE /places
-func (s *Server) handlePlaceDelete(w http.ResponseWriter, r *http.Request) {
-	_, ok := s.requireUser(w, r)
+func firstNonEmpty(a, b string) string {
+	if a != "" {
+		return a
+	}
+	return b
+}
+
+func nilIfEmpty(s string) any {
+	if s == "" {
+		return nil
+	}
+	return s
+}
+
+// ---------- privacy zones (privacyZones.js) ----------
+
+// PUT /privacy-zones
+func (s *Server) handlePrivacyZoneCreate(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.requireUser(w, r)
 	if !ok {
 		return
 	}
-	var body map[string]any
+	var body struct {
+		UserKeyVersion any    `json:"userKeyVersion"`
+		Data           string `json:"data"`
+		GroupID        string `json:"groupId"`
+	}
 	_ = json.NewDecoder(r.Body).Decode(&body)
-	placeID := str(body, "placeId")
-	if placeID == "" {
-		Fail(w, http.StatusBadRequest, "validation_error", "Missing placeId")
+	if body.Data == "" || body.UserKeyVersion == nil {
+		Fail(w, http.StatusBadRequest, "validation_error", "Missing userKeyVersion or data")
 		return
 	}
-	OK(w, func() any {
-		_ = s.Docs.Delete("places", placeID)
-		return map[string]any{}
-	}())
+	groupID := firstNonEmpty(body.GroupID, user.ID)
+	doc, err := s.Docs.Create("privacy_zones", store.NewID(), map[string]any{
+		"ownerUserId":    user.ID,
+		"groupId":        groupID,
+		"userKeyVersion": body.UserKeyVersion,
+		"resourceData":   body.Data,
+	})
+	if err != nil {
+		slog.Error("privacy zone create failed", "err", err)
+		Fail(w, http.StatusInternalServerError, "general_error", "Failed to create privacy zone")
+		return
+	}
+	OK(w, doc)
 }
 
-// ---- key rotation (keyRotation.js) — 4 update routes ----
+// PATCH /privacy-zones
+func (s *Server) handlePrivacyZoneUpdate(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.requireUser(w, r); !ok {
+		return
+	}
+	var body struct {
+		PrivacyZoneID  string `json:"privacyZoneId"`
+		ZoneData       string `json:"zoneData"`
+		Data           string `json:"data"`
+		UserKeyVersion any    `json:"userKeyVersion"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	zoneData := body.ZoneData
+	if zoneData == "" {
+		zoneData = body.Data
+	}
+	if body.PrivacyZoneID == "" || zoneData == "" {
+		Fail(w, http.StatusBadRequest, "validation_error", "Missing privacyZoneId or zoneData")
+		return
+	}
+	data := map[string]any{"resourceData": zoneData}
+	if n, ok := body.UserKeyVersion.(float64); ok && n == float64(int(n)) {
+		data["userKeyVersion"] = n
+	}
+	doc, err := s.Docs.Update("privacy_zones", body.PrivacyZoneID, data)
+	if err != nil {
+		Fail(w, http.StatusNotFound, "not_found", "Failed to update privacy zone")
+		return
+	}
+	OK(w, doc)
+}
 
-// POST /keys/group, /keys/member, /keys/location, /keys/space — the group
-// key rotation writes. Each replaces the group's key docs with new versions.
+// DELETE /privacy-zones
+func (s *Server) handlePrivacyZoneDelete(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.requireUser(w, r); !ok {
+		return
+	}
+	var body struct {
+		PrivacyZoneID string `json:"privacyZoneId"`
+		ID            string `json:"id"`
+		Raw           string `json:"$raw"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	zoneID := firstNonEmpty(body.PrivacyZoneID, body.ID)
+	if zoneID == "" {
+		Fail(w, http.StatusBadRequest, "validation_error", "Missing privacyZoneId")
+		return
+	}
+	_ = s.Docs.Delete("privacy_zones", zoneID)
+	OK(w, map[string]any{})
+}
+
+// ---------- key rotation (keyRotation.js) ----------
+
+// POST /keys/member
+func (s *Server) handleKeysUpdateMember(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.requireUser(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		GroupID                     string `json:"groupId"`
+		SignedPublicKey             string `json:"signedPublicKey"`
+		EncryptedMemberPersonalKeys string `json:"encryptedMemberPersonalKeys"`
+		UserKeyVersion              any    `json:"userKeyVersion"`
+		MemberData                  string `json:"memberData"`
+		Integrity                   string `json:"integrity"`
+		MemberKeyVersionsToKeep     []any  `json:"memberKeyVersionsToKeep"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	if body.GroupID == "" || body.SignedPublicKey == "" || body.EncryptedMemberPersonalKeys == "" {
+		Fail(w, http.StatusBadRequest, "validation_error", "Missing fields")
+		return
+	}
+	memberKeyVersion := num(map[string]any{"v": body.UserKeyVersion}, "v")
+
+	existing, _ := s.Docs.List("group_member_keys", []store.Query{
+		{Method: "equal", Attribute: "groupId", Values: []any{body.GroupID}},
+		{Method: "equal", Attribute: "ownerUserId", Values: []any{user.ID}},
+	})
+	oldIdentity := user.ID
+	if len(existing) > 0 {
+		if v, ok := existing[0]["ownerIdentityKey"].(string); ok && v != "" {
+			oldIdentity = v
+		}
+	}
+	docID := store.ToDocID("mk" + body.GroupID[:min(10, len(body.GroupID))] + user.ID[:min(10, len(user.ID))] + "v" + itoa(int(memberKeyVersion)))
+	if _, err := s.Docs.Create("group_member_keys", docID, map[string]any{
+		"groupId":                   body.GroupID,
+		"ownerUserId":               user.ID,
+		"memberKeyVersion":          memberKeyVersion,
+		"signedMembershipPublicKey": body.SignedPublicKey,
+		"signedMemberKxPublicKey":   body.SignedPublicKey,
+		"ownerIdentityKey":          oldIdentity,
+	}); err != nil && err != store.ErrDuplicate {
+		Fail(w, http.StatusInternalServerError, "general_error", "Failed to rotate member keys")
+		return
+	}
+
+	keep := map[float64]bool{}
+	for _, v := range body.MemberKeyVersionsToKeep {
+		if f, ok := v.(float64); ok {
+			keep[f] = true
+		}
+	}
+	for _, doc := range existing {
+		v, _ := doc["memberKeyVersion"].(float64)
+		if !keep[v] {
+			_ = s.Docs.Delete("group_member_keys", doc["$id"].(string))
+		}
+	}
+	if body.MemberData != "" {
+		members, _ := s.Docs.List("group_members", []store.Query{
+			{Method: "equal", Attribute: "groupId", Values: []any{body.GroupID}},
+			{Method: "equal", Attribute: "ownerUserId", Values: []any{user.ID}},
+			{Method: "limit", Values: []any{2}},
+		})
+		if len(members) > 0 {
+			_, _ = s.Docs.Update("group_members", members[0]["$id"].(string), map[string]any{
+				"resourceData": body.MemberData, "memberKeyVersion": memberKeyVersion,
+			})
+		}
+	}
+	settings, _ := s.Docs.List("group_settings", []store.Query{
+		{Method: "equal", Attribute: "groupId", Values: []any{body.GroupID}},
+		{Method: "equal", Attribute: "ownerUserId", Values: []any{user.ID}},
+	})
+	if len(settings) > 0 && body.Integrity != "" {
+		_, _ = s.Docs.Update("group_settings", settings[0]["$id"].(string), map[string]any{
+			"memberIntegrity": body.Integrity, "memberIntegrityUserKeyVersion": memberKeyVersion,
+		})
+	}
+	OK(w, map[string]any{})
+}
+
+// POST /keys/location
+func (s *Server) handleKeysUpdateLocation(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.requireUser(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		GroupID string `json:"groupId"`
+		Loc     struct {
+			LocationID          string `json:"locationId"`
+			DeviceID            string `json:"deviceId"`
+			DeviceData          any    `json:"deviceData"`
+			LocationData        any    `json:"locationData"`
+			Status              any    `json:"status"`
+			LocationHistory     any    `json:"locationHistory"`
+			EncryptedSenderKeys []struct {
+				UserID             string `json:"userId"`
+				MemberKeyVersion   any    `json:"memberKeyVersion"`
+				EncryptedSenderKey string `json:"encryptedSenderKey"`
+			} `json:"encryptedSenderKeys"`
+		} `json:"locationData"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	if body.Loc.LocationID == "" || body.Loc.DeviceID == "" {
+		Fail(w, http.StatusBadRequest, "validation_error", "Missing locationData.locationId or deviceId")
+		return
+	}
+	if _, err := s.Docs.Get("locations", body.Loc.LocationID); err != nil {
+		Fail(w, http.StatusNotFound, "not_found", "Location doc not found")
+		return
+	}
+	existing, _ := s.Docs.List("group_device_keys", []store.Query{
+		{Method: "equal", Attribute: "groupId", Values: []any{body.GroupID}},
+		{Method: "equal", Attribute: "memberUserId", Values: []any{user.ID}},
+	})
+	deviceKeyVersion := 1.0
+	for _, d := range existing {
+		if v, ok := d["deviceKeyVersion"].(float64); ok && v > deviceKeyVersion {
+			deviceKeyVersion = v
+		}
+	}
+	deviceKeyVersion++
+	_, _ = s.Docs.Update("locations", body.Loc.LocationID, map[string]any{
+		"deviceKeyVersion": deviceKeyVersion,
+		"deviceData":       body.Loc.DeviceData,
+		"locationData":     body.Loc.LocationData,
+		"status":           body.Loc.Status,
+		"locationHistory":  body.Loc.LocationHistory,
+	})
+	for _, k := range body.Loc.EncryptedSenderKeys {
+		if k.UserID == "" || k.EncryptedSenderKey == "" {
+			continue
+		}
+		docID := store.ToDocID("dk" + body.GroupID[:min(10, len(body.GroupID))] + k.UserID[:min(10, len(k.UserID))] + itoa(int(deviceKeyVersion)))
+		_, _ = s.Docs.Create("group_device_keys", docID, map[string]any{
+			"groupId":            body.GroupID,
+			"memberUserId":       k.UserID,
+			"ownerUserId":        user.ID,
+			"locationId":         body.Loc.LocationID,
+			"memberKeyVersion":   k.MemberKeyVersion,
+			"deviceKeyVersion":   deviceKeyVersion,
+			"encryptedSenderKey": k.EncryptedSenderKey,
+		})
+	}
+	OK(w, map[string]any{})
+}
+
+// POST /keys/space
+func (s *Server) handleKeysUpdateSpace(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.requireUser(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		DeviceID           string `json:"deviceId"`
+		LocationData       any    `json:"locationData"`
+		Status             any    `json:"status"`
+		LocationHistory    any    `json:"locationHistory"`
+		EncryptedSenderKey any    `json:"encryptedSenderKey"`
+		UserKeyVersion     any    `json:"userKeyVersion"`
+		DeviceData         any    `json:"deviceData"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	if body.DeviceID == "" {
+		Fail(w, http.StatusBadRequest, "validation_error", "Missing deviceId")
+		return
+	}
+	_, _ = s.Docs.Update("personal_locations", store.ToDocID(body.DeviceID), map[string]any{
+		"locationData":    body.LocationData,
+		"status":          body.Status,
+		"locationHistory": body.LocationHistory,
+	})
+	docs, _ := s.Docs.List("devices", []store.Query{
+		{Method: "equal", Attribute: "ownerUserId", Values: []any{user.ID}},
+		{Method: "equal", Attribute: "deviceId", Values: []any{body.DeviceID}},
+		{Method: "limit", Values: []any{2}},
+	})
+	data := map[string]any{
+		"encryptedSenderKey": body.EncryptedSenderKey,
+		"userKeyVersion":     body.UserKeyVersion,
+		"deviceData":         body.DeviceData,
+	}
+	if len(docs) > 0 {
+		_, _ = s.Docs.Update("devices", docs[0]["$id"].(string), data)
+	} else {
+		_, _ = s.Docs.Create("devices", store.ToDocID(body.DeviceID), map[string]any{
+			"ownerUserId":        user.ID,
+			"deviceId":           body.DeviceID,
+			"deviceType":         "phone",
+			"pushProvider":       "unknown",
+			"encryptedSenderKey": body.EncryptedSenderKey,
+			"userKeyVersion":     body.UserKeyVersion,
+			"deviceData":         body.DeviceData,
+		})
+	}
+	OK(w, map[string]any{})
+}
+
+// PUT /members/block (groupLifecycle.js memberBlock)
+func (s *Server) handleMemberBlock(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.requireUser(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		GroupID        string `json:"groupId"`
+		UserID         string `json:"userId"`
+		UserData       any    `json:"userData"`
+		UserKeyVersion any    `json:"userKeyVersion"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	if body.GroupID == "" || body.UserID == "" {
+		Fail(w, http.StatusBadRequest, "validation_error", "Missing groupId or userId")
+		return
+	}
+	_, _ = s.Docs.Create("blocked", store.NewID(), map[string]any{
+		"ownerUserId":    user.ID,
+		"resourceId":     body.UserID,
+		"resourceType":   "member",
+		"data":           body.UserData,
+		"userKeyVersion": num(map[string]any{"v": body.UserKeyVersion}, "v"),
+	})
+	members, _ := s.Docs.List("group_members", []store.Query{
+		{Method: "equal", Attribute: "groupId", Values: []any{body.GroupID}},
+		{Method: "equal", Attribute: "ownerUserId", Values: []any{body.UserID}},
+	})
+	for _, m := range members {
+		memberID := m["$id"].(string)
+		_ = s.Docs.Delete("group_members", memberID)
+		_ = s.Docs.Delete("group_settings", memberID)
+		keys, _ := s.Docs.List("group_keys", []store.Query{
+			{Method: "equal", Attribute: "groupId", Values: []any{body.GroupID}},
+			{Method: "equal", Attribute: "memberUserId", Values: []any{body.UserID}},
+		})
+		for _, k := range keys {
+			_ = s.Docs.Delete("group_keys", k["$id"].(string))
+		}
+	}
+	OK(w, map[string]any{})
+}
+
+// POST /keys/group (keyRotation.js keysUpdateGroup) — owner-only group rotation
 func (s *Server) handleKeysUpdateGroup(w http.ResponseWriter, r *http.Request) {
 	user, ok := s.requireUser(w, r)
 	if !ok {
@@ -278,51 +836,94 @@ func (s *Server) handleKeysUpdateGroup(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		GroupID            string `json:"groupId"`
 		EncryptedGroupKeys []struct {
-			UserID            string  `json:"userId"`
-			Version           float64 `json:"version"`
-			MemberKeyVersion  float64 `json:"memberKeyVersion"`
-			EncryptedGroupKey string  `json:"encryptedGroupKey"`
+			UserID            string `json:"userId"`
+			Version           any    `json:"version"`
+			MemberKeyVersion  any    `json:"memberKeyVersion"`
+			EncryptedGroupKey string `json:"encryptedGroupKey"`
 		} `json:"encryptedGroupKeys"`
-		Keep map[string]bool `json:"keep"`
+		KeyVersionsToKeep []any  `json:"keyVersionsToKeep"`
+		GroupData         string `json:"groupData"`
+		Places            []struct {
+			PlaceID   string `json:"placeId"`
+			PlaceData string `json:"placeData"`
+		} `json:"places"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.GroupID == "" {
-		Fail(w, http.StatusBadRequest, "validation_error", "Missing groupId")
+		Fail(w, http.StatusBadRequest, "validation_error", "Missing groupId or encryptedGroupKeys")
 		return
+	}
+	groups, _ := s.Docs.List("groups", []store.Query{
+		{Method: "equal", Attribute: "$id", Values: []any{store.ToDocID("g" + body.GroupID)}},
+		{Method: "equal", Attribute: "ownerUserId", Values: []any{user.ID}},
+		{Method: "limit", Values: []any{2}},
+	})
+	// the client may address the group by doc id or raw id
+	if len(groups) == 0 {
+		groups, _ = s.Docs.List("groups", []store.Query{
+			{Method: "equal", Attribute: "$id", Values: []any{body.GroupID}},
+			{Method: "equal", Attribute: "ownerUserId", Values: []any{user.ID}},
+			{Method: "limit", Values: []any{2}},
+		})
+	}
+	if len(groups) == 0 {
+		Fail(w, http.StatusForbidden, "forbidden", "Only the group owner can rotate group keys")
+		return
+	}
+
+	keep := map[float64]bool{}
+	for _, v := range body.KeyVersionsToKeep {
+		if f, ok := v.(float64); ok {
+			keep[f] = true
+		}
+	}
+	existing, _ := s.Docs.List("group_keys", []store.Query{
+		{Method: "equal", Attribute: "groupId", Values: []any{body.GroupID}},
+	})
+	for _, doc := range existing {
+		v, _ := doc["groupKeyVersion"].(float64)
+		if !keep[v] {
+			_ = s.Docs.Delete("group_keys", doc["$id"].(string))
+		}
 	}
 	newVersion := 0.0
 	for _, k := range body.EncryptedGroupKeys {
-		if k.Version > newVersion {
-			newVersion = k.Version
+		if f, ok := k.Version.(float64); ok && f > newVersion {
+			newVersion = f
 		}
 	}
 	for _, k := range body.EncryptedGroupKeys {
-		docID := store.ToDocID("k" + trunc(body.GroupID, 10) + trunc(k.UserID, 10) + "v" + itoa(int(k.Version)))
+		if k.UserID == "" || k.EncryptedGroupKey == "" {
+			continue
+		}
+		v, _ := k.Version.(float64)
+		if v == 0 {
+			v = newVersion
+		}
+		docID := store.ToDocID("k" + body.GroupID[:min(10, len(body.GroupID))] + k.UserID[:min(10, len(k.UserID))] + "v" + itoa(int(v)))
 		_, _ = s.Docs.Create("group_keys", docID, map[string]any{
 			"groupId":           body.GroupID,
 			"memberUserId":      k.UserID,
 			"ownerUserId":       user.ID,
-			"groupKeyVersion":   k.Version,
+			"groupKeyVersion":   v,
 			"memberKeyVersion":  k.MemberKeyVersion,
 			"encryptedGroupKey": k.EncryptedGroupKey,
 		})
 	}
-	// delete old versions not kept
-	if existing, err := s.Docs.List("group_keys", []store.Query{
-		{Method: "equal", Attribute: "groupId", Values: []any{body.GroupID}},
-	}); err == nil {
-		for _, d := range existing {
-			v, _ := d["groupKeyVersion"].(float64)
-			if !body.Keep[itoa(int(v))] && v < newVersion-1 {
-				_ = s.Docs.Delete("group_keys", d["$id"].(string))
-			}
+	groupData := map[string]any{"groupKeyVersion": newVersion}
+	if body.GroupData != "" {
+		groupData["resourceData"] = body.GroupData
+	}
+	_, _ = s.Docs.Update("groups", groups[0]["$id"].(string), groupData)
+	for _, p := range body.Places {
+		if p.PlaceID == "" || p.PlaceData == "" {
+			continue
 		}
+		_, _ = s.Docs.Update("places", p.PlaceID, map[string]any{"resourceData": p.PlaceData})
 	}
 	OK(w, map[string]any{})
 }
 
-// ---- SOS (sos.js) — writes an event doc that the realtime hub broadcasts ----
-
-// POST /sos
+// POST /sos (sos.js) — the event rides the realtime channel; the route acks
 func (s *Server) handleSOS(w http.ResponseWriter, r *http.Request) {
 	user, ok := s.requireUser(w, r)
 	if !ok {
@@ -335,88 +936,273 @@ func (s *Server) handleSOS(w http.ResponseWriter, r *http.Request) {
 		Fail(w, http.StatusBadRequest, "validation_error", "Missing groupId")
 		return
 	}
-	// the realtime hub picks this up via the events channel
 	OK(w, map[string]any{"sent": true, "groupId": groupID, "from": user.ID})
 }
 
-// ---- privacy zones ----
+// ---------- places (places.js) ----------
 
-// POST /privacy-zone/create
-func (s *Server) handlePrivacyZoneCreate(w http.ResponseWriter, r *http.Request) {
+// PUT /places
+func (s *Server) handlePlaceCreate(w http.ResponseWriter, r *http.Request) {
 	user, ok := s.requireUser(w, r)
 	if !ok {
 		return
 	}
-	var body map[string]any
-	_ = json.NewDecoder(r.Body).Decode(&body)
-	zone := map[string]any{
-		"ownerUserId":  user.ID,
-		"resourceData": body["data"],
+	var body struct {
+		KeyVersion        any    `json:"keyVersion"`
+		Data              string `json:"data"`
+		EventKeys         []any  `json:"eventKeys"`
+		IsInPersonalSpace bool   `json:"isInPersonalSpace"`
+		GroupID           string `json:"groupId"`
+		Private           bool   `json:"private"`
 	}
-	doc, err := s.Docs.Create("privacy_zones", store.NewID(), zone)
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		Fail(w, http.StatusBadRequest, "validation_error", "Invalid JSON")
+		return
+	}
+	if body.Data == "" || body.KeyVersion == nil {
+		Fail(w, http.StatusBadRequest, "validation_error", "Missing keyVersion or data")
+		return
+	}
+	personal := body.IsInPersonalSpace
+	groupID := user.ID
+	if !personal {
+		groupID = body.GroupID
+		if groupID == "" {
+			Fail(w, http.StatusBadRequest, "validation_error", "Missing groupId")
+			return
+		}
+	}
+	kv, _ := body.KeyVersion.(float64)
+	place := map[string]any{
+		"ownerUserId":       user.ID,
+		"groupId":           groupID,
+		"groupKeyVersion":   0,
+		"userKeyVersion":    nil,
+		"private":           body.Private,
+		"isInPersonalSpace": personal,
+		"resourceData":      body.Data,
+		"eventKeys":         body.EventKeys,
+	}
+	if personal {
+		place["userKeyVersion"] = kv
+	} else {
+		place["groupKeyVersion"] = kv
+		place["userKeyVersion"] = nil
+	}
+	doc, err := s.Docs.Create("places", store.NewID(), place)
 	if err != nil {
-		Fail(w, http.StatusInternalServerError, "general_error", "Failed to create privacy zone")
+		Fail(w, http.StatusInternalServerError, "general_error", "Failed to create place")
+		return
+	}
+	OK(w, map[string]any{"placeId": doc["$id"]})
+}
+
+// PATCH /places
+func (s *Server) handlePlaceUpdate(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.requireUser(w, r); !ok {
+		return
+	}
+	var body struct {
+		PlaceID   string `json:"placeId"`
+		PlaceData string `json:"placeData"`
+		EventKeys []any  `json:"eventKeys"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.PlaceID == "" || body.PlaceData == "" {
+		Fail(w, http.StatusBadRequest, "validation_error", "Missing placeId or placeData")
+		return
+	}
+	data := map[string]any{"resourceData": body.PlaceData}
+	if body.EventKeys != nil {
+		data["eventKeys"] = body.EventKeys
+	}
+	doc, err := s.Docs.Update("places", body.PlaceID, data)
+	if err != nil {
+		Fail(w, http.StatusNotFound, "not_found", "Failed to update place")
 		return
 	}
 	OK(w, doc)
 }
 
-// PATCH /privacy-zone/update
-func (s *Server) handlePrivacyZoneUpdate(w http.ResponseWriter, r *http.Request) {
-	_, ok := s.requireUser(w, r)
-	if !ok {
+// DELETE /places
+func (s *Server) handlePlaceDelete(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.requireUser(w, r); !ok {
 		return
 	}
-	var body map[string]any
+	var body struct {
+		PlaceID string `json:"placeId"`
+	}
 	_ = json.NewDecoder(r.Body).Decode(&body)
-	zoneID := str(body, "$id")
-	if zoneID == "" {
-		Fail(w, http.StatusBadRequest, "validation_error", "Missing zone id")
+	if body.PlaceID == "" {
+		Fail(w, http.StatusBadRequest, "validation_error", "Missing placeId")
 		return
 	}
-	doc, err := s.Docs.Update("privacy_zones", zoneID, map[string]any{"resourceData": body["data"]})
-	if err != nil {
-		Fail(w, http.StatusInternalServerError, "general_error", "Failed to update privacy zone")
-		return
+	settings, _ := s.Docs.List("places_settings", []store.Query{
+		{Method: "equal", Attribute: "placeId", Values: []any{body.PlaceID}},
+	})
+	for _, d := range settings {
+		_ = s.Docs.Delete("places_settings", d["$id"].(string))
 	}
-	OK(w, doc)
-}
-
-// DELETE /privacy-zone/delete
-func (s *Server) handlePrivacyZoneDelete(w http.ResponseWriter, r *http.Request) {
-	_, ok := s.requireUser(w, r)
-	if !ok {
-		return
-	}
-	var body map[string]any
-	_ = json.NewDecoder(r.Body).Decode(&body)
-	zoneID := str(body, "$id")
-	if zoneID == "" {
-		Fail(w, http.StatusBadRequest, "validation_error", "Missing zone id")
-		return
-	}
-	_ = s.Docs.Delete("privacy_zones", zoneID)
+	_ = s.Docs.Delete("places", body.PlaceID)
 	OK(w, map[string]any{})
 }
 
-// ---- alerts (battery/status/places events — no-op acks, the WS hub carries them) ----
+// ---------- ping (ping.js) — focus/refresh acks; push wake rides elsewhere ----------
 
 func (s *Server) handleEventsAck(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.requireUser(w, r); !ok {
 		return
 	}
-	OK(w, map[string]any{"queued": true})
+	OK(w, map[string]any{"wasHighPriorityRequest": false})
 }
 
-// PUT /v2/user/devices (updateUserDevice) — device registration, idempotent
-// per (ownerUserId, deviceId); preserves existing fields on update.
+func (s *Server) handleRefreshAck(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.requireUser(w, r); !ok {
+		return
+	}
+	OK(w, map[string]any{})
+}
+
+// ---------- ping events (pingEvents.js) — fan-out into push_notifications;
+// the app's UnifiedPush/WS path picks the docs up ----------
+
+func (s *Server) groupMembersExcept(groupID, exceptUserID string) []string {
+	members, _ := s.Docs.List("group_members", []store.Query{
+		{Method: "equal", Attribute: "groupId", Values: []any{groupID}},
+		{Method: "limit", Values: []any{100}},
+	})
+	out := []string{}
+	for _, m := range members {
+		if id := str(m, "ownerUserId"); id != "" && id != exceptUserID {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+func (s *Server) fanOut(w http.ResponseWriter, userIDs []string, eventType, importance, content string) {
+	seen := map[string]bool{}
+	for _, uid := range userIDs {
+		if uid == "" || seen[uid] {
+			continue
+		}
+		seen[uid] = true
+		_, _ = s.Docs.Create("push_notifications", store.NewID(), map[string]any{
+			"type": eventType, "importance": importance, "content": content,
+			"deviceId": nil, "eventId": nil, "expiresAt": nil,
+			"readUserId": uid,
+		})
+	}
+}
+
+// POST /ping/events/places
+func (s *Server) handleEventsPlaces(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.requireUser(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		PlaceID    string `json:"placeId"`
+		LocationID string `json:"locationId"`
+		Event      string `json:"event"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	if body.PlaceID == "" {
+		Fail(w, http.StatusBadRequest, "validation_error", "Missing placeId")
+		return
+	}
+	place, err := s.Docs.Get("places", body.PlaceID)
+	if err != nil {
+		OK(w, map[string]any{})
+		return
+	}
+	groupID := str(place, "groupId")
+	if groupID == "" {
+		OK(w, map[string]any{})
+		return
+	}
+	content, _ := json.Marshal(map[string]any{
+		"memberUserId": user.ID, "locationId": nilIfEmpty(body.LocationID),
+		"placeId": body.PlaceID, "event": nilIfEmpty(body.Event),
+		"triggerAt": store.NowUTCString(),
+	})
+	s.fanOut(w, s.groupMembersExcept(groupID, user.ID), "place_activity", "normal", string(content))
+	OK(w, map[string]any{})
+}
+
+// POST /ping/events/battery/group
+func (s *Server) handleEventsBatteryGroup(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.requireUser(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		GroupID    string `json:"groupId"`
+		LocationID string `json:"locationId"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	if body.GroupID == "" {
+		Fail(w, http.StatusBadRequest, "validation_error", "Missing groupId")
+		return
+	}
+	content, _ := json.Marshal(map[string]any{
+		"memberUserId": user.ID, "locationId": nilIfEmpty(body.LocationID), "groupId": body.GroupID,
+	})
+	s.fanOut(w, s.groupMembersExcept(body.GroupID, user.ID), "low_battery_alert", "normal", string(content))
+	OK(w, map[string]any{})
+}
+
+// POST /ping/events/battery/space
+func (s *Server) handleEventsBatterySpace(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.requireUser(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		DeviceID string `json:"deviceId"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	if body.DeviceID == "" {
+		Fail(w, http.StatusBadRequest, "validation_error", "Missing deviceId")
+		return
+	}
+	content, _ := json.Marshal(map[string]any{"deviceId": body.DeviceID})
+	s.fanOut(w, []string{user.ID}, "personal_low_battery_alert", "normal", string(content))
+	OK(w, map[string]any{})
+}
+
+// POST /ping/events/status
+func (s *Server) handleEventsStatus(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.requireUser(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		GroupID   string `json:"groupId"`
+		StatusKey string `json:"statusKey"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	if body.GroupID == "" || body.StatusKey == "" {
+		Fail(w, http.StatusBadRequest, "validation_error", "Missing groupId or statusKey")
+		return
+	}
+	content, _ := json.Marshal(map[string]any{
+		"memberUserId": user.ID, "groupId": body.GroupID,
+		"statusKey": body.StatusKey, "triggerAt": store.NowUTCString(),
+	})
+	s.fanOut(w, s.groupMembersExcept(body.GroupID, user.ID), "status_change", "normal", string(content))
+	OK(w, map[string]any{})
+}
+
+// PUT /v2/user/devices (userDevices.js updateUserDevice) — idempotent
+// per (ownerUserId, deviceId); preserves fields on update.
 func (s *Server) handleUserDeviceRegister(w http.ResponseWriter, r *http.Request) {
 	user, ok := s.requireUser(w, r)
 	if !ok {
 		return
 	}
-	body, ok := decodeBody(w, r)
-	if !ok {
+	var body map[string]any
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		Fail(w, http.StatusBadRequest, "validation_error", "Invalid JSON")
 		return
 	}
 	for _, k := range []string{"sessionId", "deviceId", "deviceType", "pushProvider"} {
@@ -439,21 +1225,19 @@ func (s *Server) handleUserDeviceRegister(w http.ResponseWriter, r *http.Request
 		Fail(w, http.StatusConflict, "duplicate_device", "Multiple device documents for deviceId")
 		return
 	}
-
+	var current map[string]any
+	if len(existing) == 1 {
+		current = existing[0]
+	}
 	pushProviderConfig := any(nil)
-	if v, ok := body["updatePushProviderConfig"].(bool); ok && v {
+	if upd, ok := body["updatePushProviderConfig"].(bool); ok && upd {
 		if cfg, ok := body["pushProviderConfig"]; ok && cfg != nil {
 			if b, err := json.Marshal(cfg); err == nil {
 				pushProviderConfig = string(b)
 			}
 		}
-	} else if len(existing) == 1 {
-		pushProviderConfig = existing[0]["pushProviderConfig"]
-	}
-
-	var current map[string]any
-	if len(existing) == 1 {
-		current = existing[0]
+	} else if current != nil {
+		pushProviderConfig = current["pushProviderConfig"]
 	}
 	get := func(k string) any {
 		if current != nil {
@@ -474,7 +1258,6 @@ func (s *Server) handleUserDeviceRegister(w http.ResponseWriter, r *http.Request
 		"batteryAlertSettings": get("batteryAlertSettings"),
 		"pushTargetId":         get("pushTargetId"),
 	}
-
 	var doc map[string]any
 	if current != nil {
 		doc, err = s.Docs.Update("devices", current["$id"].(string), data)

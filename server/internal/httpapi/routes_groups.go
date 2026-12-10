@@ -6,6 +6,7 @@ package httpapi
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 
 	"github.com/blazebsc/whereabouts/server/internal/store"
 )
@@ -105,8 +106,8 @@ func (s *Server) handleAccountChangeEmail(w http.ResponseWriter, r *http.Request
 	var body struct {
 		Email string `json:"email"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Email == "" {
-		Fail(w, http.StatusBadRequest, "validation_error", "Missing email")
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || !strings.Contains(body.Email, "@") {
+		Fail(w, http.StatusBadRequest, "validation_error", "Missing or invalid email")
 		return
 	}
 	if _, err := s.DB.Exec(`UPDATE "users" SET "email" = ? WHERE "$id" = ?`, body.Email, userID); err != nil {
@@ -138,13 +139,126 @@ func (s *Server) handleUserDeviceUpdate(w http.ResponseWriter, r *http.Request) 
 	OK(w, map[string]any{})
 }
 
-// POST /user/reset (accountReset) — wipe account data, keep the account
+// POST /user/reset (accountReset.js) — persists next-version keys, removes old
 func (s *Server) handleAccountReset(w http.ResponseWriter, r *http.Request) {
-	userID, ok := s.requireUser(w, r)
+	user, ok := s.requireUser(w, r)
 	if !ok {
 		return
 	}
-	// wipe user-key material so the next login generates fresh keys
-	_, _ = s.DB.Exec(`DELETE FROM "user_keys" WHERE "ownerUserId" = ?`, userID)
+	var body map[string]any
+	_ = json.NewDecoder(r.Body).Decode(&body)
+
+	existing, _ := s.Docs.List("user_keys", []store.Query{
+		{Method: "equal", Attribute: "ownerUserId", Values: []any{user.ID}},
+		{Method: "orderDesc", Attribute: "userKeyVersion"},
+		{Method: "limit", Values: []any{100}},
+	})
+	nextVersion := 0.0
+	if len(existing) > 0 {
+		if v, ok := existing[0]["userKeyVersion"].(float64); ok {
+			nextVersion = v + 1
+		}
+	}
+
+	if enc, ok := body["encryptedSymmetricKey"].(string); ok && enc != "" {
+		data := map[string]any{
+			"ownerUserId":           user.ID,
+			"encryptedSymmetricKey": enc,
+			"encryptedPrivateKey":   body["encryptedPrivateKey"],
+			"encryptedPublicKey":    body["encryptedPublicKey"],
+			"publicKey":             body["publicKey"],
+			"oldMasterKeys":         nil,
+			"loginSalt":             firstNonEmpty(str(body, "loginSalt"), ""),
+			"dataSalt":              body["dataSalt"],
+			"loginAlg":              body["loginAlg"],
+			"dataAlg":               str(body, "dataAlg"),
+			"schemeVersion":         firstNonEmpty(str(body, "schemeVersion"), "2.0"),
+			"userKeyVersion":        nextVersion,
+		}
+		if la, ok := body["loginAlg"].(map[string]any); ok {
+			if b, err := json.Marshal(la); err == nil {
+				data["loginAlg"] = string(b)
+			}
+		}
+		docID := store.ToDocID("k" + user.ID + itoa(int(nextVersion)))
+		if _, err := s.Docs.Create("user_keys", docID, data); err != nil && err != store.ErrDuplicate {
+			OK(w, map[string]any{}) // non-fatal: recovery continues client-side
+			return
+		}
+	}
+	for _, doc := range existing {
+		_ = s.Docs.Delete("user_keys", doc["$id"].(string))
+	}
+	OK(w, map[string]any{})
+}
+
+// DELETE /user (account.js accountDelete) — cascade wipe + account removal
+func (s *Server) handleAccountDelete(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.requireUser(w, r)
+	if !ok {
+		return
+	}
+	owned := [][2]string{
+		{"group_members", "ownerUserId"}, {"group_settings", "ownerUserId"},
+		{"group_keys", "memberUserId"}, {"group_member_keys", "ownerUserId"},
+		{"personal_group_keys", "ownerUserId"}, {"personal_locations", "ownerUserId"},
+		{"personal_history", "ownerUserId"}, {"personal_history_keys", "ownerUserId"},
+		{"personal_ids", "ownerUserId"}, {"personal_id_keys", "ownerUserId"},
+		{"blocked", "ownerUserId"}, {"places", "ownerUserId"},
+		{"places_settings", "ownerUserId"}, {"privacy_zones", "ownerUserId"},
+		{"devices", "ownerUserId"}, {"user_keys", "ownerUserId"},
+	}
+	wiped := int64(0)
+	for _, spec := range owned {
+		docs, err := s.Docs.List(spec[0], []store.Query{
+			{Method: "equal", Attribute: spec[1], Values: []any{user.ID}},
+		})
+		if err != nil {
+			continue
+		}
+		for _, d := range docs {
+			_ = s.Docs.Delete(spec[0], d["$id"].(string))
+			wiped++
+		}
+	}
+	for _, col := range []string{"locations", "group_history"} {
+		docs, err := s.Docs.List(col, []store.Query{
+			{Method: "equal", Attribute: "memberUserId", Values: []any{user.ID}},
+		})
+		if err != nil {
+			continue
+		}
+		for _, d := range docs {
+			_ = s.Docs.Delete(col, d["$id"].(string))
+			wiped++
+		}
+	}
+	_, _ = s.DB.Exec(`DELETE FROM sessions WHERE "userId" = ?`, user.ID)
+	_, _ = s.DB.Exec(`DELETE FROM users WHERE "$id" = ?`, user.ID)
+	OK(w, map[string]any{})
+}
+
+// DELETE /user/devices (account.js userDeviceDelete)
+func (s *Server) handleUserDeviceDelete(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.requireUser(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		DeviceID string `json:"deviceId"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	if body.DeviceID == "" {
+		Fail(w, http.StatusBadRequest, "validation_error", "Missing deviceId")
+		return
+	}
+	docs, _ := s.Docs.List("devices", []store.Query{
+		{Method: "equal", Attribute: "ownerUserId", Values: []any{user.ID}},
+		{Method: "equal", Attribute: "deviceId", Values: []any{body.DeviceID}},
+		{Method: "limit", Values: []any{2}},
+	})
+	for _, d := range docs {
+		_ = s.Docs.Delete("devices", d["$id"].(string))
+	}
 	OK(w, map[string]any{})
 }

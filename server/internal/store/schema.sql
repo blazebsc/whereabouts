@@ -19,8 +19,8 @@ CREATE TABLE IF NOT EXISTS "user_keys" (
   "userKeyVersion" INTEGER NOT NULL,
   "encryptedContactEmail" TEXT,
 "$id" TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
-  "$createdAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S.%fZ','now')),
-  "$updatedAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S.%fZ','now'))
+  "$createdAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  "$updatedAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 
 CREATE TABLE IF NOT EXISTS "timed_shares" (
@@ -28,8 +28,8 @@ CREATE TABLE IF NOT EXISTS "timed_shares" (
   "payload" TEXT NOT NULL,
   "expiresAt" TEXT NOT NULL,
 "$id" TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
-  "$createdAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S.%fZ','now')),
-  "$updatedAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S.%fZ','now'))
+  "$createdAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  "$updatedAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 
 CREATE TABLE IF NOT EXISTS "plans" (
@@ -42,8 +42,8 @@ CREATE TABLE IF NOT EXISTS "plans" (
   "groupsLimitOverride" INTEGER,
   "provider" TEXT,
 "$id" TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
-  "$createdAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S.%fZ','now')),
-  "$updatedAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S.%fZ','now'))
+  "$createdAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  "$updatedAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 
 CREATE TABLE IF NOT EXISTS "devices" (
@@ -61,8 +61,8 @@ CREATE TABLE IF NOT EXISTS "devices" (
   "userKeyVersion" INTEGER,
   "batteryAlertSettings" TEXT,
 "$id" TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
-  "$createdAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S.%fZ','now')),
-  "$updatedAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S.%fZ','now'))
+  "$createdAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  "$updatedAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 
 CREATE TABLE IF NOT EXISTS "groups" (
@@ -77,8 +77,8 @@ CREATE TABLE IF NOT EXISTS "groups" (
   "provider" TEXT,
   "groupPlans" TEXT,
 "$id" TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
-  "$createdAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S.%fZ','now')),
-  "$updatedAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S.%fZ','now'))
+  "$createdAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  "$updatedAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 
 CREATE TABLE IF NOT EXISTS "group_members" (
@@ -91,8 +91,8 @@ CREATE TABLE IF NOT EXISTS "group_members" (
   "paralinoId" TEXT,
   "locationIds" TEXT,
 "$id" TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
-  "$createdAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S.%fZ','now')),
-  "$updatedAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S.%fZ','now'))
+  "$createdAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  "$updatedAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 
 CREATE TABLE IF NOT EXISTS "group_settings" (
@@ -104,8 +104,8 @@ CREATE TABLE IF NOT EXISTS "group_settings" (
   "groupIntegrityUserKeyVersion" INTEGER,
   "batteryAlertSettings" TEXT,
 "$id" TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
-  "$createdAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S.%fZ','now')),
-  "$updatedAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S.%fZ','now'))
+  "$createdAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  "$updatedAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 
 CREATE TABLE IF NOT EXISTS "locations" (
@@ -119,8 +119,8 @@ CREATE TABLE IF NOT EXISTS "locations" (
   "locationHistory" TEXT,
   "status" TEXT,
 "$id" TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
-  "$createdAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S.%fZ','now')),
-  "$updatedAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S.%fZ','now'))
+  "$createdAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  "$updatedAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 
 CREATE TABLE IF NOT EXISTS "personal_locations" (
@@ -129,8 +129,8 @@ CREATE TABLE IF NOT EXISTS "personal_locations" (
   "status" TEXT,
   "locationHistory" TEXT,
 "$id" TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
-  "$createdAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S.%fZ','now')),
-  "$updatedAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S.%fZ','now'))
+  "$createdAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  "$updatedAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 
 CREATE TABLE IF NOT EXISTS "personal_ids" (
@@ -140,8 +140,8 @@ CREATE TABLE IF NOT EXISTS "personal_ids" (
   "encryptedCodeUserData" TEXT,
   "userKeyVersion" INTEGER,
 "$id" TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
-  "$createdAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S.%fZ','now')),
-  "$updatedAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S.%fZ','now'))
+  "$createdAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  "$updatedAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 
 CREATE TABLE IF NOT EXISTS "personal_id_keys" (
@@ -152,8 +152,8 @@ CREATE TABLE IF NOT EXISTS "personal_id_keys" (
   "userKeyVersion" INTEGER,
   "encryptedCodeKeyData" TEXT,
 "$id" TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
-  "$createdAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S.%fZ','now')),
-  "$updatedAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S.%fZ','now'))
+  "$createdAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  "$updatedAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 
 CREATE TABLE IF NOT EXISTS "blocked" (
@@ -163,8 +163,8 @@ CREATE TABLE IF NOT EXISTS "blocked" (
   "data" TEXT,
   "userKeyVersion" INTEGER,
 "$id" TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
-  "$createdAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S.%fZ','now')),
-  "$updatedAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S.%fZ','now'))
+  "$createdAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  "$updatedAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 
 CREATE TABLE IF NOT EXISTS "push_notifications" (
@@ -175,16 +175,16 @@ CREATE TABLE IF NOT EXISTS "push_notifications" (
   "importance" TEXT NOT NULL,
   "content" TEXT,
 "$id" TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
-  "$createdAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S.%fZ','now')),
-  "$updatedAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S.%fZ','now'))
+  "$createdAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  "$updatedAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 
 CREATE TABLE IF NOT EXISTS "location_focus" (
   "ownerUserId" TEXT NOT NULL,
   "groupId" TEXT NOT NULL,
 "$id" TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
-  "$createdAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S.%fZ','now')),
-  "$updatedAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S.%fZ','now'))
+  "$createdAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  "$updatedAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 
 CREATE TABLE IF NOT EXISTS "personal_history" (
@@ -194,8 +194,8 @@ CREATE TABLE IF NOT EXISTS "personal_history" (
   "historyData" TEXT NOT NULL,
   "historyKeyVersion" TEXT,
 "$id" TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
-  "$createdAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S.%fZ','now')),
-  "$updatedAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S.%fZ','now'))
+  "$createdAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  "$updatedAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 
 CREATE TABLE IF NOT EXISTS "personal_history_keys" (
@@ -204,8 +204,8 @@ CREATE TABLE IF NOT EXISTS "personal_history_keys" (
   "userKeyVersion" INTEGER NOT NULL,
   "encryptedHistoryKey" TEXT NOT NULL,
 "$id" TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
-  "$createdAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S.%fZ','now')),
-  "$updatedAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S.%fZ','now'))
+  "$createdAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  "$updatedAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 
 CREATE TABLE IF NOT EXISTS "group_history" (
@@ -218,8 +218,8 @@ CREATE TABLE IF NOT EXISTS "group_history" (
   "historyData" TEXT NOT NULL,
   "historyKeyVersion" TEXT,
 "$id" TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
-  "$createdAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S.%fZ','now')),
-  "$updatedAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S.%fZ','now'))
+  "$createdAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  "$updatedAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 
 CREATE TABLE IF NOT EXISTS "group_history_keys" (
@@ -231,8 +231,8 @@ CREATE TABLE IF NOT EXISTS "group_history_keys" (
   "memberKeyVersion" INTEGER NOT NULL,
   "encryptedHistoryKey" TEXT NOT NULL,
 "$id" TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
-  "$createdAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S.%fZ','now')),
-  "$updatedAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S.%fZ','now'))
+  "$createdAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  "$updatedAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 
 CREATE TABLE IF NOT EXISTS "group_device_keys" (
@@ -244,8 +244,8 @@ CREATE TABLE IF NOT EXISTS "group_device_keys" (
   "deviceKeyVersion" INTEGER NOT NULL,
   "encryptedSenderKey" TEXT NOT NULL,
 "$id" TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
-  "$createdAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S.%fZ','now')),
-  "$updatedAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S.%fZ','now'))
+  "$createdAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  "$updatedAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 
 CREATE TABLE IF NOT EXISTS "privacy_zones" (
@@ -254,8 +254,8 @@ CREATE TABLE IF NOT EXISTS "privacy_zones" (
   "userKeyVersion" INTEGER NOT NULL,
   "resourceData" TEXT NOT NULL,
 "$id" TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
-  "$createdAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S.%fZ','now')),
-  "$updatedAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S.%fZ','now'))
+  "$createdAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  "$updatedAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 
 CREATE TABLE IF NOT EXISTS "places" (
@@ -270,8 +270,8 @@ CREATE TABLE IF NOT EXISTS "places" (
   "isInPersonalSpace" INTEGER NOT NULL,
   "eventKeys" TEXT,
 "$id" TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
-  "$createdAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S.%fZ','now')),
-  "$updatedAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S.%fZ','now'))
+  "$createdAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  "$updatedAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 
 CREATE TABLE IF NOT EXISTS "places_settings" (
@@ -281,8 +281,8 @@ CREATE TABLE IF NOT EXISTS "places_settings" (
   "deviceId" TEXT,
   "alertData" TEXT NOT NULL,
 "$id" TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
-  "$createdAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S.%fZ','now')),
-  "$updatedAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S.%fZ','now'))
+  "$createdAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  "$updatedAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 
 CREATE TABLE IF NOT EXISTS "users" (
@@ -292,8 +292,8 @@ CREATE TABLE IF NOT EXISTS "users" (
   "name" TEXT NOT NULL DEFAULT '',
   "emailVerification" INTEGER NOT NULL DEFAULT 0,
   "prefs" TEXT NOT NULL DEFAULT '{}',
-  "registration" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S.%fZ','now')),
-  "passwordUpdate" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S.%fZ','now'))
+  "registration" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  "passwordUpdate" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 
 CREATE TABLE IF NOT EXISTS "group_keys" (
@@ -304,8 +304,8 @@ CREATE TABLE IF NOT EXISTS "group_keys" (
   "memberKeyVersion" INTEGER NOT NULL DEFAULT 0,
   "encryptedGroupKey" TEXT NOT NULL,
   "$id" TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
-  "$createdAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S.%fZ','now')),
-  "$updatedAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S.%fZ','now'))
+  "$createdAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  "$updatedAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 
 CREATE TABLE IF NOT EXISTS "group_member_keys" (
@@ -316,8 +316,8 @@ CREATE TABLE IF NOT EXISTS "group_member_keys" (
   "signedMemberKxPublicKey" TEXT,
   "ownerIdentityKey" TEXT,
   "$id" TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
-  "$createdAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S.%fZ','now')),
-  "$updatedAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S.%fZ','now'))
+  "$createdAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  "$updatedAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 
 -- personal_group_keys (from groupCreate.js / members.js — per-user encrypted
@@ -330,8 +330,8 @@ CREATE TABLE IF NOT EXISTS "personal_group_keys" (
   "userKeyVersion" INTEGER,
   "isArchived" INTEGER NOT NULL DEFAULT 0,
   "$id" TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
-  "$createdAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S.%fZ','now')),
-  "$updatedAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S.%fZ','now'))
+  "$createdAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  "$updatedAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 
 -- Hot-path indexes (from the query patterns in the route handlers)
