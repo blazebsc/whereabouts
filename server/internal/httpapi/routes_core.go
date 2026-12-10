@@ -25,12 +25,23 @@ type User struct {
 func (s *Server) requireUser(w http.ResponseWriter, r *http.Request) (User, bool) {
 	if userID, ok := s.requireSession(w, r); ok {
 		var email string
-		_ = s.DB.QueryRow(`SELECT "email" FROM "users" WHERE "$id" = ?`, userID).Scan(&email)
+		err := s.DB.QueryRow(`SELECT "email" FROM "users" WHERE "$id" = ?`, userID).Scan(&email)
+		if err != nil {
+			// session for a user that no longer exists — dead credential
+			Fail(w, http.StatusUnauthorized, "unauthorized", "No valid session")
+			return User{}, false
+		}
 		return User{ID: userID, Email: email}, true
 	}
 	// legacy: bearer token in the session store
 	if token := BearerToken(r); token != "" {
 		if rec, ok := s.Sessions.Resolve(token); ok {
+			var email string
+			err := s.DB.QueryRow(`SELECT "email" FROM "users" WHERE "$id" = ?`, rec.UserID).Scan(&email)
+			if err != nil {
+				Fail(w, http.StatusUnauthorized, "unauthorized", "No valid session")
+				return User{}, false
+			}
 			return User{ID: rec.UserID, Email: rec.Email}, true
 		}
 	}
