@@ -20,7 +20,8 @@ import (
 // usable credentials. Sessions persist in SQLite so restarts keep users
 // logged in.
 type SessionStore struct {
-	DB *sql.DB
+	DB  *sql.DB
+	TTL func() time.Duration // live session TTL (admin-configurable); nil = 90d
 }
 
 type SessionRecord struct {
@@ -38,7 +39,11 @@ func (s *SessionStore) Create(userID, email string) (string, time.Time) {
 	buf := make([]byte, 32)
 	_, _ = rand.Read(buf)
 	token := base64.RawURLEncoding.EncodeToString(buf)
-	expiry := time.Now().Add(90 * 24 * time.Hour)
+	ttl := 90 * 24 * time.Hour
+	if s.TTL != nil {
+		ttl = s.TTL()
+	}
+	expiry := time.Now().Add(ttl)
 	_, _ = s.DB.Exec(
 		"INSERT OR REPLACE INTO \"sessions\" (\"token\", \"userId\", \"email\", \"expiry\") VALUES (?,?,?,?)",
 		token, userID, email, expiry.Format(time.RFC3339),

@@ -369,3 +369,9 @@ CREATE TABLE IF NOT EXISTS "sessions" (
   "email" TEXT NOT NULL DEFAULT '',
   "expiry" TEXT NOT NULL
 );
+
+-- server_config (admin panel — operator-editable settings, one JSON blob)
+CREATE TABLE IF NOT EXISTS "server_config" (
+  "key" TEXT PRIMARY KEY,
+  "value" TEXT NOT NULL
+);

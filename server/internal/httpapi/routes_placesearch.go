@@ -13,8 +13,6 @@ import (
 	"time"
 )
 
-const photonURL = "https://photon.komoot.io"
-
 func (s *Server) handlePlacesSearch(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.requireUser(w, r); !ok {
 		return
@@ -39,13 +37,17 @@ func (s *Server) handlePlacesSearch(w http.ResponseWriter, r *http.Request) {
 		params.Set("lon", fmt.Sprint(body.Lng))
 	}
 
+	photon := "https://photon.komoot.io"
+	if s.Admin != nil && s.Admin.Config != nil && s.Admin.Config.Get().PhotonURL != "" {
+		photon = s.Admin.Config.Get().PhotonURL
+	}
 	client := &http.Client{Timeout: 8 * time.Second}
-	resp, err := client.Get(photonURL + "/api?" + params.Encode())
+	resp, err := client.Get(photon + "/api?" + params.Encode())
 	if err != nil || resp.StatusCode != 200 {
 		// fall back to English, then to an empty result set (the JS contract)
 		if lang != "en" {
 			params.Set("lang", "en")
-			resp, err = client.Get(photonURL + "/api?" + params.Encode())
+			resp, err = client.Get(photon + "/api?" + params.Encode())
 		}
 		if err != nil || resp.StatusCode != 200 {
 			OK(w, map[string]any{"results": []any{}})

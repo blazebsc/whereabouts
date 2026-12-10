@@ -12,7 +12,9 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"time"
 
+	"github.com/blazebsc/whereabouts/server/internal/admin"
 	"github.com/blazebsc/whereabouts/server/internal/httpapi"
 	"github.com/blazebsc/whereabouts/server/internal/store"
 )
@@ -27,6 +29,8 @@ func envOr(key, fallback string) string {
 func main() {
 	addr := flag.String("addr", ":8081", "listen address")
 	dbPath := flag.String("db", "whereabouts.db", "sqlite database path")
+	adminToken := flag.String("admin-token", envOr("ADMIN_TOKEN", ""),
+		"admin panel token — empty disables the /admin panel")
 	flag.Parse()
 
 	_ = os.Setenv("TZ", "UTC")
@@ -40,13 +44,37 @@ func main() {
 	}
 	defer db.Close()
 
+	version := "0.1.0"
+	reqLog := admin.NewRequestLog(200)
+	cfg := admin.LoadConfig(db)
+	panel := &admin.Admin{
+		DB:      db,
+		DBPath:  *dbPath,
+		Token:   *adminToken,
+		Config:  cfg,
+		Log:     reqLog,
+		Start:   time.Now(),
+		Version: version,
+	}
+
 	srv := &httpapi.Server{
 		DB:            db,
 		Docs:          store.NewDocStore(db),
 		Sessions:      httpapi.NewSessionStore(db),
 		Log:           logger,
-		Version:       "0.1.0",
+		Version:       version,
 		MapTilerToken: envOr("MAPTILER_TOKEN", ""),
+		Admin:         panel,
+		ReqLog:        reqLog,
+	}
+	srv.Sessions.TTL = func() time.Duration {
+		return time.Duration(cfg.Get().SessionTTLDays) * 24 * time.Hour
+	}
+
+	if *adminToken == "" {
+		logger.Warn("admin panel disabled — set -admin-token or ADMIN_TOKEN to enable /admin")
+	} else {
+		logger.Info("admin panel enabled at /admin")
 	}
 
 	logger.Info("whereabouts server listening", "addr", *addr)

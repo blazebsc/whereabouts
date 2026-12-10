@@ -1,0 +1,144 @@
+package admin
+
+// ServerConfig — the operator-editable settings, persisted in the server_config
+// table as one JSON blob and merged over defaults at boot. Handlers read the
+// live value through ConfigStore.Get() so panel edits apply without restarts
+// (except where noted).
+
+import (
+	"database/sql"
+	"encoding/json"
+	"sync"
+)
+
+// PlanConfig — one plan's limits/features (the free plan today; the shape
+// matches the app's plan parser exactly).
+type PlanConfig struct {
+	PlanType                   string `json:"planType"`
+	GroupsLimit                int64  `json:"groupsLimit"`
+	MembersLimit               int64  `json:"membersLimit"`
+	DevicesLimit               int64  `json:"devicesLimit"`
+	PlacesLimit                int64  `json:"placesLimit"`
+	PrivacyZonesLimit          int64  `json:"privacyZonesLimit"`
+	PersonalPlacesLimit        int64  `json:"personalPlacesLimit"`
+	HistoryDaysLimit           int64  `json:"historyDaysLimit"`
+	PersonalHistoryDaysLimit   int64  `json:"personalHistoryDaysLimit"`
+	ParalinoIdsLimit           int64  `json:"paralinoIdsLimit"`
+	PersonalDevicesLimit       int64  `json:"personalDevicesLimit"`
+	HasLocationRequests        bool   `json:"hasLocationRequests"`
+	HasOngoingRealtime         bool   `json:"hasOngoingRealtime"`
+	HasBestLocationPerformance bool   `json:"hasBestLocationPerformance"`
+	HasSharingAlerts           bool   `json:"hasSharingAlerts"`
+	HasLowBatteryAlerts        bool   `json:"hasLowBatteryAlerts"`
+	HasPersonalSpace           bool   `json:"hasPersonalSpace"`
+}
+
+// Settings — everything the panel edits.
+type Settings struct {
+	EmailEnabled  bool       `json:"emailEnabled"`
+	SessionTTLDays int       `json:"sessionTTLDays"`
+	PhotonURL     string     `json:"photonURL"`
+	Plans         []PlanConfig `json:"plans"`
+}
+
+// defaults — the values the server shipped with.
+func defaults() Settings {
+	return Settings{
+		EmailEnabled:   true,
+		SessionTTLDays: 90,
+		PhotonURL:      "https://photon.komoot.io",
+		Plans: []PlanConfig{{
+			PlanType:                   "free",
+			GroupsLimit:                999999,
+			MembersLimit:               999999,
+			DevicesLimit:               999999,
+			PlacesLimit:                999999,
+			PrivacyZonesLimit:          999999,
+			PersonalPlacesLimit:        999999,
+			HistoryDaysLimit:           -1,
+			PersonalHistoryDaysLimit:   -1,
+			ParalinoIdsLimit:           999999,
+			PersonalDevicesLimit:       999999,
+			HasLocationRequests:        true,
+			HasOngoingRealtime:         true,
+			HasBestLocationPerformance: true,
+			HasSharingAlerts:           true,
+			HasLowBatteryAlerts:        true,
+			HasPersonalSpace:           true,
+		}},
+	}
+}
+
+// ConfigStore holds the live settings, loaded from the DB at boot and updated
+// by the panel.
+type ConfigStore struct {
+	mu   sync.RWMutex
+	val  Settings
+}
+
+// LoadConfig reads the persisted settings (or falls back to defaults).
+func LoadConfig(db *sql.DB) *ConfigStore {
+	c := &ConfigStore{val: defaults()}
+	var blob string
+	err := db.QueryRow(`SELECT value FROM server_config WHERE key = 'main'`).Scan(&blob)
+	if err == nil && blob != "" {
+		var s Settings
+		if json.Unmarshal([]byte(blob), &s) == nil {
+			// merge over defaults so new fields survive old rows
+			d := defaults()
+			if s.EmailEnabled != d.EmailEnabled {
+				c.val.EmailEnabled = s.EmailEnabled
+			}
+			if s.SessionTTLDays > 0 {
+				c.val.SessionTTLDays = s.SessionTTLDays
+			}
+			if s.PhotonURL != "" {
+				c.val.PhotonURL = s.PhotonURL
+			}
+			if len(s.Plans) > 0 {
+				c.val.Plans = s.Plans
+			}
+		}
+	}
+	return c
+}
+
+// Get returns the live settings.
+func (c *ConfigStore) Get() Settings {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.val
+}
+
+// Save validates and persists new settings.
+func (c *ConfigStore) Save(db *sql.DB, s Settings) error {
+	if s.SessionTTLDays < 1 || s.SessionTTLDays > 3650 {
+		return errBadConfig("sessionTTLDays must be 1..3650")
+	}
+	if len(s.Plans) == 0 {
+		return errBadConfig("at least one plan is required")
+	}
+	for i := range s.Plans {
+		if s.Plans[i].PlanType == "" {
+			return errBadConfig("planType is required")
+		}
+	}
+	blob, err := json.Marshal(s)
+	if err != nil {
+		return err
+	}
+	if _, err := db.Exec(`INSERT INTO server_config (key, value) VALUES ('main', ?)
+		ON CONFLICT(key) DO UPDATE SET value = excluded.value`, string(blob)); err != nil {
+		return err
+	}
+	c.mu.Lock()
+	c.val = s
+	c.mu.Unlock()
+	return nil
+}
+
+type badConfigError string
+
+func (e badConfigError) Error() string { return string(e) }
+
+func errBadConfig(msg string) error { return badConfigError(msg) }

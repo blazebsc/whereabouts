@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Whereabouts — Admin</title>
+<style>
+  :root { --bg:#101418; --panel:#181e24; --line:#242c34; --fg:#d8dee6; --dim:#7d8894; --acc:#5fa8ff; --bad:#ff6b6b; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:14px/1.5 system-ui, sans-serif; }
+  header { display:flex; align-items:center; gap:12px; padding:12px 20px; border-bottom:1px solid var(--line); }
+  header h1 { font-size:16px; margin:0; }
+  header .ver { color:var(--dim); }
+  nav { display:flex; gap:4px; padding:8px 20px; border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  nav button { background:none; border:1px solid transparent; color:var(--dim); padding:6px 14px; border-radius:6px; cursor:pointer; font:inherit; }
+  nav button.on { color:var(--fg); border-color:var(--line); background:var(--panel); }
+  main { padding:16px 20px; max-width:1100px; }
+  table { border-collapse:collapse; width:100%; margin:8px 0; }
+  th, td { text-align:left; padding:6px 10px; border-bottom:1px solid var(--line); }
+  th { color:var(--dim); font-weight:500; }
+  td.num, th.num { text-align:right; }
+  .cards { display:grid; grid-template-columns:repeat(auto-fill,minmax(200px,1fr)); gap:10px; margin:10px 0; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:12px; }
+  .card .k { color:var(--dim); font-size:12px; }
+  .card .v { font-size:20px; margin-top:2px; }
+  input, select { background:var(--bg); color:var(--fg); border:1px solid var(--line); border-radius:6px; padding:6px 10px; font:inherit; }
+  button.act { background:var(--acc); color:#0a1016; border:0; border-radius:6px; padding:8px 16px; cursor:pointer; font:inherit; font-weight:600; }
+  button.danger { background:var(--bad); color:#1a0a0a; }
+  .row { display:flex; gap:8px; align-items:center; margin:6px 0; flex-wrap:wrap; }
+  pre#log { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:12px; max-height:480px; overflow:auto; font:12px/1.4 ui-monospace, monospace; }
+  .muted { color:var(--dim); }
+  .ok { color:#7ddc8f; }
+  .err { color:var(--bad); }
+  dialog { background:var(--panel); color:var(--fg); border:1px solid var(--line); border-radius:10px; padding:20px; }
+  dialog::backdrop { background:rgba(0,0,0,.6); }
+  label.f { display:block; margin:10px 0 2px; color:var(--dim); font-size:12px; }
+  input.f { width:100%; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Whereabouts Admin</h1><span class="ver" id="ver"></span>
+  <span style="flex:1"></span>
+  <span class="muted" id="now"></span>
+  <button class="act" onclick="logout()" style="background:none;border:1px solid var(--line);color:var(--dim)">lock</button>
+</header>
+<nav id="tabs">
+  <button data-t="status" class="on">Status</button>
+  <button data-t="users">Users</button>
+  <button data-t="data">Data</button>
+  <button data-t="config">Config</button>
+  <button data-t="log">Log</button>
+  <button data-t="maint">Maintenance</button>
+</nav>
+<main id="view"><p class="muted">Unlock with the admin token.</p></main>
+
+<dialog id="tokdlg">
+  <h3>Admin token</h3>
+  <input class="f" type="password" id="tokin" placeholder="admin token" autofocus>
+  <p class="err" id="tokerr" style="display:none">Wrong token.</p>
+  <div class="row" style="justify-content:flex-end;margin-top:12px">
+    <button class="act" onclick="saveToken()">Unlock</button>
+  </div>
+</dialog>
+
+<script>
+let TOKEN = sessionStorage.getItem('adm') || '';
+let CFG = null;
+const $ = s => document.querySelector(s);
+const api = (p, opt={}) => fetch('/admin/api/'+p, {
+  ...opt,
+  headers: {'Authorization':'Bearer '+TOKEN, 'Content-Type':'application/json', ...(opt.headers||{})},
+}).then(async r => { if (r.status===401) { showDlg(); throw new Error('unauthorized'); } return r; });
+
+function showDlg() { $('#tokdlg').showModal(); }
+function saveToken() {
+  TOKEN = $('#tokin').value;
+  api('health').then(()=>{ sessionStorage.setItem('adm', TOKEN); $('#tokdlg').close(); load(); })
+    .catch(()=> $('#tokerr').style.display='block');
+}
+function logout() { TOKEN=''; sessionStorage.removeItem('adm'); showDlg(); }
+
+async function j(p, opt) { return (await api(p, opt)).json(); }
+function esc(s){ const d=document.createElement('div'); d.textContent=s??''; return d.innerHTML; }
+function fmtBytes(n){ if(!n) return '0 B'; const u=['B','KB','MB','GB']; let i=0; while(n>=1024&&i<3){n/=1024;i++;} return n.toFixed(1)+' '+u[i]; }
+function msg(ok, text){ const e=document.createElement('div'); e.className=ok?'ok':'err'; e.textContent=text;
+  e.style.margin='8px 0'; $('#view').prepend(e); setTimeout(()=>e.remove(), 4000); }
+
+const VIEWS = {
+  status: async () => {
+    const h = await j('health');
+    $('#ver').textContent = 'v'+(h.version||'?');
+    $('#view').innerHTML = `<div class="cards">
+      <div class="card"><div class="k">Version</div><div class="v">${esc(h.version)}</div></div>
+      <div class="card"><div class="k">Uptime</div><div class="v">${esc(h.uptime)}</div></div>
+      <div class="card"><div class="k">Database</div><div class="v">${fmtBytes(h.dbBytes)}</div></div>
+      <div class="card"><div class="k">UTC now</div><div class="v" style="font-size:14px">${esc(h.now)}</div></div>
+    </div>
+    <p class="muted">This panel sees metadata and ciphertext only — user data is end-to-end encrypted and is not visible here by design.</p>`;
+  },
+
+  users: async () => {
+    const users = await j('users');
+    $('#view').innerHTML = `<h3>Accounts</h3><table><tr><th>Identity (opaque)</th><th>Registered</th><th class="num">Sessions</th><th></th></tr>` +
+      users.map(u => `<tr><td>${esc(u.email)}</td><td>${esc((u.registered||'').slice(0,19))}</td><td class="num">${u.sessions}</td>
+        <td><button onclick="revoke('${esc(u.id)}')">revoke sessions</button>
+        <button class="danger" onclick="delUser('${esc(u.id)}')">delete</button></td></tr>`).join('') + `</table>
+        <p class="muted">Revoke = force re-login. Delete removes the account and its group memberships.</p>`;
+  },
+
+  data: async () => {
+    const s = await j('stats');
+    $('#view').innerHTML = '<h3>Row counts</h3><table><tr><th>Table</th><th class="num">Rows</th></tr>' +
+      Object.entries(s).sort().map(([k,v])=>`<tr><td>${esc(k)}</td><td class="num">${v}</td></tr>`).join('') + '</table>';
+  },
+
+  config: async () => {
+    CFG = await j('config');
+    const p = CFG.plans[0] || {};
+    $('#view').innerHTML = `<h3>Server configuration</h3>
+      <div class="row"><label class="row"><input type="checkbox" id="c-mail" ${CFG.emailEnabled?'checked':''}> email login enabled</label></div>
+      <div class="row"><span class="muted" style="width:180px">session TTL (days)</span><input id="c-ttl" type="number" min="1" max="3650" value="${CFG.sessionTTLDays}" style="width:100px"></div>
+      <div class="row"><span class="muted" style="width:180px">geocoder (Photon) URL</span><input id="c-photo" value="${esc(CFG.photonURL)}" style="flex:1"></div>
+      <h3 style="margin-top:18px">Plan: ${esc(p.planType||'free')}</h3><div class="cards">
+        ${['groupsLimit','membersLimit','devicesLimit','placesLimit','privacyZonesLimit','personalPlacesLimit','paralinoIdsLimit','personalDevicesLimit']
+          .map(k=>`<div class="card"><div class="k">${k}</div><input id="p-${k}" type="number" value="${p[k]??0}" style="width:100%"></div>`).join('')}
+        ${['historyDaysLimit','personalHistoryDaysLimit']
+          .map(k=>`<div class="card"><div class="k">${k} (-1 = unlimited)</div><input id="p-${k}" type="number" value="${p[k]??-1}" style="width:100%"></div>`).join('')}
+      </div>
+      <div class="row" style="margin-top:14px">
+        ${['hasLocationRequests','hasOngoingRealtime','hasSharingAlerts','hasLowBatteryAlerts','hasPersonalSpace']
+          .map(k=>`<label class="row"><input type="checkbox" id="p-${k}" ${p[k]?'checked':''}> ${k.replace('has','')}</label>`).join('')}
+      </div>
+      <div class="row" style="margin-top:14px"><button class="act" onclick="saveCfg()">Save configuration</button>
+      <span class="muted">applies immediately — sessions keep their TTL from issue time</span></div>`;
+  },
+
+  log: async () => {
+    const lines = await j('log');
+    $('#view').innerHTML = '<h3>Recent requests</h3><pre id="log">'+ esc(lines.map(l=>l.time.slice(11,19)+' '+l.text).join('\n')) +'</pre>';
+  },
+
+  maint: async () => {
+    $('#view').innerHTML = `<h3>Maintenance</h3>
+      <div class="row"><button class="act" onclick="doPurge()">Purge expired shares & sessions</button></div>
+      <div class="row"><button class="act" onclick="doBackup()">Write database backup (VACUUM INTO)</button></div>
+      <p class="muted">Backups land next to the database file as backup-&lt;timestamp&gt;.db.</p>`;
+  },
+};
+
+async function load() {
+  const t = document.querySelector('#tabs button.on')?.dataset.t || 'status';
+  await VIEWS[t]();
+  if (t !== 'status') { try { const h = await j('health'); $('#ver').textContent='v'+(h.version||'?'); } catch(e){} }
+}
+function saveCfg() {
+  const p = CFG.plans[0] || {};
+  ['groupsLimit','membersLimit','devicesLimit','placesLimit','privacyZonesLimit','personalPlacesLimit','paralinoIdsLimit','personalDevicesLimit','historyDaysLimit','personalHistoryDaysLimit']
+    .forEach(k => { const el = document.getElementById('p-'+k); if (el) p[k] = parseInt(el.value)||0; });
+  ['hasLocationRequests','hasOngoingRealtime','hasSharingAlerts','hasLowBatteryAlerts','hasPersonalSpace']
+    .forEach(k => { const el = document.getElementById('p-'+k); if (el) p[k] = el.checked; });
+  CFG.emailEnabled = document.getElementById('c-mail').checked;
+  CFG.sessionTTLDays = parseInt(document.getElementById('c-ttl').value)||90;
+  CFG.photonURL = document.getElementById('c-photo').value;
+  j('config', {method:'POST', body: JSON.stringify(CFG)})
+    .then(()=>msg(true,'Configuration saved'))
+    .catch(e=>msg(false,e.message));
+}
+async function revoke(id){ await j('users/revoke', {method:'POST', body:JSON.stringify({userId:id})}); msg(true,'Sessions revoked'); load(); }
+async function delUser(id){ if(!confirm('Delete account '+id+'? This cascades its data.')) return;
+  await j('users/delete', {method:'POST', body:JSON.stringify({userId:id})}); msg(true,'Account deleted'); load(); }
+async function doPurge(){ const r = await j('purge', {method:'POST'}); msg(true, 'Purged '+r.shares+' shares, '+r.sessions+' sessions'); }
+async function doBackup(){ const r = await j('backup', {method:'POST'}); msg(true, 'Backup written: '+r.file); }
+
+document.getElementById('tabs').addEventListener('click', e => {
+  if (e.target.tagName !== 'BUTTON') return;
+  document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('on', b===e.target));
+  load();
+});
+setInterval(()=>{ const n = document.getElementById('now'); if (n) n.textContent = new Date().toISOString().slice(0,19)+'Z'; }, 1000);
+
+// boot
+api('health').then(()=>{ /* token from sessionStorage is valid */ })
+  .catch(()=>{ /* dialog already shown */ });
+load();
+</script>
+</body>
+</html>

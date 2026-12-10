@@ -1,6 +1,5 @@
 package httpapi
 
-import "github.com/blazebsc/whereabouts/server/internal/store"
 import (
 	"database/sql"
 	"encoding/json"
@@ -8,6 +7,9 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+
+	"github.com/blazebsc/whereabouts/server/internal/admin"
+	"github.com/blazebsc/whereabouts/server/internal/store"
 )
 
 // Server holds the shared dependencies and mounts the route table. Route
@@ -20,6 +22,8 @@ type Server struct {
 	Log           *slog.Logger
 	Version       string
 	MapTilerToken string
+	Admin         *admin.Admin
+	ReqLog        *admin.RequestLog
 }
 
 // Mux builds the HTTP handler. Only the foundation routes are mounted in
@@ -108,6 +112,12 @@ func (s *Server) Mux() http.Handler {
 	for key, h := range s.routeTable() {
 		mux.HandleFunc(key, h)
 	}
+	if s.Admin != nil {
+		if am := s.Admin.Mux(); am != nil {
+			mux.Handle("/admin", am)
+			mux.Handle("/admin/", am)
+		}
+	}
 	mux.HandleFunc("POST /functions/api/executions", s.handleFunctionExecution)
 	// TablesDB REST — the app's DocumentsApi reads docs directly
 	mux.HandleFunc("GET /tablesdb/{db}/tables/{table}/rows", s.requireUserWrap(s.handleRowsList))
@@ -130,7 +140,7 @@ func (s *Server) Mux() http.Handler {
 		}
 		mux.ServeHTTP(w, r)
 	})
-	return logMiddleware(v1)
+	return logMiddleware(v1, s.ReqLog)
 }
 
 // bareWriter unwraps the {"data": ...} envelope so responses match the
@@ -149,9 +159,12 @@ func (b *bareWriter) Write(p []byte) (int, error) {
 	return b.ResponseWriter.Write(p)
 }
 
-func logMiddleware(next http.Handler) http.Handler {
+func logMiddleware(next http.Handler, reqLog *admin.RequestLog) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		slog.Info("request", "method", r.Method, "path", r.URL.Path)
+		if reqLog != nil && !strings.HasPrefix(r.URL.Path, "/admin") {
+			reqLog.Add(r.Method + " " + r.URL.Path)
+		}
 		next.ServeHTTP(w, r)
 	})
 }
@@ -174,10 +187,14 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 	if r.TLS != nil {
 		scheme = "https"
 	}
+	emailOn := true
+	if s.Admin != nil && s.Admin.Config != nil {
+		emailOn = s.Admin.Config.Get().EmailEnabled
+	}
 	OK(w, map[string]any{
 		"serverUrl":                      scheme + "://" + r.Host,
 		"projectId":                      "standalone",
-		"emailEnabled":                   true,
+		"emailEnabled":                   emailOn,
 		"bulkLocationApiThreshold":       3,
 		"planGracePeriodFallbackSeconds": 43200,
 		"defaultPremiumPlan":             "free",
@@ -186,31 +203,45 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) plans() []map[string]any {
+	p := admin.PlanConfig{
+		PlanType: "free", GroupsLimit: 999999, MembersLimit: 999999,
+		DevicesLimit: 999999, PlacesLimit: 999999, PrivacyZonesLimit: 999999,
+		PersonalPlacesLimit: 999999, HistoryDaysLimit: -1,
+		PersonalHistoryDaysLimit: -1, ParalinoIdsLimit: 999999,
+		PersonalDevicesLimit: 999999, HasLocationRequests: true,
+		HasOngoingRealtime: true, HasBestLocationPerformance: true,
+		HasSharingAlerts: true, HasLowBatteryAlerts: true, HasPersonalSpace: true,
+	}
+	if s.Admin != nil && s.Admin.Config != nil {
+		if cfg := s.Admin.Config.Get(); len(cfg.Plans) > 0 {
+			p = cfg.Plans[0]
+		}
+	}
 	return []map[string]any{{
-		"planType":                   "free",
-		"groupsLimit":                999999,
-		"membersLimit":               999999,
-		"devicesLimit":               999999,
-		"placesLimit":                999999,
-		"privacyZonesLimit":          999999,
-		"personalPlacesLimit":        999999,
-		"historyDaysLimit":           -1,
-		"personalHistoryDaysLimit":   -1,
-		"paralinoIdsLimit":           999999,
-		"personalDevicesLimit":       999999,
-		"hasLocationRequests":        true,
-		"hasOngoingRealtime":         true,
-		"hasBestLocationPerformance": true,
+		"planType":                   p.PlanType,
+		"groupsLimit":                p.GroupsLimit,
+		"membersLimit":               p.MembersLimit,
+		"devicesLimit":               p.DevicesLimit,
+		"placesLimit":                p.PlacesLimit,
+		"privacyZonesLimit":          p.PrivacyZonesLimit,
+		"personalPlacesLimit":        p.PersonalPlacesLimit,
+		"historyDaysLimit":           p.HistoryDaysLimit,
+		"personalHistoryDaysLimit":   p.PersonalHistoryDaysLimit,
+		"paralinoIdsLimit":           p.ParalinoIdsLimit,
+		"personalDevicesLimit":       p.PersonalDevicesLimit,
+		"hasLocationRequests":        p.HasLocationRequests,
+		"hasOngoingRealtime":         p.HasOngoingRealtime,
+		"hasBestLocationPerformance": p.HasBestLocationPerformance,
 		"hasPremiumMapStyles":        false,
 		"hasPremiumSatelliteMaps":    false,
-		"hasSharingAlerts":           true,
-		"hasLowBatteryAlerts":        true,
-		"hasPersonalSpace":           true,
+		"hasSharingAlerts":           p.HasSharingAlerts,
+		"hasLowBatteryAlerts":        p.HasLowBatteryAlerts,
+		"hasPersonalSpace":           p.HasPersonalSpace,
 		"isPaid":                     false,
 		"isPremium":                  false,
 		"isActive":                   true,
-		"productIds":                 []string{"free"},
-		"productPlanIds":             []string{"free"},
+		"productIds":                 []string{p.PlanType},
+		"productPlanIds":             []string{p.PlanType},
 		"planName":                   "Self-Hosted",
 		"planOrder":                  3000,
 	}}
