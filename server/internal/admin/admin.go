@@ -1,351 +1,653 @@
 package admin
 
-// The admin panel: a token-protected single page + JSON API served by the
-// same binary. The operator sets -admin-token (or ADMIN_TOKEN); an empty
-// token disables the whole /admin subtree (404) — safe default.
-//
-// The panel sees metadata and ciphertext only. It cannot decrypt user data —
-// stated in the UI footer because it's the design, not a limitation.
+// The admin panel: plain text over HTTP. No HTML, no CSS, no JS — the
+// browser renders it like curl does. Every action is a link. The token
+// guards everything via ?token=… (or the Authorization header).
 
 import (
 	"crypto/subtle"
 	"database/sql"
-	"embed"
-	"encoding/json"
+	"fmt"
+	"log/slog"
 	"net/http"
 	"strings"
 	"sync"
 	"time"
 )
 
-//go:embed static
-var staticFS embed.FS
+// Admin wires the panel: DB, token, live config, request log.
+type Admin struct {
+	DB      *sql.DB
+	DBPath  string
+	Token   string
+	Config  *ConfigStore
+	ReqLog  *RequestLog
+	Log     *slog.Logger
+	Start   time.Time
+	Version string
+}
 
-// RequestLog — a small ring buffer of recent requests, filled by the HTTP
-// middleware, tailed by the panel.
+// RequestLog — a small ring buffer of recent requests.
 type RequestLog struct {
 	mu  sync.Mutex
-	buf []LogLine
+	buf []logLine
 	max int
 }
 
-type LogLine struct {
-	Time string `json:"time"`
-	Text string `json:"text"`
-}
+type logLine struct{ time, text string }
 
-func NewRequestLog(max int) *RequestLog {
-	return &RequestLog{max: max}
-}
+// NewRequestLog builds the ring buffer.
+func NewRequestLog(max int) *RequestLog { return &RequestLog{max: max} }
 
+// Add appends a request line.
 func (l *RequestLog) Add(line string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.buf = append(l.buf, LogLine{Time: time.Now().UTC().Format(time.RFC3339), Text: line})
+	l.buf = append(l.buf, logLine{time.Now().UTC().Format("15:04:05"), line})
 	if len(l.buf) > l.max {
 		l.buf = l.buf[len(l.buf)-l.max:]
 	}
 }
 
-func (l *RequestLog) Tail(n int) []LogLine {
+// Tail returns the last n lines.
+func (l *RequestLog) Tail(n int) []logLine {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if n > len(l.buf) {
 		n = len(l.buf)
 	}
-	out := make([]LogLine, n)
+	out := make([]logLine, n)
 	copy(out, l.buf[len(l.buf)-n:])
 	return out
 }
 
-// Admin wires the panel: DB, token, live config, request log.
-type Admin struct {
-	DB      *sql.DB
-	DBPath  string // backup files land next to the database
-	Token   string
-	Config  *ConfigStore
-	Log     *RequestLog
-	Start   time.Time
-	Version string
-}
-
-// Mux returns the /admin handler subtree. Returns nil when no token is
-// configured — the panel is disabled.
+// Mux returns the /admin handler subtree, or nil when the token is unset
+// (the panel is disabled).
 func (a *Admin) Mux() http.Handler {
 	if a.Token == "" {
 		return nil
 	}
 	mux := http.NewServeMux()
-
-	mux.HandleFunc("GET /admin", a.page)
-	// static assets (CSS/JS) are unguarded — no secrets in them; the API
-	// routes below carry the token guard
-	mux.HandleFunc("GET /admin/tabler.css", a.staticFile)
-	mux.HandleFunc("GET /admin/tabler.js", a.staticFile)
-	mux.HandleFunc("GET /admin/", a.guard(a.api)) // unknown paths → 404
-	mux.HandleFunc("GET /admin/api/health", a.guard(a.health))
-	mux.HandleFunc("GET /admin/api/stats", a.guard(a.stats))
-	mux.HandleFunc("GET /admin/api/users", a.guard(a.users))
-	mux.HandleFunc("POST /admin/api/users/revoke", a.guard(a.revokeSessions))
-	mux.HandleFunc("POST /admin/api/users/delete", a.guard(a.deleteUser))
-	mux.HandleFunc("GET /admin/api/config", a.guard(a.getConfig))
-	mux.HandleFunc("POST /admin/api/config", a.guard(a.postConfig))
-	mux.HandleFunc("GET /admin/api/log", a.guard(a.logTail))
-	mux.HandleFunc("POST /admin/api/purge", a.guard(a.purge))
-	mux.HandleFunc("POST /admin/api/backup", a.guard(a.backup))
-	mux.HandleFunc("GET /admin/api/groups", a.guard(a.groups))
-	mux.HandleFunc("GET /admin/api/group/detail", a.guard(a.groupDetail))
-	mux.HandleFunc("POST /admin/api/groups/delete", a.guard(a.deleteGroup))
-	mux.HandleFunc("GET /admin/api/sessions", a.guard(a.sessions))
-	mux.HandleFunc("POST /admin/api/sessions/revoke", a.guard(a.revokeAllSessions))
-	mux.HandleFunc("GET /admin/api/shares", a.guard(a.shares))
-	mux.HandleFunc("POST /admin/api/shares/delete", a.guard(a.deleteShare))
-	mux.HandleFunc("GET /admin/api/notifications", a.guard(a.notifications))
-	mux.HandleFunc("GET /admin/api/user/detail", a.guard(a.userDetail))
+	mux.HandleFunc("/admin", a.auth(a.overview))
+	mux.HandleFunc("/admin/", a.auth(a.route))
 	return mux
 }
 
-// guard — constant-time token check; empty token never matches.
-func (a *Admin) guard(next http.HandlerFunc) http.HandlerFunc {
+// auth — token via ?token= or Authorization header; constant-time compare.
+func (a *Admin) auth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if a.Token == "" {
-			http.NotFound(w, r)
+		tok := r.URL.Query().Get("token")
+		if tok == "" {
+			if h := r.Header.Get("Authorization"); strings.HasPrefix(h, "Bearer ") {
+				tok = strings.TrimPrefix(h, "Bearer ")
+			}
+		}
+		if subtle.ConstantTimeCompare([]byte(tok), []byte(a.Token)) != 1 {
+			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			w.WriteHeader(http.StatusUnauthorized)
+			fmt.Fprintln(w, "401 — missing or wrong token. Append ?token=<admin-token>.")
 			return
 		}
-		auth := r.Header.Get("Authorization")
-		if !strings.HasPrefix(auth, "Bearer ") ||
-			subtle.ConstantTimeCompare([]byte(strings.TrimPrefix(auth, "Bearer ")), []byte(a.Token)) != 1 {
-			w.WriteHeader(http.StatusUnauthorized)
-			_, _ = w.Write([]byte(`{"error":"unauthorized"}`))
-			return
+		// keep the token in the URL so links carry it
+		if r.URL.Query().Get("token") == "" {
+			q := r.URL.Query()
+			q.Set("token", tok)
+			r.URL.RawQuery = q.Encode()
 		}
 		next(w, r)
 	}
 }
 
-// page serves the embedded single-file UI.
-func (a *Admin) page(w http.ResponseWriter, r *http.Request) {
-	data, err := staticFS.ReadFile("static/index.html")
-	if err != nil {
-		http.NotFound(w, r)
-		return
-	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	_, _ = w.Write(data)
-}
+// route — dispatches /admin/<section>[/<id>[/<action>]].
+func (a *Admin) route(w http.ResponseWriter, r *http.Request) {
+	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
+	// parts[0] = "admin"
+	section := path_at(parts, 1)
+	id := path_at(parts, 2)
+	action := path_at(parts, 3)
+	value := path_at(parts, 4)
 
-// staticFile — serves vendored CSS/JS/assets from the embedded FS.
-func (a *Admin) staticFile(w http.ResponseWriter, r *http.Request) {
-	name := strings.TrimPrefix(r.URL.Path, "/admin/")
-	if strings.Contains(name, "..") || name == "" {
-		http.NotFound(w, r)
+	if r.Method == http.MethodGet && id == "" && action == "" {
+		switch section {
+		case "":
+			a.overview(w, r)
+		case "users":
+			a.usersPage(w, r)
+		case "groups":
+			a.groupsPage(w, r)
+		case "sessions":
+			a.sessionsPage(w, r)
+		case "shares":
+			a.sharesPage(w, r)
+		case "notifications":
+			a.notificationsPage(w, r)
+		case "config":
+			a.configPage(w, r)
+		case "log":
+			a.logPage(w, r)
+		case "purge":
+			a.purgeAction(w, r)
+		case "backup":
+			a.backupAction(w, r)
+		default:
+			notFound(w, section)
+		}
 		return
 	}
-	data, err := staticFS.ReadFile("static/" + name)
-	if err != nil {
-		http.NotFound(w, r)
-		return
-	}
+
+	// mutations: /admin/<section>/<id>/<action>
 	switch {
-	case strings.HasSuffix(name, ".css"):
-		w.Header().Set("Content-Type", "text/css; charset=utf-8")
-	case strings.HasSuffix(name, ".js"):
-		w.Header().Set("Content-Type", "application/javascript")
+	case section == "users" && id != "" && action == "revoke":
+		a.revokeUserSessions(w, r, id)
+	case section == "users" && id != "" && action == "delete":
+		a.deleteUserAction(w, r, id)
+	case section == "groups" && id != "" && action == "delete":
+		a.deleteGroupAction(w, r, id)
+	case section == "shares" && id != "" && action == "delete":
+		a.deleteShareAction(w, r, id)
+	case section == "sessions" && action == "revoke-all":
+		a.revokeAllSessionsAction(w, r)
+	case section == "config" && id == "set" && action != "" && value != "":
+		a.setConfigAction(w, r, action, value)
 	default:
-		w.Header().Set("Content-Type", "application/octet-stream")
+		notFound(w, r.URL.Path)
 	}
-	w.Header().Set("Cache-Control", "public, max-age=86400")
-	_, _ = w.Write(data)
 }
 
-// api — for unknown /admin/api/* paths.
-func (a *Admin) api(w http.ResponseWriter, r *http.Request) {
-	http.NotFound(w, r)
-}
-
-func writeJSON(w http.ResponseWriter, body any) {
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(body)
-}
-
-// health — version, uptime, db size.
-func (a *Admin) health(w http.ResponseWriter, r *http.Request) {
-	var size int64
-	_ = a.DB.QueryRow(`SELECT page_count * page_size FROM pragma_page_count(), pragma_page_size()`).Scan(&size)
-	writeJSON(w, map[string]any{
-		"version": a.Version,
-		"uptime":  time.Since(a.Start).Round(time.Second).String(),
-		"dbBytes": size,
-		"now":     time.Now().UTC().Format(time.RFC3339),
-	})
-}
-
-// stats — row counts per table.
-func (a *Admin) stats(w http.ResponseWriter, r *http.Request) {
-	tables := []string{
-		"users", "sessions", "user_keys", "groups", "group_members",
-		"group_keys", "group_member_keys", "group_device_keys",
-		"locations", "personal_locations", "group_history", "personal_history",
-		"places", "privacy_zones", "personal_ids", "personal_id_keys",
-		"timed_shares", "blocked", "server_config",
+func path_at(p []string, i int) string {
+	if i < len(p) {
+		return p[i]
 	}
-	out := map[string]int64{}
-	for _, t := range tables {
-		var n int64
-		if err := a.DB.QueryRow(`SELECT count(*) FROM "` + t + `"`).Scan(&n); err == nil {
-			out[t] = n
+	return ""
+}
+
+func tr24(s string) string {
+	if len(s) > 19 {
+		return s[:19]
+	}
+	return s
+}
+
+func notFound(w http.ResponseWriter, what string) {
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	fmt.Fprintf(w, "404 — unknown: %s\n\nGo back to /admin\n", what)
+}
+
+// text helpers — everything is text/plain.
+func text(w http.ResponseWriter) {
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+}
+
+func kv(w http.ResponseWriter, title string, rows [][2]string) {
+	text(w)
+	maxw := 0
+	for _, r := range rows {
+		if len(r[0]) > maxw {
+			maxw = len(r[0])
 		}
 	}
-	writeJSON(w, out)
+	fmt.Fprintf(w, "%s\n%s\n", title, strings.Repeat("─", maxInt(len(title), maxw)))
+	for _, r := range rows {
+		fmt.Fprintf(w, "  %-*s  %s\n", maxw, r[0], r[1])
+	}
 }
 
-// users — accounts with session counts.
-func (a *Admin) users(w http.ResponseWriter, r *http.Request) {
-	rows, err := a.DB.Query(`SELECT u."$id", u.email, u.registration,
-		(SELECT count(*) FROM sessions s WHERE s."userId" = u."$id") AS sessions
-		FROM users u ORDER BY u.registration DESC LIMIT 500`)
+func fmtBytes(n int64) string {
+	if n <= 0 {
+		return "0 B"
+	}
+	units := []string{"B", "KB", "MB", "GB"}
+	i := 0
+	f := float64(n)
+	for f >= 1024 && i < 3 {
+		f /= 1024
+		i++
+	}
+	return strings.TrimSpace(fmt.Sprintf("%.1f %s", f, units[i]))
+}
+
+func width(rows [][2]string) int {
+	m := 0
+	for _, r := range rows {
+		if len(r[0]) > m {
+			m = len(r[0])
+		}
+	}
+	return m
+}
+
+func maxInt(a, b int) int {
+	if a > b {
+		return a
+	}
+	return b
+}
+
+// overview — the landing page.
+func (a *Admin) overview(w http.ResponseWriter, r *http.Request) {
+	var size int64
+	_ = a.DB.QueryRow(`SELECT page_count * page_size FROM pragma_page_count(), pragma_page_size()`).Scan(&size)
+	counts := a.tableCounts()
+
+	text(w)
+	fmt.Fprintf(w, "WHEREABOUTS SERVER ADMIN  (v%s)\n", a.Version)
+	fmt.Fprintf(w, "uptime %s   db %s   started %s\n\n",
+		time.Since(a.Start).Round(time.Second), fmtBytes(size), a.Start.UTC().Format("2006-01-02 15:04"))
+
+	fmt.Fprint(w, "counts\n")
+	for _, t := range tableOrder {
+		fmt.Fprintf(w, "  %-22s %d\n", t, counts[t])
+	}
+
+	cfg := a.Config.Get()
+	fmt.Fprintf(w, "\nconfig\n")
+	fmt.Fprintf(w, "  email login:            %t\n", cfg.EmailEnabled)
+	fmt.Fprintf(w, "  registration open:      %t\n", cfg.RegistrationOpen)
+	fmt.Fprintf(w, "  maintenance mode:       %t\n", cfg.MaintenanceMode)
+	fmt.Fprintf(w, "  session TTL:            %d days\n", cfg.SessionTTLDays)
+	fmt.Fprintf(w, "  max share duration:     %d hours\n", cfg.MaxShareHours)
+	fmt.Fprintf(w, "  geocoder:               %s\n", cfg.PhotonURL)
+
+	fmt.Fprint(w, "\nsections\n")
+	for _, s := range []string{"users", "groups", "sessions", "shares", "notifications", "config", "log", "purge", "backup"} {
+		fmt.Fprintf(w, "  /admin/%s\n", s)
+	}
+	fmt.Fprintf(w, "\nactions\n")
+	fmt.Fprintf(w, "  /admin/sessions/revoke-all          kick every device\n")
+	fmt.Fprintf(w, "  /admin/purge                        delete expired shares + sessions\n")
+	fmt.Fprintf(w, "  /admin/backup                       write a DB backup\n")
+	fmt.Fprintf(w, "\nthis console reads metadata and ciphertext only — user data is E2EE and invisible here.\n")
+}
+
+var tableOrder = []string{
+	"users", "sessions", "user_keys", "groups", "group_members", "group_keys",
+	"group_member_keys", "group_device_keys", "locations", "personal_locations",
+	"group_history", "personal_history", "personal_history_keys", "places",
+	"places_settings", "privacy_zones", "personal_ids", "personal_id_keys",
+	"timed_shares", "blocked", "push_notifications",
+}
+
+func (a *Admin) tableCounts() map[string]int64 {
+	out := map[string]int64{}
+	for _, t := range tableOrder {
+		var n int64
+		_ = a.DB.QueryRow(`SELECT count(*) FROM "` + t + `"`).Scan(&n)
+		out[t] = n
+	}
+	return out
+}
+
+// usersPage — all accounts with session counts and per-user links.
+func (a *Admin) usersPage(w http.ResponseWriter, r *http.Request) {
+	rows, err := a.DB.Query(`SELECT "$id" AS uid, email, "$createdAt" AS reg,
+		(SELECT count(*) FROM sessions s WHERE s."userId" = users."$id"),
+		(SELECT count(*) FROM devices d WHERE d."ownerUserId" = users."$id"),
+		(SELECT count(*) FROM personal_ids p WHERE p.ownerUserId = users."$id")
+		FROM users ORDER BY reg DESC`)
 	if err != nil {
-		writeJSON(w, map[string]any{"error": err.Error()})
+		text(w)
+		fmt.Fprintln(w, "error:", err)
 		return
 	}
 	defer rows.Close()
-	users := []map[string]any{}
+	var out [][2]string
+	ids := []string{}
 	for rows.Next() {
-		var id, email, reg string
-		var sessions int64
-		if err := rows.Scan(&id, &email, &reg, &sessions); err != nil {
+		var id, email, created string
+		var sess, dev, codes int64
+		if rows.Scan(&id, &email, &created, &sess, &dev, &codes) != nil {
 			continue
 		}
-		// metadata only: the opaque identity email is shown as-is
-		users = append(users, map[string]any{
-			"id": id, "email": email, "registered": reg, "sessions": sessions,
-		})
+		out = append(out, [2]string{id, fmt.Sprintf("%s  registered %s  sessions %d  devices %d  codes %d",
+			email, created[:10], sess, dev, codes)})
+		ids = append(ids, id)
 	}
-	writeJSON(w, users)
+	kv(w, fmt.Sprintf("ACCOUNTS (%d)", len(out)), out)
+	fmt.Fprint(w, "\nper account:\n")
+	for _, id := range ids {
+		fmt.Fprintf(w, "  /admin/users/%s/revoke   kick this user's devices\n", id)
+		fmt.Fprintf(w, "  /admin/users/%s/delete   delete account + data\n", id)
+	}
 }
 
-func (a *Admin) revokeSessions(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		UserID string `json:"userId"`
-	}
-	_ = json.NewDecoder(r.Body).Decode(&body)
-	if body.UserID == "" {
-		http.Error(w, `{"error":"userId required"}`, http.StatusBadRequest)
-		return
-	}
-	res, err := a.DB.Exec(`DELETE FROM sessions WHERE "userId" = ?`, body.UserID)
+// revokeUserSessions — kick one user's devices.
+func (a *Admin) revokeUserSessions(w http.ResponseWriter, r *http.Request, uid string) {
+	res, err := a.DB.Exec(`DELETE FROM sessions WHERE "userId" = ?`, uid)
 	if err != nil {
-		http.Error(w, `{"error":"`+err.Error()+`"}`, http.StatusInternalServerError)
+		text(w)
+		fmt.Fprintln(w, "error:", err)
 		return
 	}
 	n, _ := res.RowsAffected()
-	a.Log.Add("admin: revoked " + itoa(int(n)) + " sessions for " + body.UserID)
-	writeJSON(w, map[string]any{"revoked": n})
+	a.Log.Info("admin", "op", "revoke sessions", "user", uid, "count", n)
+	text(w)
+	fmt.Fprintf(w, "revoked %d session(s) for %s\n\n", n, uid)
+	fmt.Fprintf(w, "back: /admin/users\n")
 }
 
-func (a *Admin) deleteUser(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		UserID string `json:"userId"`
+// deleteUserAction — cascade delete an account (same wipe as DELETE /user).
+func (a *Admin) deleteUserAction(w http.ResponseWriter, r *http.Request, uid string) {
+	owned := [][2]string{
+		{"group_members", "ownerUserId"}, {"group_settings", "ownerUserId"},
+		{"group_keys", "memberUserId"}, {"group_member_keys", "ownerUserId"},
+		{"personal_group_keys", "ownerUserId"}, {"personal_locations", "ownerUserId"},
+		{"personal_history", "ownerUserId"}, {"personal_history_keys", "ownerUserId"},
+		{"personal_ids", "ownerUserId"}, {"personal_id_keys", "ownerUserId"},
+		{"blocked", "ownerUserId"}, {"places", "ownerUserId"},
+		{"places_settings", "ownerUserId"}, {"privacy_zones", "ownerUserId"},
+		{"devices", "ownerUserId"}, {"user_keys", "ownerUserId"},
 	}
-	_ = json.NewDecoder(r.Body).Decode(&body)
-	if body.UserID == "" {
-		http.Error(w, `{"error":"userId required"}`, http.StatusBadRequest)
-		return
-	}
-	// cascade: everything keyed by ownerUserId or userId, then the account
-	queries := []string{
-		`DELETE FROM sessions WHERE "userId" = ?`,
-		`DELETE FROM user_keys WHERE "ownerUserId" = ?`,
-		`DELETE FROM personal_ids WHERE "ownerUserId" = ?`,
-		`DELETE FROM personal_id_keys WHERE "ownerUserId" = ?`,
-		`DELETE FROM personal_locations WHERE "ownerUserId" = ?`,
-		`DELETE FROM personal_history WHERE "ownerUserId" = ?`,
-		`DELETE FROM personal_group_keys WHERE "ownerUserId" = ?`,
-		`DELETE FROM group_members WHERE "ownerUserId" = ?`,
-		`DELETE FROM group_member_keys WHERE "ownerUserId" = ?`,
-		`DELETE FROM group_keys WHERE "ownerUserId" = ?`,
-		`DELETE FROM group_device_keys WHERE "ownerUserId" = ?`,
-		`DELETE FROM devices WHERE "ownerUserId" = ?`,
-		`DELETE FROM users WHERE "$id" = ?`,
-	}
-	total := int64(0)
-	for _, q := range queries {
-		res, err := a.DB.Exec(q, body.UserID)
+	wiped := int64(0)
+	for _, spec := range owned {
+		res, err := a.DB.Exec(`DELETE FROM "`+spec[0]+`" WHERE "`+spec[1]+`" = ?`, uid)
 		if err == nil {
 			if n, _ := res.RowsAffected(); n > 0 {
-				total += n
+				wiped += n
 			}
 		}
 	}
-	a.Log.Add("admin: deleted user " + body.UserID)
-	writeJSON(w, map[string]any{"deletedRows": total})
+	for _, col := range []string{"locations", "group_history"} {
+		res, err := a.DB.Exec(`DELETE FROM "`+col+`" WHERE "memberUserId" = ?`, uid)
+		if err == nil {
+			if n, _ := res.RowsAffected(); n > 0 {
+				wiped += n
+			}
+		}
+	}
+	a.DB.Exec(`DELETE FROM sessions WHERE "userId" = ?`, uid)
+	a.DB.Exec(`DELETE FROM users WHERE "$id" = ?`, uid)
+	a.Log.Info("admin", "op", "delete account", "user", uid)
+	text(w)
+	fmt.Fprintf(w, "account %s deleted — %d rows wiped\n\n", uid, wiped)
+	fmt.Fprintf(w, "back: /admin/users\n")
 }
 
-func (a *Admin) getConfig(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, a.Config.Get())
-}
-
-func (a *Admin) postConfig(w http.ResponseWriter, r *http.Request) {
-	var s Settings
-	if err := json.NewDecoder(r.Body).Decode(&s); err != nil {
-		http.Error(w, `{"error":"invalid JSON"}`, http.StatusBadRequest)
+// groupsPage — groups with member counts and per-group links.
+func (a *Admin) groupsPage(w http.ResponseWriter, r *http.Request) {
+	rows, err := a.DB.Query(`SELECT g."$id", g.ownerUserId, g.groupKeyVersion, g.planType,
+		(SELECT count(*) FROM group_members m WHERE m.groupId = g."$id")
+		FROM groups g ORDER BY g."$createdAt" DESC`)
+	if err != nil {
+		text(w)
+		fmt.Fprintln(w, "error:", err)
 		return
 	}
-	if err := a.Config.Save(a.DB, s); err != nil {
-		http.Error(w, `{"error":"`+err.Error()+`"}`, http.StatusBadRequest)
+	defer rows.Close()
+	var out [][2]string
+	ids := []string{}
+	for rows.Next() {
+		var id, owner string
+		var ver, members int64
+		if rows.Scan(&id, &owner, &ver, &members) != nil {
+			continue
+		}
+		out = append(out, [2]string{id, fmt.Sprintf("owner %s…  key v%d  members %d  plan %s",
+			owner[:12], ver, members, "free")})
+		ids = append(ids, id)
+	}
+	kv(w, fmt.Sprintf("GROUPS (%d)", len(out)), out)
+	fmt.Fprint(w, "\nper group:\n")
+	for _, id := range ids {
+		fmt.Fprintf(w, "  /admin/groups/%s/delete   delete group (cascade)\n", id)
+	}
+}
+
+// deleteGroupAction — cascade delete (same wipe as the app's DELETE /groups).
+func (a *Admin) deleteGroupAction(w http.ResponseWriter, r *http.Request, gid string) {
+	wiped := int64(0)
+	for _, col := range []string{
+		"group_members", "group_settings", "group_keys", "group_member_keys",
+		"group_device_keys", "group_history", "group_history_keys",
+		"locations", "places", "places_settings", "privacy_zones",
+	} {
+		res, err := a.DB.Exec(`DELETE FROM "`+col+`" WHERE "groupId" = ?`, gid)
+		if err == nil {
+			if n, _ := res.RowsAffected(); n > 0 {
+				wiped += n
+			}
+		}
+	}
+	a.DB.Exec(`DELETE FROM groups WHERE "$id" = ?`, gid)
+	a.Log.Info("admin", "op", "delete group", "group", gid)
+	text(w)
+	fmt.Fprintf(w, "group %s deleted — %d rows wiped\n\n", gid, wiped)
+	fmt.Fprintf(w, "back: /admin/groups\n")
+}
+
+// sessionsPage — all live sessions.
+func (a *Admin) sessionsPage(w http.ResponseWriter, r *http.Request) {
+	rows, err := a.DB.Query(`SELECT s."userId", u.email, s.expiry
+		FROM sessions s LEFT JOIN users u ON u."$id" = s."userId"
+		ORDER BY s.expiry DESC`)
+	if err != nil {
+		text(w)
+		fmt.Fprintln(w, "error:", err)
 		return
 	}
-	a.Log.Add("admin: config updated")
-	writeJSON(w, map[string]any{"saved": true})
+	defer rows.Close()
+	var out [][2]string
+	for rows.Next() {
+		var uid, expiry string
+		var email *string
+		if rows.Scan(&uid, &email, &expiry) != nil {
+			continue
+		}
+		e := "—"
+		if email != nil {
+			e = *email
+		}
+		out = append(out, [2]string{uid, fmt.Sprintf("%s  expires %s", e, expiry[:10])})
+	}
+	kv(w, fmt.Sprintf("SESSIONS (%d)", len(out)), out)
+	fmt.Fprint(w, "\nactions:\n  /admin/sessions/revoke-all   kick every device\n")
+	fmt.Fprintf(w, "  /admin/users/<id>/revoke   kick one user's sessions\n")
 }
 
-func (a *Admin) logTail(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, a.Log.Tail(200))
+// revokeAllSessionsAction — global session reset.
+func (a *Admin) revokeAllSessionsAction(w http.ResponseWriter, r *http.Request) {
+	res, err := a.DB.Exec(`DELETE FROM sessions`)
+	if err != nil {
+		text(w)
+		fmt.Fprintln(w, "error:", err)
+		return
+	}
+	n, _ := res.RowsAffected()
+	a.Log.Info("admin", "op", "revoke all sessions")
+	text(w)
+	fmt.Fprintf(w, "revoked all %d sessions — every device must log in again\n\n", n)
+	fmt.Fprintf(w, "back: /admin\n")
 }
 
-// purge — expired timed shares + expired sessions.
-func (a *Admin) purge(w http.ResponseWriter, r *http.Request) {
+// sharesPage — timed shares with expiry state.
+func (a *Admin) sharesPage(w http.ResponseWriter, r *http.Request) {
+	rows, err := a.DB.Query(`SELECT "$id", ownerUserId, expiresAt FROM timed_shares
+		ORDER BY expiresAt DESC`)
+	if err != nil {
+		text(w)
+		fmt.Fprintln(w, "error:", err)
+		return
+	}
+	defer rows.Close()
+	now := time.Now().UTC().Format(time.RFC3339)
+	var out [][2]string
+	ids := []string{}
+	live, expired := 0, 0
+	for rows.Next() {
+		var id, owner, expiry string
+		if rows.Scan(&id, &owner, &expiry) != nil {
+			continue
+		}
+		state := "LIVE"
+		if expiry < now {
+			state = "EXPIRED"
+			expired++
+		} else {
+			live++
+		}
+		out = append(out, [2]string{id[:16] + "…", fmt.Sprintf("owner %s…  expires %s  [%s]",
+			owner[:12], expiry[:16], state)})
+		ids = append(ids, id)
+	}
+	kv(w, fmt.Sprintf("TIMED SHARES (%d live, %d expired)", live, expired), out)
+	fmt.Fprint(w, "\nper share:\n")
+	for _, id := range ids {
+		fmt.Fprintf(w, "  /admin/shares/%s/delete   delete\n", id)
+	}
+}
+
+// deleteShareAction — remove one timed share.
+func (a *Admin) deleteShareAction(w http.ResponseWriter, r *http.Request, id string) {
+	res, err := a.DB.Exec(`DELETE FROM timed_shares WHERE "$id" = ?`, id)
+	if err != nil {
+		text(w)
+		fmt.Fprintln(w, "error:", err)
+		return
+	}
+	n, _ := res.RowsAffected()
+	a.Log.Info("admin", "op", "delete share", "share", id)
+	text(w)
+	fmt.Fprintf(w, "share deleted (%d)\n\n", n)
+	fmt.Fprintf(w, "back: /admin/shares\n")
+}
+
+// notificationsPage — the push fan-out queue.
+func (a *Admin) notificationsPage(w http.ResponseWriter, r *http.Request) {
+	rows, err := a.DB.Query(`SELECT type, importance, substr(content,1,60), "$createdAt"
+		FROM push_notifications ORDER BY "$createdAt" DESC LIMIT 100`)
+	if err != nil {
+		text(w)
+		fmt.Fprintln(w, "error:", err)
+		return
+	}
+	defer rows.Close()
+	var out [][2]string
+	for rows.Next() {
+		var typ, imp, content, created string
+		if rows.Scan(&typ, &imp, &content, &created) != nil {
+			continue
+		}
+		out = append(out, [2]string{typ, fmt.Sprintf("%s  %s", created, content)})
+	}
+	kv(w, fmt.Sprintf("PUSH QUEUE (%d)", len(out)), out)
+}
+
+// configPage — current settings as plain text.
+func (a *Admin) configPage(w http.ResponseWriter, r *http.Request) {
+	cfg := a.Config.Get()
+	text(w)
+	fmt.Fprint(w, "CONFIGURATION\n\n")
+	fmt.Fprintf(w, "  email login enabled:    %t\n", cfg.EmailEnabled)
+	fmt.Fprintf(w, "  registration open:      %t\n", cfg.RegistrationOpen)
+	fmt.Fprintf(w, "  maintenance mode:       %t\n", cfg.MaintenanceMode)
+	fmt.Fprintf(w, "  session TTL:            %d days\n", cfg.SessionTTLDays)
+	fmt.Fprintf(w, "  max share duration:     %d hours\n", cfg.MaxShareHours)
+	fmt.Fprintf(w, "  geocoder URL:           %s\n", cfg.PhotonURL)
+	fmt.Fprintf(w, "  maptiler token set:     %t\n", cfg.MapTilerToken != "")
+	if len(cfg.Plans) > 0 {
+		p := cfg.Plans[0]
+		fmt.Fprintf(w, "\nplan %s\n", p.PlanType)
+		fmt.Fprintf(w, "  groups %d  members %d  devices %d\n", p.GroupsLimit, p.MembersLimit, p.DevicesLimit)
+		fmt.Fprintf(w, "  places %d  privacy zones %d  personal places %d\n", p.PlacesLimit, p.PrivacyZonesLimit, p.PersonalPlacesLimit)
+		fmt.Fprintf(w, "  codes %d  personal devices %d\n", p.ParalinoIdsLimit, p.PersonalDevicesLimit)
+		fmt.Fprintf(w, "  history %d days  personal history %d days\n", p.HistoryDaysLimit, p.PersonalHistoryDaysLimit)
+	}
+	fmt.Fprint(w, "\nset a value:\n")
+	for _, k := range []string{"emailEnabled", "registrationOpen", "maintenanceMode",
+		"sessionTTLDays", "maxShareHours", "photonURL", "mapTilerToken"} {
+		fmt.Fprintf(w, "  /admin/config/set/%s/<value>\n", k)
+	}
+}
+
+// setConfigAction — sets one config value: /admin/config/set/<key>/<value>
+func (a *Admin) setConfigAction(w http.ResponseWriter, r *http.Request, key, rawValue string) {
+	cfg := a.Config.Get()
+	ok, errMsg := applyConfigValue(&cfg, key, rawValue)
+	if !ok {
+		text(w)
+		fmt.Fprintf(w, "error: %s\n\nunknown key or bad value: %s\n", errMsg, key)
+		return
+	}
+	if err := a.Config.Save(a.DB, cfg); err != nil {
+		text(w)
+		fmt.Fprintln(w, "error:", err)
+		return
+	}
+	a.Log.Info("admin", "op", "config set", "key", key, "value", rawValue)
+	text(w)
+	fmt.Fprintf(w, "config %s = %s — applied immediately\n\n", key, rawValue)
+	fmt.Fprintf(w, "back: /admin/config\n")
+}
+
+func applyConfigValue(cfg *Settings, key, rawValue string) (bool, string) {
+	switch key {
+	case "emailEnabled":
+		cfg.EmailEnabled = rawValue == "true" || rawValue == "1"
+	case "registrationOpen":
+		cfg.RegistrationOpen = rawValue == "true" || rawValue == "1"
+	case "maintenanceMode":
+		cfg.MaintenanceMode = rawValue == "true" || rawValue == "1"
+	case "sessionTTLDays":
+		var n int
+		if _, err := fmt.Sscanf(rawValue, "%d", &n); err != nil || n < 1 || n > 3650 {
+			return false, "sessionTTLDays must be 1..3650"
+		}
+		cfg.SessionTTLDays = n
+	case "maxShareHours":
+		var n int
+		if _, err := fmt.Sscanf(rawValue, "%d", &n); err != nil || n < 1 || n > 8760 {
+			return false, "maxShareHours must be 1..8760"
+		}
+		cfg.MaxShareHours = n
+	case "photonURL":
+		cfg.PhotonURL = rawValue
+	case "mapTilerToken":
+		cfg.MapTilerToken = rawValue
+	default:
+		return false, ""
+	}
+	return true, ""
+}
+
+// logPage — the request log tail.
+func (a *Admin) logPage(w http.ResponseWriter, r *http.Request) {
+	lines := a.ReqLog.Tail(200)
+	text(w)
+	fmt.Fprintf(w, "REQUEST LOG (last %d)\n\n", len(lines))
+	for _, l := range lines {
+		fmt.Fprintf(w, "%s  %s\n", l.time, l.text)
+	}
+}
+
+// purgeAction — expired shares + sessions.
+func (a *Admin) purgeAction(w http.ResponseWriter, r *http.Request) {
 	now := time.Now().UTC().Format(time.RFC3339)
 	sh, _ := a.DB.Exec(`DELETE FROM timed_shares WHERE expiresAt < ?`, now)
 	se, _ := a.DB.Exec(`DELETE FROM sessions WHERE expiry < ?`, now)
 	shn, _ := sh.RowsAffected()
 	sen, _ := se.RowsAffected()
-	a.Log.Add("admin: purged shares=" + itoa(int(shn)) + " sessions=" + itoa(int(sen)))
-	writeJSON(w, map[string]any{"shares": shn, "sessions": sen})
+	a.Log.Info("admin", "op", "purge", "shares", shn, "sessions", sen)
+	text(w)
+	fmt.Fprintf(w, "purged %d expired shares, %d expired sessions\n\n", shn, sen)
+	fmt.Fprintf(w, "back: /admin\n")
 }
 
-// backup — VACUUM INTO a timestamped copy next to the DB.
-func (a *Admin) backup(w http.ResponseWriter, r *http.Request) {
+// backupAction — VACUUM INTO next to the DB.
+func (a *Admin) backupAction(w http.ResponseWriter, r *http.Request) {
 	name := "backup-" + time.Now().UTC().Format("20060102-150405") + ".db"
 	if a.DBPath != "" {
 		name = strings.TrimSuffix(a.DBPath, ".db") + "-backup-" + time.Now().UTC().Format("20060102-150405") + ".db"
 	}
 	if _, err := a.DB.Exec(`VACUUM INTO '` + name + `'`); err != nil {
-		http.Error(w, `{"error":"`+err.Error()+`"}`, http.StatusInternalServerError)
+		text(w)
+		fmt.Fprintln(w, "error:", err)
 		return
 	}
-	a.Log.Add("admin: backup written " + name)
-	writeJSON(w, map[string]any{"file": name})
+	a.Log.Info("admin", "op", "backup", "file", name)
+	text(w)
+	fmt.Fprintf(w, "backup written: %s\n", name)
 }
 
-func itoa(n int) string {
-	if n == 0 {
-		return "0"
-	}
-	neg := n < 0
-	if neg {
-		n = -n
-	}
-	var b [20]byte
-	i := len(b)
-	for n > 0 {
-		i--
-		b[i] = byte('0' + n%10)
-		n /= 10
-	}
-	if neg {
-		i--
-		b[i] = '-'
-	}
-	return string(b[i:])
+// fmtInt — int to decimal string.
+func fmtInt(n int) string {
+	return strings.TrimSpace(fmt.Sprint(n))
 }
