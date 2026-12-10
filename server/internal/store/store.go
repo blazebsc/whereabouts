@@ -58,7 +58,32 @@ func Open(path string) (*sql.DB, error) {
 	// modernc sqlite: a single writer; keep the pool small and serialized
 	db.SetMaxOpenConns(1)
 	migrateUnmarkedJSON(db)
+	migrateGroupKeyVersions(db)
 	return db, nil
+}
+
+// migrateGroupKeyVersions — groups created with groupKeyVersion 0 (an older
+// binary wrote the client's userKeyVersion instead of the contract's
+// GROUP_KEY_VERSION=1). The app treats 0 as "no version" and fails key
+// lookups (MissingGroupKeyException). Bump every 0 to 1 consistently across
+// the group doc and its key/member rows.
+func migrateGroupKeyVersions(db *sql.DB) {
+	res, err := db.Exec(`UPDATE "groups" SET "groupKeyVersion" = 1 WHERE "groupKeyVersion" = 0`)
+	if err != nil {
+		return
+	}
+	if n, _ := res.RowsAffected(); n > 0 {
+		slog.Info("migrated group key versions", "groups", n)
+		for _, q := range []string{
+			`UPDATE "group_keys" SET "groupKeyVersion" = 1 WHERE "groupKeyVersion" = 0`,
+			`UPDATE "group_members" SET "groupKeyVersion" = 1 WHERE "groupKeyVersion" = 0`,
+			`UPDATE "group_member_keys" SET "memberKeyVersion" = 1 WHERE "memberKeyVersion" = 0`,
+			`UPDATE "group_members" SET "memberKeyVersion" = 1 WHERE "memberKeyVersion" = 0`,
+			`UPDATE "locations" SET "groupKeyVersion" = 1 WHERE "groupKeyVersion" = 0`,
+		} {
+			db.Exec(q)
+		}
+	}
 }
 
 // migrateUnmarkedJSON marks pre-marker JSON array values (written before the
