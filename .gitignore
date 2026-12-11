@@ -36,3 +36,5 @@ ml/crash_cnn.pt
 ml/multisensor/
 ml/hard_neg/
 ml/__pycache__/
+
+/.flatpak-builder/

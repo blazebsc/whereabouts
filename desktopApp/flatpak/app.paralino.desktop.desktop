@@ -1,0 +1,9 @@
+[Desktop Entry]
+Name=Paralino
+Comment=Private location sharing for groups
+Exec=paralino-desktop
+Icon=app.paralino.desktop
+Terminal=false
+Type=Application
+Categories=Utility;Network;Geography;
+Keywords=location;sharing;privacy;maps;
