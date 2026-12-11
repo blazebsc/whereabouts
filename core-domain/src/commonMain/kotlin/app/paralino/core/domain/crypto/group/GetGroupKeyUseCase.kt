@@ -4,13 +4,15 @@ import app.paralino.core.crypto.CryptoCore
 import app.paralino.core.crypto.GroupMasterKey
 import app.paralino.core.crypto.GroupMemberMainPublicKey
 import app.paralino.core.crypto.UserGroupPersonalKeyPair
+import app.paralino.core.db.AppPrefs
 import app.paralino.core.logg
 
 class GetGroupKeyUseCase(
     private val cryptoCore: CryptoCore,
     private val local: CryptoKeyLocalDataSource,
     private val getMemberPublicKey: GetMemberPublicKeyUseCase,
-    private val getPersonalGroupKey: GetPersonalGroupKeyUseCase
+    private val getPersonalGroupKey: GetPersonalGroupKeyUseCase,
+    private val appPrefs: AppPrefs
 ) {
     suspend fun getGroupKey(groupId: String, keyVersion: Long?): GroupMasterKey {
         val groupOwnerId = local.getGroupOwnerId(groupId) ?: return GroupMasterKey.Error.Missing
@@ -24,6 +26,10 @@ class GetGroupKeyUseCase(
     ): GroupMasterKey {
         val allGroupKeys = local.getGroupKeys()
             .filter { it.groupId == groupId }
+            // only rows encrypted for the reader are decryptable — the owner
+            // sees one row per member per version, and counting those breaks
+            // the exact-version match (count==1) for every multi-member group
+            .filter { it.memberUserId == appPrefs.userId }
         val keyRaw = allGroupKeys
             .let { keys ->
                 val matchingKey = if (keyVersion != null) {
@@ -128,6 +134,7 @@ class GetGroupKeyUseCase(
     suspend fun getAllGroupKeys(groupId: String): List<GroupMasterKey.Valid> {
         val keys = local.getGroupKeys()
             .filter { it.groupId == groupId }
+            .filter { it.memberUserId == appPrefs.userId }
 
         return keys.map { key ->
             val ownerPublicKey = getMemberPublicKey.getMemberPublicKey(

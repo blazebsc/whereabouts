@@ -12,11 +12,13 @@ import app.paralino.core.logg
 import app.paralino.core.models.data
 import app.paralino.core.models.group.GroupIntegrity
 import app.paralino.core.models.group.UserGroupWithMembers
+import app.paralino.core.models.location.MemberModelData
 import app.paralino.core.models.raw.UpdateOwnMemberPublicKeyPayload
 import app.paralino.core.repo.api.IFunctionsApi
 import app.paralino.core.repo.api.ServerFunction
 import app.paralino.core.repo.api.runAndWait
 import app.paralino.core.repo.personal_code.PersonalCodesRepository
+import app.paralino.core.repo.user.UserRepository
 import app.paralino.core.utils.BaseRemoteModule
 import app.paralino.core.utils.exceptions.MissingGroupKeyException
 import app.paralino.core.utils.exceptions.MissingMemberKeyException
@@ -46,6 +48,7 @@ class MemberCryptoKeyRotation(
     private val cryptoKEKRepository: CryptoKEKLocalRepository,
     private val validityVerification: GroupValidityVerification,
     private val personalCodesRepo: PersonalCodesRepository,
+    private val userRepository: UserRepository,
     private val appPrefs: AppPrefs
 ) : IMemberCryptoKeyRotation() {
 
@@ -170,7 +173,15 @@ class MemberCryptoKeyRotation(
             integrity = groupIntegrity,
             userKeyVersion = userKey.version,
             memberData = cryptoCore.encryptDataWithKey(
-                BaseRemoteModule.formatter.encodeToString(member.member.memberData.data),
+                // the member's own row in the local DB can be poisoned (its
+                // name may have failed to decrypt before this member's keys
+                // were established) — the profile is the source of truth
+                BaseRemoteModule.formatter.encodeToString(
+                    MemberModelData(
+                        name = userRepository.cachedUser?.data?.data?.userName ?: "",
+                        image = userRepository.cachedUser?.data?.data?.userImage
+                    )
+                ),
                 groupKey.key
             ),
             paralinoId = member.member.paralinoId.data

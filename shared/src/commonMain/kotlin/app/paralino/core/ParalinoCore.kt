@@ -415,7 +415,7 @@ val coreModule = module {
     single { CryptoCore(get()) }
     single { CryptoAccountOperationV1(get()) }
     single { CryptoAccountOperationV2(get()) }
-    single { GetGroupKeyUseCase(get(), get(), get(), get()) }
+    single { GetGroupKeyUseCase(get(), get(), get(), get(), get()) }
     single { GetPersonalGroupKeyUseCase(get(), get(), get()) }
     single { GetMemberPublicKeyUseCase(get(), get(), get(), get(), get()) }
     single { GetMemberSenderKeyUseCase(get(), get(), get(), get(), get(), get(), get()) }

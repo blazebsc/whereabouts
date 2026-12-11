@@ -4,6 +4,7 @@ package httpapi
 // keyRotation.js, privacyZones.js, groupLifecycle.js memberBlock).
 
 import (
+	"strconv"
 	"encoding/json"
 	"log/slog"
 	"net/http"
@@ -598,6 +599,7 @@ func (s *Server) handleKeysUpdateMember(w http.ResponseWriter, r *http.Request) 
 		UserKeyVersion              any    `json:"userKeyVersion"`
 		MemberData                  string `json:"memberData"`
 		Integrity                   string `json:"integrity"`
+		GroupKeyVersion             any    `json:"groupKeyVersion"`
 		MemberKeyVersionsToKeep     []any  `json:"memberKeyVersionsToKeep"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&body)
@@ -649,9 +651,16 @@ func (s *Server) handleKeysUpdateMember(w http.ResponseWriter, r *http.Request) 
 			{Method: "limit", Values: []any{2}},
 		})
 		if len(members) > 0 {
-			_, _ = s.Docs.Update("group_members", members[0]["$id"].(string), map[string]any{
+			updates := map[string]any{
 				"resourceData": body.MemberData, "memberKeyVersion": memberKeyVersion,
-			})
+			}
+			// the member re-encrypted their row with this group key version —
+			// the row must reference it or its exact-version key lookup
+			// decrypts their freshly written data with a stale key
+			if gv, ok := body.GroupKeyVersion.(float64); ok && gv > 0 {
+				updates["groupKeyVersion"] = gv
+			}
+			_, _ = s.Docs.Update("group_members", members[0]["$id"].(string), updates)
 		}
 	}
 	settings, _ := s.Docs.List("group_settings", []store.Query{
@@ -674,7 +683,10 @@ func (s *Server) handleKeysUpdateMember(w http.ResponseWriter, r *http.Request) 
 }
 
 // upsertPersonalGroupKey stores (or replaces at slot 0) the caller's
-// encrypted group exchange keypair for one of their groups.
+// encrypted group exchange keypair for one of their groups. Looked up by
+// (groupId, owner, version) — a guessed docID collides with the 36-char cap
+// (groupCreate's creator slot truncates to the same prefix, and the member's
+// row would silently never be written).
 func (s *Server) upsertPersonalGroupKey(userID, groupID, encryptedUserKeys string, userKeyVersion float64) {
 	members, _ := s.Docs.List("group_members", []store.Query{
 		{Method: "equal", Attribute: "groupId", Values: []any{groupID}},
@@ -684,8 +696,22 @@ func (s *Server) upsertPersonalGroupKey(userID, groupID, encryptedUserKeys strin
 	if len(members) == 0 {
 		return // only for groups the caller belongs to
 	}
-	docID := store.ToDocID("pk" + groupID + "v0" + userID[:min(10, len(userID))])
-	_, _ = s.Docs.Create("personal_group_keys", docID, map[string]any{
+	data := map[string]any{
+		"encryptedUserKeys": encryptedUserKeys,
+		"userKeyVersion":    userKeyVersion,
+		"isArchived":        false,
+	}
+	existing, _ := s.Docs.List("personal_group_keys", []store.Query{
+		{Method: "equal", Attribute: "groupId", Values: []any{groupID}},
+		{Method: "equal", Attribute: "ownerUserId", Values: []any{userID}},
+		{Method: "equal", Attribute: "personalGroupKeyVersion", Values: []any{0}},
+		{Method: "limit", Values: []any{2}},
+	})
+	if len(existing) > 0 {
+		_, _ = s.Docs.Update("personal_group_keys", existing[0]["$id"].(string), data)
+		return
+	}
+	_, _ = s.Docs.Create("personal_group_keys", store.NewID(), map[string]any{
 		"ownerUserId":             userID,
 		"encryptedUserKeys":       encryptedUserKeys,
 		"groupId":                 groupID,
@@ -886,6 +912,8 @@ func (s *Server) handleKeysUpdateGroup(w http.ResponseWriter, r *http.Request) {
 	}
 	var body struct {
 		GroupID            string `json:"groupId"`
+		Integrity          string `json:"integrity"`
+		UserKeyVersion     any    `json:"userKeyVersion"`
 		EncryptedGroupKeys []struct {
 			UserID            string `json:"userId"`
 			Version           any    `json:"version"`
@@ -921,29 +949,31 @@ func (s *Server) handleKeysUpdateGroup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	keep := map[float64]bool{}
-	for _, v := range body.KeyVersionsToKeep {
-		if f, ok := v.(float64); ok {
-			keep[f] = true
-		}
-	}
-	existing, _ := s.Docs.List("group_keys", []store.Query{
-		{Method: "equal", Attribute: "groupId", Values: []any{body.GroupID}},
-	})
-	for _, doc := range existing {
-		v, _ := doc["groupKeyVersion"].(float64)
-		if !keep[v] {
-			_ = s.Docs.Delete("group_keys", doc["$id"].(string))
-		}
-	}
+	// old key versions are never pruned here: member docs, locations and
+	// history reference the version their data was encrypted with, and the
+	// client-reported keep set lags rotations (the app re-encrypts its own
+	// member row lazily). Stale rows are harmless ciphertext.
 	// the app's rotation payload carries no per-key version — bump the
 	// group's current one so rotated keys land on a fresh version (old
 	// versions stay alive via keyVersionsToKeep, which member docs keep
 	// referencing). A client that does send versions still wins via the max.
+	// groupKeyVersion comes back from the doc store as int64, float64 or a
+	// string depending on the write path — accept all three.
 	current := 1.0
 	if len(groups) > 0 {
-		if v, ok := groups[0]["groupKeyVersion"].(float64); ok && v > current {
-			current = v
+		switch v := groups[0]["groupKeyVersion"].(type) {
+		case int64:
+			if float64(v) > current {
+				current = float64(v)
+			}
+		case float64:
+			if v > current {
+				current = v
+			}
+		case string:
+			if f, err := strconv.ParseFloat(v, 64); err == nil && f > current {
+				current = f
+			}
 		}
 	}
 	newVersion := current + 1
@@ -961,20 +991,50 @@ func (s *Server) handleKeysUpdateGroup(w http.ResponseWriter, r *http.Request) {
 			v = newVersion
 		}
 		docID := store.ToDocID("k" + body.GroupID[:min(10, len(body.GroupID))] + k.UserID[:min(10, len(k.UserID))] + "v" + itoa(int(v)))
-		_, _ = s.Docs.Create("group_keys", docID, map[string]any{
+		keyRow := map[string]any{
 			"groupId":           body.GroupID,
 			"memberUserId":      k.UserID,
 			"ownerUserId":       user.ID,
 			"groupKeyVersion":   v,
 			"memberKeyVersion":  k.MemberKeyVersion,
 			"encryptedGroupKey": k.EncryptedGroupKey,
-		})
+		}
+		// upsert: when the version doesn't advance (client sent none and the
+		// group doc's version was reused) the row already exists — replacing
+		// its ciphertext is what hands the new key to the member; ignoring
+		// the duplicate would re-encrypt the group's data with a key nobody
+		// received
+		if _, err := s.Docs.Create("group_keys", docID, keyRow); err == store.ErrDuplicate {
+			_, _ = s.Docs.Update("group_keys", docID, map[string]any{
+				"encryptedGroupKey": k.EncryptedGroupKey,
+				"memberKeyVersion":  k.MemberKeyVersion,
+			})
+		}
 	}
 	groupData := map[string]any{"groupKeyVersion": newVersion}
 	if body.GroupData != "" {
 		groupData["resourceData"] = body.GroupData
 	}
 	_, _ = s.Docs.Update("groups", groups[0]["$id"].(string), groupData)
+	// persist the post-rotation group integrity blob — without this the
+	// owner's next integrity check compares the current member set against
+	// the pre-rotation blob, sees VALID_CHANGED, and re-keys on every
+	// refresh (each re-key invalidates the members' cached data again)
+	if body.Integrity != "" {
+		if settings, err := s.Docs.List("group_settings", []store.Query{
+			{Method: "equal", Attribute: "groupId", Values: []any{body.GroupID}},
+			{Method: "equal", Attribute: "ownerUserId", Values: []any{user.ID}},
+			{Method: "limit", Values: []any{2}},
+		}); err == nil && len(settings) > 0 {
+			_, _ = s.Docs.Update("group_settings", settings[0]["$id"].(string), map[string]any{
+				"groupIntegrity":               body.Integrity,
+				"groupIntegrityUserKeyVersion": num(map[string]any{"v": body.UserKeyVersion}, "v"),
+			})
+		}
+	}
+	// member docs are intentionally NOT bumped: their data stays encrypted
+	// with the key version their row references, and old versions are kept
+	// above — each member's own rotation re-encrypts their row when it runs
 	for _, p := range body.Places {
 		if p.PlaceID == "" || p.PlaceData == "" {
 			continue
