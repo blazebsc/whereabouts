@@ -42,7 +42,6 @@ func (s *Server) routeTable() map[string]http.HandlerFunc {
 		"POST /login":                      s.handleLoginDetails,
 		"POST /account":                    s.handleAccountCreate,
 		"POST /account/sessions/email":     s.handleAccountLogin,
-		"POST /account/sessions":           s.handleCreateSession,
 		"GET /account":                     s.handleAccountGet,
 		"GET /account/sessions":            s.handleAccountSessionsList,
 		"GET /account/sessions/current":    s.handleAccountSessionGet,

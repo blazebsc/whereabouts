@@ -2,7 +2,7 @@
 
 A single-binary, dependency-free backend implementing the Whereabouts wire
 contract with no external backend service. Speaks the exact JSON envelope the Android app
-parses; all user data stays end-to-end encryp9Tted (the server is a ciphertext
+parses; all user data stays end-to-end encrypted (the server is a ciphertext
 relay and holds no decryption keys by design).
 
 ## Run

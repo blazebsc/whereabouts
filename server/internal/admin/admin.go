@@ -354,18 +354,29 @@ func (a *Admin) apiHealth(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-var adminTables = []string{
-	"users", "sessions", "user_keys", "groups", "group_members", "group_keys",
-	"group_member_keys", "group_device_keys", "locations", "personal_locations",
-	"group_history", "personal_history", "personal_history_keys", "places",
-	"places_settings", "privacy_zones", "personal_ids", "personal_id_keys",
-	"timed_shares", "blocked", "push_notifications",
+// adminTables lists the tables from sqlite_master (excluding internal
+// bookkeeping) so new tables show up in stats without code changes.
+func (a *Admin) adminTables() []string {
+	rows, err := a.DB.Query(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name`)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	var tables []string
+	for rows.Next() {
+		var name string
+		if rows.Scan(&name) == nil {
+			tables = append(tables, name)
+		}
+	}
+	return tables
 }
 
 // apiStats — row counts per table, one UNION ALL round-trip.
 func (a *Admin) apiStats(w http.ResponseWriter, r *http.Request) {
-	parts := make([]string, len(adminTables))
-	for i, t := range adminTables {
+	tables := a.adminTables()
+	parts := make([]string, len(tables))
+	for i, t := range tables {
 		parts[i] = fmt.Sprintf(`SELECT '%s', count(*) FROM "%s"`, t, t)
 	}
 	rows, err := a.DB.Query(strings.Join(parts, " UNION ALL "))
