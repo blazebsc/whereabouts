@@ -12,9 +12,9 @@ import (
 	"time"
 )
 
-// Generic document layer — the Go equivalent of lib/appwrite.js. Documents
+// Generic document layer. Documents
 // are rows in the typed tables; the layer handles id generation, column
-// filtering (unknown keys in `data` are dropped, matching Appwrite's
+// filtering (unknown keys in `data` are dropped, matching the wire contract's
 // attribute validation), and the audit timestamps the app's models read.
 
 // jsonMarker tags values that were JSON-encoded on write so the read path
@@ -27,7 +27,7 @@ type Query struct {
 	Values    []any
 }
 
-// ToDocID mirrors appwrite.js toDocId: sanitize to [A-Za-z0-9._-], cap 36.
+// ToDocID sanitizes to [A-Za-z0-9._-], cap 36.
 func ToDocID(raw string) string {
 	var b strings.Builder
 	for _, r := range raw {
@@ -47,7 +47,7 @@ func ToDocID(raw string) string {
 	return out
 }
 
-// NewID mirrors appwrite.js newId: 32 hex chars.
+// NewID returns 32 hex chars.
 func NewID() string {
 	b := make([]byte, 16)
 	_, _ = rand.Read(b)

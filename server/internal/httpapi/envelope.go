@@ -8,7 +8,7 @@ import (
 	"net/http"
 )
 
-// Envelope mirrors the Appwrite-function contract:
+// Envelope mirrors the function contract the clients were built against:
 //
 //	success: {"data": <payload>}
 //	failure: {"data": {"type": ..., "message": ..., "code": ...}}

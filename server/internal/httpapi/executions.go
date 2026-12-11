@@ -1,7 +1,7 @@
 package httpapi
 
-// POST /functions/{functionId}/executions — the Appwrite function-execution
-// protocol the vendored SDK speaks. Translates the wrapped request into an
+// POST /functions/{functionId}/executions — the function-execution
+// protocol the clients speak. Translates the wrapped request into an
 // internal route dispatch so the app's existing code works unchanged.
 
 import (
@@ -84,7 +84,7 @@ func (s *Server) handleFunctionExecution(w http.ResponseWriter, r *http.Request)
 	}
 	slog.Info("execution", "inner", routeKey, "status", statusCode)
 
-	// full Execution shape — the SDK's Execution.from() strictly casts
+	// full Execution shape — the client's Execution parser strictly casts
 	// trigger/status, so every field must be present and valid
 	now := time.Now().UTC().Format("2006-01-02T15:04:05.000Z")
 	writeJSON(w, http.StatusOK, map[string]any{

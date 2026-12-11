@@ -21,7 +21,7 @@ func (s *Server) requireAuth(w http.ResponseWriter, r *http.Request) bool {
 	return true
 }
 
-// handleCreateSession mirrors Appwrite's account.createEmailPasswordSession:
+// handleCreateSession mirrors account.createEmailPasswordSession:
 // the client posts {userId?, email, password=loginKey} — the loginKey was
 // already derived on-device (Argon2id client-side); the server verifies it
 // against its stored hash and issues a bearer session.

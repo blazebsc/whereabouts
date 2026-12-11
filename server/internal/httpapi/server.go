@@ -2,11 +2,14 @@ package httpapi
 
 import (
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"log/slog"
 	"net/http"
 	"strings"
+
+	"golang.org/x/crypto/blake2b"
 
 	"github.com/blazebsc/whereabouts/server/internal/admin"
 	"github.com/blazebsc/whereabouts/server/internal/store"
@@ -42,6 +45,8 @@ func (s *Server) routeTable() map[string]http.HandlerFunc {
 		"POST /account/sessions":           s.handleCreateSession,
 		"GET /account":                     s.handleAccountGet,
 		"GET /account/sessions":            s.handleAccountSessionsList,
+		"GET /account/sessions/current":    s.handleAccountSessionGet,
+		"PUT /account/sessions/current":    s.handleAccountSessionRenew,
 		"DELETE /account/sessions/current": s.handleAccountSessionDelete,
 		"PATCH /account/prefs":             s.handleAccountPrefs,
 		"PATCH /account/password":          s.handleAccountPassword,
@@ -50,7 +55,9 @@ func (s *Server) routeTable() map[string]http.HandlerFunc {
 		"DELETE /user":                     s.requireUserWrap(s.handleAccountDelete),
 		"DELETE /user/devices":             s.requireUserWrap(s.handleUserDeviceDelete),
 		"POST /account/recovery":           s.handleStubOK,
+		"PUT /account/recovery":            s.handleStubOK,
 		"POST /account/verification":       s.handleStubOK,
+		"PUT /account/verification":        s.handleStubOK,
 		"POST /keys/user":                  s.requireUserWrap(s.handleKeysUpdateUser),
 		"POST /v2/user/config":             s.requireUserWrap(s.handleUserConfig),
 		"POST /groups":                     s.requireUserWrap(s.handleGroupCreate),
@@ -135,6 +142,8 @@ func (s *Server) Mux() http.Handler {
 		}
 	}
 	mux.HandleFunc("POST /functions/api/executions", s.handleFunctionExecution)
+	// revoke one session by id (the literal /current route above wins for "current")
+	mux.HandleFunc("DELETE /account/sessions/{sessionId}", s.handleAccountSessionDeleteByID)
 	// TablesDB REST — the app's DocumentsApi reads docs directly
 	mux.HandleFunc("GET /tablesdb/{db}/tables/{table}/rows", s.requireUserWrap(s.handleRowsList))
 	mux.HandleFunc("GET /tablesdb/{db}/tables/{table}/rows/{rowId}", s.requireUserWrap(s.handleRowsGet))
@@ -143,10 +152,10 @@ func (s *Server) Mux() http.Handler {
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "version": s.Version})
 	})
-	// the vendored Appwrite SDK prefixes every call with /v1 — strip it so
+	// clients prefix every call with /v1 — strip it so
 	// /v1/account, /v1/functions/api/executions etc. resolve to the same
-	// handlers as their bare paths. SDK REST calls (Account service) expect
-	// bare Appwrite shapes (User/Session at top level), so responses that
+	// handlers as their bare paths. REST calls (Account service) expect
+	// bare shapes (User/Session at top level), so responses that
 	// carry the {"data": ...} envelope are unwrapped on the way out.
 	v1 := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/v1/") {
@@ -174,7 +183,7 @@ func (s *Server) Mux() http.Handler {
 }
 
 // bareWriter unwraps the {"data": ...} envelope so responses match the
-// Appwrite REST shapes the vendored SDK parses.
+// REST shapes the clients parse.
 type bareWriter struct {
 	http.ResponseWriter
 }
@@ -200,7 +209,7 @@ func logMiddleware(next http.Handler, reqLog *admin.RequestLog) http.Handler {
 }
 
 // handleConfig mirrors serverConfig.js: the app bootstraps from this.
-// The standalone server speaks for itself — no Appwrite indirection.
+// The standalone server speaks for itself — no indirection.
 func (s *Server) requireUserWrap(next func(http.ResponseWriter, *http.Request)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if _, ok := s.requireUser(w, r); !ok {
@@ -212,7 +221,7 @@ func (s *Server) requireUserWrap(next func(http.ResponseWriter, *http.Request)) 
 
 func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 	// the app requires a non-blank serverUrl + projectId to save the config;
-	// echo the request origin like the Appwrite function does
+	// echo the request origin like the original function does
 	scheme := "http"
 	if r.TLS != nil {
 		scheme = "https"
@@ -300,6 +309,15 @@ func (s *Server) handleLoginDetails(w http.ResponseWriter, r *http.Request) {
 	}
 	var userID string
 	_ = s.DB.QueryRow(`SELECT "$id" FROM "users" WHERE "email" = ? LIMIT 1`, identity).Scan(&userID)
+	if userID == "" {
+		// email-privacy accounts are stored under the opaque identity
+		// (blake2b-256 of the normalized email, upper-hex @wbd.invalid) —
+		// resolve it so the caller gets this account's real KDF params
+		// instead of the defaults (which derive a login key that can
+		// never match the stored hash)
+		opaque := opaqueIdentity(identity)
+		_ = s.DB.QueryRow(`SELECT "$id" FROM "users" WHERE "email" = ? LIMIT 1`, opaque).Scan(&userID)
+	}
 
 	loginSalt := ""
 	loginAlg := map[string]any{"encoding": "b64u", "kdf": "a2", "memoryMb": 64, "rounds": 3, "keyBytes": 32}
@@ -322,6 +340,13 @@ func (s *Server) handleLoginDetails(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	OK(w, map[string]any{"loginSalt": loginSalt, "loginAlg": loginAlg})
+}
+
+// opaqueIdentity mirrors the client's deriveInternalEmail: blake2b-256 of
+// the trimmed, lowercased email as upper-case hex + "@wbd.invalid".
+func opaqueIdentity(email string) string {
+	sum := blake2b.Sum256([]byte(strings.ToLower(strings.TrimSpace(email))))
+	return strings.ToUpper(hex.EncodeToString(sum[:])) + "@wbd.invalid"
 }
 
 // parseLoginEmail mirrors login.js parseEmail: raw text, a JSON-quoted

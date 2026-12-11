@@ -1,6 +1,6 @@
 package httpapi
 
-// The Appwrite Account API subset the vendored SDK's Account service calls:
+// The Account API subset the client's account service calls:
 //   POST   /account                        (create — signup)
 //   POST   /account/sessions/email         (login → Session JSON + cookie)
 //   GET    /account                        (current user)
@@ -39,6 +39,10 @@ func userJSON(id, email, name, prefs string) map[string]any {
 }
 
 func sessionJSON(id, userID, secret string, expiry time.Time) map[string]any {
+	return sessionJSONCurrent(id, userID, secret, expiry, true)
+}
+
+func sessionJSONCurrent(id, userID, secret string, expiry time.Time, current bool) map[string]any {
 	return map[string]any{
 		"$id":         id,
 		"userId":      userID,
@@ -46,7 +50,7 @@ func sessionJSON(id, userID, secret string, expiry time.Time) map[string]any {
 		"provider":    "email",
 		"providerUid": "",
 		"secret":      secret,
-		"current":     true,
+		"current":     current,
 		"factors":     []any{"email"},
 		"osName":      "Android",
 		"clientName":  "Whereabouts",
@@ -56,6 +60,13 @@ func sessionJSON(id, userID, secret string, expiry time.Time) map[string]any {
 		"$createdAt":  nowUTC(),
 		"$updatedAt":  nowUTC(),
 	}
+}
+
+func sessionIDFor(token string) string {
+	if len(token) > 12 {
+		return "sess-" + token[:12]
+	}
+	return token
 }
 
 // POST /account — create user. Body: {userId?, email, password (= loginKey), name}
@@ -90,7 +101,7 @@ func (s *Server) handleAccountCreate(w http.ResponseWriter, r *http.Request) {
 
 	hash := HashLoginKey(body.Password)
 	userID := body.UserID
-	// Appwrite semantics: "unique()" (or blank) means "generate one"
+	// "unique()" (or blank) means "generate one"
 	if userID == "" || userID == "unique()" {
 		userID = store.NewID()
 	}
@@ -103,7 +114,7 @@ func (s *Server) handleAccountCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// auto-login: issue the session immediately (Appwrite's create + session flow)
+	// auto-login: issue the session immediately (create + session flow)
 	token, expiry := s.Sessions.Create(userID, body.Email)
 	setSessionCookie(w, token, expiry)
 	OK(w, userJSON(userID, body.Email, body.Name, "{}"))
@@ -138,7 +149,7 @@ func (s *Server) handleAccountLogin(w http.ResponseWriter, r *http.Request) {
 	OK(w, sessionJSON("sess-"+token[:12], id, token, expiry))
 }
 
-// setSessionCookie — the SDK's cookie jar replays this on every call.
+// setSessionCookie — the client's cookie jar replays this on every call.
 func setSessionCookie(w http.ResponseWriter, token string, expiry time.Time) {
 	http.SetCookie(w, &http.Cookie{
 		Name:     sessionCookie,
@@ -204,23 +215,94 @@ func (s *Server) handleAccountGet(w http.ResponseWriter, r *http.Request) {
 	OK(w, u)
 }
 
-// GET /account/sessions — list.
+// GET /account/sessions — list the caller's sessions.
 func (s *Server) handleAccountSessionsList(w http.ResponseWriter, r *http.Request) {
 	userID, ok := s.requireSession(w, r)
 	if !ok {
 		return
 	}
-	_ = userID
-	OK(w, []any{})
+	currentToken, _ := s.resolveSession(r)
+	rows, err := s.DB.Query(`SELECT "token", "expiry" FROM "sessions" WHERE "userId" = ? ORDER BY "expiry" DESC`, userID)
+	if err != nil {
+		Fail(w, http.StatusInternalServerError, "general_error", "Failed to list sessions")
+		return
+	}
+	defer rows.Close()
+	sessions := []any{}
+	for rows.Next() {
+		var token, expiryStr string
+		if err := rows.Scan(&token, &expiryStr); err != nil {
+			continue
+		}
+		expiry, perr := time.Parse(time.RFC3339, expiryStr)
+		if perr != nil {
+			continue
+		}
+		sessions = append(sessions, sessionJSONCurrent(sessionIDFor(token), userID, token, expiry, token == currentToken))
+	}
+	OK(w, map[string]any{"total": len(sessions), "sessions": sessions})
 }
 
-// DELETE /account/sessions/current — logout.
+// GET /account/sessions/current — the session this request authenticated with.
+func (s *Server) handleAccountSessionGet(w http.ResponseWriter, r *http.Request) {
+	token, ok := s.resolveSession(r)
+	if !ok {
+		Fail(w, http.StatusUnauthorized, "unauthorized", "No valid session")
+		return
+	}
+	rec, found := s.Sessions.Resolve(token)
+	if !found {
+		Fail(w, http.StatusUnauthorized, "unauthorized", "No valid session")
+		return
+	}
+	OK(w, sessionJSON(sessionIDFor(token), rec.UserID, token, rec.Expiry))
+}
+
+// PUT /account/sessions/current — renew: rotate the token, keep the user signed in.
+func (s *Server) handleAccountSessionRenew(w http.ResponseWriter, r *http.Request) {
+	token, ok := s.resolveSession(r)
+	if !ok {
+		Fail(w, http.StatusUnauthorized, "unauthorized", "No valid session")
+		return
+	}
+	rec, found := s.Sessions.Resolve(token)
+	if !found {
+		Fail(w, http.StatusUnauthorized, "unauthorized", "No valid session")
+		return
+	}
+	_, _ = s.DB.Exec(`DELETE FROM "sessions" WHERE "token" = ?`, token)
+	newToken, expiry := s.Sessions.Create(rec.UserID, rec.Email)
+	setSessionCookie(w, newToken, expiry)
+	OK(w, sessionJSON(sessionIDFor(newToken), rec.UserID, newToken, expiry))
+}
+
+// DELETE /account/sessions/current — logout (this session only).
 func (s *Server) handleAccountSessionDelete(w http.ResponseWriter, r *http.Request) {
-	if c, err := r.Cookie(sessionCookie); err == nil {
-		s.Sessions.RevokeAll("") // TODO(port): revoke only this token
-		_ = c
+	if token, ok := s.resolveSession(r); ok {
+		_, _ = s.DB.Exec(`DELETE FROM "sessions" WHERE "token" = ?`, token)
 	}
 	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: "", Path: "/", MaxAge: -1})
+	OK(w, map[string]any{})
+}
+
+// DELETE /account/sessions/{sessionId} — revoke one of the caller's sessions
+// by its synthetic id ("sess-"+token prefix); "current" revokes this one.
+func (s *Server) handleAccountSessionDeleteByID(w http.ResponseWriter, r *http.Request) {
+	userID, ok := s.requireSession(w, r)
+	if !ok {
+		return
+	}
+	sessionID := r.PathValue("sessionId")
+	if sessionID == "current" {
+		s.handleAccountSessionDelete(w, r)
+		return
+	}
+	prefix := strings.TrimPrefix(sessionID, "sess-")
+	if prefix == "" {
+		Fail(w, http.StatusNotFound, "not_found", "Session not found")
+		return
+	}
+	_, _ = s.DB.Exec(`DELETE FROM "sessions" WHERE "userId" = ? AND "token" LIKE ?`, userID, prefix+"%")
 	OK(w, map[string]any{})
 }
 
@@ -271,7 +353,9 @@ func (s *Server) handleAccountPassword(w http.ResponseWriter, r *http.Request) {
 		Fail(w, http.StatusInternalServerError, "general_error", "Failed to update password")
 		return
 	}
-	OK(w, map[string]any{})
+	var email, name, prefs string
+	_ = s.DB.QueryRow(`SELECT "email", "name", "prefs" FROM "users" WHERE "$id" = ?`, userID).Scan(&email, &name, &prefs)
+	OK(w, userJSON(userID, email, name, prefs))
 }
 
 // stubs — recovery/verification need SMTP; return the ok shape so the client

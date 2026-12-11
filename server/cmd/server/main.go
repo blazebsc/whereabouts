@@ -1,7 +1,8 @@
 // Whereabouts Server — a single-binary self-hosted backend implementing the
-// Whereabouts wire contract (68 routes, SQLite, WebSocket realtime) without
-// Appwrite. The contract is specified by backend/functions/api (the Appwrite
-// function this server replaces) and backend/provision/provision.mjs (schema).
+// Whereabouts wire contract (accounts, tables, functions, SQLite storage)
+// with no external backend service. The contract is specified by the
+// clients' expectations (core-domain) and the route table in
+// internal/httpapi/server.go.
 //
 // All user data is end-to-end encrypted on devices: this server stores and
 // relays ciphertext and holds no decryption keys by design.

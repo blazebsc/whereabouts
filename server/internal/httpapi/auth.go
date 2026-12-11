@@ -13,7 +13,7 @@ import (
 	"golang.org/x/crypto/argon2"
 )
 
-// Sessions mirror Appwrite's model: the client authenticates with the
+// Sessions: the client authenticates with the
 // Argon2id-derived loginKey (derived on-device -- the server never sees the
 // password), and the server issues an opaque bearer token. Login keys are
 // additionally hashed server-side with Argon2id so a DB leak does not expose
@@ -65,6 +65,7 @@ func (s *SessionStore) Resolve(token string) (SessionRecord, bool) {
 		_, _ = s.DB.Exec("DELETE FROM \"sessions\" WHERE \"token\" = ?", token)
 		return SessionRecord{}, false
 	}
+	rec.Expiry = expiry
 	return rec, true
 }
 

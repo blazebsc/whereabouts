@@ -3,7 +3,7 @@ package httpapi
 // Core contract routes: the signup→group-creation→location-sharing loop.
 // Ported 1:1 from backend/functions/api/src/routes/{userKeys,groupCreate,
 // members,userConfig,userDevices}.js. The JS routes perform ownership
-// checks and multi-doc writes against Appwrite; here the same logic runs
+// checks and multi-doc writes; here the same logic runs
 // against the SQLite doc layer with identical response envelopes.
 
 import (

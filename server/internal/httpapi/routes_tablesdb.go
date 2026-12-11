@@ -1,6 +1,6 @@
 package httpapi
 
-// Appwrite TablesDB REST subset — the app's DocumentsApi speaks this directly
+// TablesDB REST subset — the app's DocumentsApi speaks this directly
 // (listRows/getRow/updateRow/deleteRow) for doc reads the function routes
 // don't cover. Paths arrive as /v1/tablesdb/{db}/tables/{table}/rows...
 // (the /v1 prefix is stripped by the Mux wrapper).
@@ -12,10 +12,10 @@ import (
 	"github.com/blazebsc/whereabouts/server/internal/store"
 )
 
-// parseAppwriteQueries decodes the queries[] params — each a JSON string
+// parseTableQueries decodes the queries[] params — each a JSON string
 // {"method":"equal","attribute":"x","values":[...]} — into store queries.
 // cursorAfter is returned separately (handled against the ordered result).
-func parseAppwriteQueries(r *http.Request) (queries []store.Query, cursor string) {
+func parseTableQueries(r *http.Request) (queries []store.Query, cursor string) {
 	for _, raw := range r.URL.Query()["queries[]"] {
 		var q struct {
 			Method    string `json:"method"`
@@ -40,7 +40,7 @@ func (s *Server) handleRowsList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	table := r.PathValue("table")
-	queries, cursor := parseAppwriteQueries(r)
+	queries, cursor := parseTableQueries(r)
 	docs, err := s.Docs.List(table, queries)
 	if err != nil {
 		Fail(w, http.StatusInternalServerError, "general_error", "Failed to list rows")
@@ -49,14 +49,14 @@ func (s *Server) handleRowsList(w http.ResponseWriter, r *http.Request) {
 	docs = s.visibleRows(table, user.ID, docs)
 	docs = applyCursorDocs(docs, cursor)
 	if docs == nil {
-		// the SDK's RowList.from strictly casts rows to a non-null list
+		// the client's row-list parser strictly casts rows to a non-null list
 		docs = []map[string]any{}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"total": len(docs), "rows": docs})
 }
 
 // visibleRows enforces the per-user row visibility the app's unfiltered
-// listAllDocuments calls relied on Appwrite permissions for: without this,
+// listAllDocuments calls relied on document permissions for: without this,
 // every authenticated user sees every row (other users' groups, keys,
 // ciphertext locations). Group-scoped rows are visible to the group owner and
 // its members; owned rows to their owner; the plans catalog is public.

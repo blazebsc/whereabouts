@@ -119,7 +119,9 @@ func (s *Server) handleAccountChangeEmail(w http.ResponseWriter, r *http.Request
 		Fail(w, http.StatusInternalServerError, "general_error", "Failed to update email")
 		return
 	}
-	OK(w, map[string]any{})
+	var name, prefs string
+	_ = s.DB.QueryRow(`SELECT "name", "prefs" FROM "users" WHERE "$id" = ?`, userID).Scan(&name, &prefs)
+	OK(w, userJSON(userID, body.Email, name, prefs))
 }
 
 // PUT /v2/user/devices (updateUserDevice)
