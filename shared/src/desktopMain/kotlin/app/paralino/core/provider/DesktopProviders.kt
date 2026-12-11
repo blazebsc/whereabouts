@@ -25,6 +25,8 @@ import app.paralino.core.repo.user.IPushProviderManager
 import app.paralino.core.utils.extensions.nowUTC
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
+import kotlinx.coroutines.flow.first
+import org.maplibre.spatialk.units.extensions.inMeters
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.LocalDate
@@ -139,11 +141,93 @@ class OneTimeLocationProviderDesktop(
     locationCacheRepo: LocationCacheRepository,
 ) : IOneTimeLocationProvider(locationStatusProvider, locationCacheRepo) {
 
-    // ponytail: env coordinates on desktop + GPS-like jitter (real fixes
-    // never repeat bit-identically, and the upload filter would otherwise
-    // treat a perfectly static fix as no-change forever). Real fixes come
-    // from GeoClue/portal integration when that lands.
+    // Set from the desktop Window (presentation host) so portal
+    // permission dialogs get a parent window.
+    @Volatile
+    var portalWindow: org.maplibre.compose.location.XdgPortalWindow? = null
+
+    private var cachedPortalProvider: org.maplibre.compose.location.LocationProvider? = null
+    private var cachedPortalWindow: org.maplibre.compose.location.XdgPortalWindow? = null
+    private var portalWindowSeen = false
+
+    private fun portalProvider(): org.maplibre.compose.location.LocationProvider {
+        // Recreate once the real window arrives (first fetch can race
+        // window creation with a null parent).
+        if (cachedPortalProvider != null && (!portalWindowSeen || cachedPortalWindow == portalWindow)) {
+            return cachedPortalProvider!!
+        }
+        cachedPortalProvider?.close()
+        return org.maplibre.compose.location.desktop.linux.LinuxPortalLocationProvider(portalWindow)
+            .also {
+                it.requestPermission()
+                cachedPortalProvider = it
+                cachedPortalWindow = portalWindow
+                portalWindowSeen = portalWindow != null
+            }
+    }
+
+    @Volatile
+    private var portalUnavailableUntilMs: Long = 0
+
     override suspend fun fetchLastLocation(requestType: RequestType.Fetch): LocationUpdateDataFromDevice? {
+        portalFix()?.let { return it }
+        return envStubFix()
+    }
+
+    // Real fixes via the XDG Location portal (GeoClue2 behind it; works
+    // on host and in the Flatpak sandbox). ponytail: 8s wait then back
+    // off for 5 minutes — permission prompts/timeouts must not stall
+    // every 30s feed cycle — falling back to the env stub below.
+    private suspend fun portalFix(): LocationUpdateDataFromDevice? {
+        if (System.currentTimeMillis() < portalUnavailableUntilMs) return null
+        return try {
+            val fix = kotlinx.coroutines.withTimeoutOrNull(8_000) {
+                val provider = portalProvider()
+                // Wait briefly for a granted permission (dialog may be
+                // showing); NotGranted/timeout falls through to the
+                // updates flow, which completes empty -> backoff.
+                kotlinx.coroutines.withTimeoutOrNull(3_000) {
+                    provider.permission.first {
+                        it is org.maplibre.compose.location.LocationPermission.Granted
+                    }
+                }
+                val event = provider
+                    .updates(org.maplibre.compose.location.LocationRequest.Standard)
+                    .let { flow ->
+                        flow.first {
+                            it is org.maplibre.compose.location.LocationEvent.Update
+                        }
+                    } as org.maplibre.compose.location.LocationEvent.Update
+                val measurement = event.measurement
+                LocationUpdateDataFromDevice(
+                    lat = measurement.position.latitude,
+                    lng = measurement.position.longitude,
+                    rawHorizontalAccuracy = measurement.horizontalAccuracy
+                        ?.inMeters?.toFloat() ?: 50f,
+                    timeUTC = measurement.measuredAt.toLocalDateTime(TimeZone.UTC).toString(),
+                    speed = null,
+                    altitude = null,
+                    provider = LocationProviderType.FUSED,
+                    isLikelyInaccurate = false,
+                )
+            }
+            if (fix == null) {
+                logg.w(tag = "location_service", message = "Portal location timed out, falling back to env stub")
+                portalUnavailableUntilMs = System.currentTimeMillis() + 5 * 60_000
+            }
+            fix
+        } catch (e: Exception) {
+            logg.w(tag = "location_service", message = "Portal location unavailable (${e.message}), falling back to env stub")
+            portalUnavailableUntilMs = System.currentTimeMillis() + 5 * 60_000
+            null
+        }
+    }
+
+    // ponytail: env coordinates + GPS-like jitter (real fixes never
+    // repeat bit-identically, and the upload filter would otherwise
+    // treat a perfectly static fix as no-change forever). Used only
+    // when the portal is unavailable/denied.
+    private fun envStubFix(): LocationUpdateDataFromDevice? {
         val baseLat = System.getenv("PARALINO_LAT")?.toDoubleOrNull() ?: 64.18097463676938
         val baseLng = System.getenv("PARALINO_LNG")?.toDoubleOrNull() ?: -21.87029427813266
         val jitterMeters = 40.0

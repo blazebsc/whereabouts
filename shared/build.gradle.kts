@@ -89,6 +89,8 @@ kotlin {
                 implementation(libs.kotlinx.coroutines.core)
                 implementation(libs.kotlinx.coroutines.swing)
                 implementation(libs.kotlinx.serialization.json)
+                // Portal location backend (XDG Location portal via D-Bus)
+                implementation("org.maplibre.compose:location-runtime-linux:${libs.versions.mapsMapLibreCompose.get()}")
             }
         }
     }

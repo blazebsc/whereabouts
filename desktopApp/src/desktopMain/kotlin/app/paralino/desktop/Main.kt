@@ -58,9 +58,43 @@ object DesktopKoin : KoinComponent {
     val locationUploadEngine: app.paralino.core.domain.location.LocationUploadEngine get() = get()
     val oneTimeLocationProvider: app.paralino.core.provider.IOneTimeLocationProvider get() = get()
     val locationSharingManager: app.paralino.core.repo.LocationSharingManager get() = get()
+    val personalCodeVM: app.paralino.core.presentation.paralinoid.PersonalCodeViewModel get() = get()
+    val logoutUseCase: app.paralino.core.domain.user.LogoutUseCase get() = get()
+    val clearLocationUseCase: app.paralino.core.domain.location.ClearUserLocationUseCase get() = get()
+    fun createPlaceVM(
+        groupId: String,
+        placeId: String?,
+        editStep: app.paralino.core.presentation.places.create.CreatePlaceScreenStep?,
+        lat: Double?,
+        lng: Double?,
+    ): app.paralino.core.presentation.places.create.CreatePlaceViewModel =
+        get { parametersOf(groupId, placeId, editStep, lat, lng) }
+
+    fun createPrivacyZoneVM(
+        groupId: String,
+        zoneId: String?,
+        editStep: app.paralino.core.presentation.privacyzones.create.CreatePrivacyZoneScreenStep?,
+        lat: Double?,
+        lng: Double?,
+    ): app.paralino.core.presentation.privacyzones.create.CreatePrivacyZoneViewModel =
+        get { parametersOf(groupId, zoneId, editStep, lat, lng) }
+
+    fun memberInviteVM(groupId: String?): app.paralino.core.presentation.groups.add_member.MemberInviteViewModel =
+        get { parametersOf(groupId, null as String?, false) }
 }
 
 fun main() {
+    // java.util.prefs (desktop settings incl. master key) defaults to
+    // user.home/.java — inside the Flatpak sandbox user.home is the
+    // masked real home, so writes vanish and sessions don't survive
+    // restarts. Anchor prefs under XDG_DATA_HOME (persistent in both
+    // host and sandbox) before anything touches Preferences.
+    if (System.getProperty("java.util.prefs.userRoot") == null) {
+        val dataHome = System.getenv("XDG_DATA_HOME")?.takeIf { it.isNotBlank() }
+            ?: "${System.getProperty("user.home")}/.local/share"
+        System.setProperty("java.util.prefs.userRoot", "$dataHome/paralino/prefs")
+    }
+
     val serverUrl = System.getenv("PARALINO_SERVER_URL") ?: "http://127.0.0.1:8100"
     val buildConfig = AppBuildConfig(
         prodServerConfig = ApiServerConfig(
@@ -98,6 +132,19 @@ fun main() {
     }
     if (System.getenv("PARALINO_DRIVE") == "creategroup") {
         val ok = runDriveCreateGroup()
+        kotlin.system.exitProcess(if (ok) 0 else 1)
+    }
+    if (System.getenv("PARALINO_DRIVE") == "loc") {
+        val ok = kotlinx.coroutines.runBlocking {
+            val loc = DesktopKoin.oneTimeLocationProvider.getLastLocation(
+                app.paralino.core.provider.IOneTimeLocationProvider.RequestType.Fetch(
+                    timeoutMillis = 10_000,
+                    type = app.paralino.core.models.location.LocationPerformanceType.BALANCED,
+                ),
+            )
+            println("DRIVE-LOC result=$loc")
+            loc != null
+        }
         kotlin.system.exitProcess(if (ok) 0 else 1)
     }
     if (System.getenv("PARALINO_DRIVE") == "mapstate") {
@@ -180,6 +227,15 @@ fun main() {
             // MapLibre desktop renders via an AWT presentation host tied
             // to this window (upstream demo pattern).
             val mapHost = org.maplibre.compose.desktop.rememberAwtComposeMapPresentationHost(window)
+            // Give the location portal a parent window for its
+            // permission dialog (X11 id via JNA; app runs on XWayland).
+            runCatching {
+                val x11Id = com.sun.jna.Native.getComponentID(window)
+                if (x11Id > 0) {
+                    (DesktopKoin.oneTimeLocationProvider as? app.paralino.core.provider.OneTimeLocationProviderDesktop)
+                        ?.portalWindow = org.maplibre.compose.location.XdgPortalWindow.X11(x11Id)
+                }
+            }
             org.maplibre.compose.desktop.ProvideMapPresentationHost(host = mapHost) {
                 AppTheme {
                     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colors.background) {
@@ -328,7 +384,7 @@ private fun DesktopRoot() {
             onSuccess = { screen = Screen.SignedIn },
         )
 
-        Screen.SignedIn -> DesktopHome()
+        Screen.SignedIn -> DesktopHome(onLoggedOut = { screen = Screen.Welcome })
     }
 }
 

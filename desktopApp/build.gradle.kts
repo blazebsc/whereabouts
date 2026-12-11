@@ -23,6 +23,7 @@ kotlin {
             implementation(libs.kotlinx.coroutines.core)
             implementation(libs.kotlinx.coroutines.swing)
             implementation(libs.maps.maplibre.compose)
+            implementation(libs.jna)
             // MapLibre desktop needs its per-platform native runtime on the
             // classpath (FFI .so + LWJGL natives); Compose presents via
             // OpenGL on Linux. Host-based, mirrors upstream's demo app.

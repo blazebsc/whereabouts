@@ -109,7 +109,7 @@ private const val KEYLESS_SATELLITE_STYLE = """{
 }"""
 
 @Composable
-fun DesktopHome() {
+fun DesktopHome(onLoggedOut: () -> Unit = {}) {
     val onboardingVM = remember { DesktopKoin.onboardingVM }
     val onboardingState by onboardingVM.uiState.collectAsState()
     var showCreateGroup by remember { mutableStateOf(false) }
@@ -119,7 +119,7 @@ fun DesktopHome() {
             if (showCreateGroup) {
                 DesktopCreateGroup(onDone = { showCreateGroup = false })
             } else if (state.data.canDisplayMap) {
-                DesktopMapHome()
+                DesktopMapHome(onLoggedOut = onLoggedOut)
             } else {
                 DesktopOnboarding(
                     vm = onboardingVM,
@@ -316,10 +316,22 @@ suspend fun startDesktopSharing(groupId: String) {
 }
 
 @Composable
-private fun DesktopMapHome() {
+private fun DesktopMapHome(onLoggedOut: () -> Unit = {}) {
     val vm: MapHomeViewModel = remember { DesktopKoin.mapHomeVM }
     val appState = rememberCoreUiState()
     var notice by remember { mutableStateOf<String?>(null) }
+    // PARALINO_DETAIL=settings|personalcode|grouppicker opens a detail
+    // screen on launch (automated verification on this box).
+    var detail by remember {
+        mutableStateOf(
+            when (System.getenv("PARALINO_DETAIL")) {
+                "settings" -> DesktopDetail.Settings
+                "personalcode" -> DesktopDetail.PersonalCodes
+                "grouppicker" -> DesktopDetail.GroupPicker
+                else -> null
+            },
+        )
+    }
     var showCreateGroup by remember { mutableStateOf(false) }
 
     if (showCreateGroup) {
@@ -356,17 +368,40 @@ private fun DesktopMapHome() {
         vm.events.collectLatest { event ->
             when (event) {
                 MapHomeScreenEvent.OpenGroupCreateScreen -> showCreateGroup = true
-                is MapHomeScreenEvent.OpenCreatePlace -> notice = "Create place coming soon on desktop"
-                is MapHomeScreenEvent.OpenCreatePrivacyZone -> notice = "Create privacy zone coming soon on desktop"
-                is MapHomeScreenEvent.OpenGroupDetails -> notice = "Group details coming soon on desktop"
-                is MapHomeScreenEvent.OpenGroupPicker -> notice = "Group switching coming soon on desktop"
-                is MapHomeScreenEvent.OpenPlaceDetails -> notice = "Place details coming soon on desktop"
-                is MapHomeScreenEvent.OpenPrivacyZoneDetails -> notice = "Privacy zone details coming soon on desktop"
-                is MapHomeScreenEvent.OpenPlaces -> notice = "Places coming soon on desktop"
-                is MapHomeScreenEvent.OpenPrivacyZones -> notice = "Privacy zones coming soon on desktop"
-                is MapHomeScreenEvent.OpenMemberInviteScreen -> notice = "Invites coming soon on desktop"
-                MapHomeScreenEvent.OpenSettings -> notice = "Settings coming soon on desktop"
-                is MapHomeScreenEvent.OpenSharingStart -> notice = "Sharing setup coming soon on desktop"
+                is MapHomeScreenEvent.OpenCreatePlace ->
+                    detail = DesktopDetail.CreatePlace(event.groupId, event.location)
+
+                is MapHomeScreenEvent.OpenCreatePrivacyZone ->
+                    detail = DesktopDetail.CreatePrivacyZone(event.groupId, event.location)
+
+                is MapHomeScreenEvent.OpenGroupDetails ->
+                    detail = DesktopDetail.GroupDetails(event.groupId)
+
+                is MapHomeScreenEvent.OpenGroupPicker ->
+                    detail = DesktopDetail.GroupPicker
+
+                is MapHomeScreenEvent.OpenPlaceDetails ->
+                    detail = readyState?.places?.firstOrNull { it.id == event.placeId.toString() }
+                        ?.let { DesktopDetail.ZoneInfo(it) }
+                        ?: DesktopDetail.Settings
+
+                is MapHomeScreenEvent.OpenPrivacyZoneDetails ->
+                    detail = readyState?.privacyZones?.firstOrNull { it.id == event.zoneId.toString() }
+                        ?.let { DesktopDetail.ZoneInfo(it) }
+                        ?: DesktopDetail.Settings
+
+                is MapHomeScreenEvent.OpenPlaces ->
+                    detail = DesktopDetail.Places(event.groupId)
+
+                is MapHomeScreenEvent.OpenPrivacyZones ->
+                    detail = DesktopDetail.PrivacyZones(event.groupId)
+
+                is MapHomeScreenEvent.OpenMemberInviteScreen ->
+                    detail = DesktopDetail.Invite(event.groupId)
+
+                MapHomeScreenEvent.OpenSettings -> detail = DesktopDetail.Settings
+                is MapHomeScreenEvent.OpenSharingStart ->
+                    detail = DesktopDetail.Sharing(event.groupId)
                 is MapHomeScreenEvent.OpenExternalNavigation -> openInBrowser(event.lat, event.lng)
                 MapHomeScreenEvent.OpenPersonalSpace -> vm.onEvent(MapHomeScreenUiEvent.SwitchToPersonalSpace)
                 is MapHomeScreenEvent.ShowPlanLimitAlert -> notice = "Plan limit reached"
@@ -375,7 +410,7 @@ private fun DesktopMapHome() {
                 MapHomeScreenEvent.AskLocationServices -> notice = "Location is provided by this device"
                 MapHomeScreenEvent.AskLocationPermission -> notice = "Location permission granted (desktop)"
                 MapHomeScreenEvent.AskBackgroundLocationPermission -> notice = "Desktop shares while the app is running"
-                MapHomeScreenEvent.OpenPersonalCodes -> notice = "Personal codes coming soon on desktop"
+                MapHomeScreenEvent.OpenPersonalCodes -> detail = DesktopDetail.PersonalCodes
                 is MapHomeScreenEvent.SharePersonalCode -> {
                     DesktopKoin.deviceApiProvider.copyToClipboard(event.content)
                     notice = "Copied to clipboard"
@@ -396,10 +431,13 @@ private fun DesktopMapHome() {
                     vm.onEvent(MapHomeScreenUiEvent.CloseLocationHistory)
 
                 is LocationHistoryScreenEvent.OpenNavigation -> openInBrowser(event.event.lat, event.event.lng)
-                LocationHistoryScreenEvent.OpenHistorySettings -> notice = "History settings coming soon on desktop"
+                LocationHistoryScreenEvent.OpenHistorySettings -> detail = DesktopDetail.Settings
                 is LocationHistoryScreenEvent.OpenRawDataScreen -> notice = "Raw data coming soon on desktop"
-                is LocationHistoryScreenEvent.OpenCreatePlace -> notice = "Create place coming soon on desktop"
-                is LocationHistoryScreenEvent.OpenCreatePrivacyZone -> notice = "Create privacy zone coming soon on desktop"
+                is LocationHistoryScreenEvent.OpenCreatePlace ->
+                    detail = DesktopDetail.CreatePlace(event.groupId, event.location)
+
+                is LocationHistoryScreenEvent.OpenCreatePrivacyZone ->
+                    detail = DesktopDetail.CreatePrivacyZone(event.groupId, event.location)
                 null -> {}
             }
         }
@@ -431,6 +469,20 @@ private fun DesktopMapHome() {
     }
     historyUiState?.alertDialog?.Show {
         vm.onEvent(LocationHistoryUiEvent.DialogAction(AlertDialogAction(historyUiState!!.alertDialog!!, it)))
+    }
+
+    val currentDetail = detail
+    if (currentDetail != null) {
+        DesktopDetailHost(
+            detail = currentDetail,
+            readyState = readyState,
+            mapVm = vm,
+            onBack = { detail = null },
+            onNavigate = { detail = it },
+            onNotice = { notice = it },
+            onLoggedOut = onLoggedOut,
+        )
+        return
     }
 
     MainMapSheet(
