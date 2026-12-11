@@ -163,16 +163,49 @@ func (c *ConfigStore) Save(db *sql.DB, s Settings) error {
 	if s.RequestLogLines < 10 || s.RequestLogLines > 10000 {
 		return errBadConfig("requestLogLines must be 10..10000")
 	}
+	if s.HistoryUploadJitter < 0 || s.HistoryUploadJitter > 100 {
+		return errBadConfig("historyUploadJitter must be 0..100")
+	}
 	if s.DefaultPremiumPlan == "" {
 		return errBadConfig("defaultPremiumPlan is required")
 	}
 	if len(s.Plans) == 0 {
 		return errBadConfig("at least one plan is required")
 	}
+	defaultPlanExists := false
 	for i := range s.Plans {
 		if s.Plans[i].PlanType == "" {
 			return errBadConfig("planType is required")
 		}
+		if s.Plans[i].PlanType == s.DefaultPremiumPlan {
+			defaultPlanExists = true
+		}
+		// -1 means unlimited for the history-day limits; every other
+		// limit must be non-negative
+		limits := []struct {
+			name  string
+			value int64
+			minOK bool // -1 permitted
+		}{
+			{"groupsLimit", s.Plans[i].GroupsLimit, false},
+			{"membersLimit", s.Plans[i].MembersLimit, false},
+			{"devicesLimit", s.Plans[i].DevicesLimit, false},
+			{"placesLimit", s.Plans[i].PlacesLimit, false},
+			{"privacyZonesLimit", s.Plans[i].PrivacyZonesLimit, false},
+			{"personalPlacesLimit", s.Plans[i].PersonalPlacesLimit, false},
+			{"historyDaysLimit", s.Plans[i].HistoryDaysLimit, true},
+			{"personalHistoryDaysLimit", s.Plans[i].PersonalHistoryDaysLimit, true},
+			{"paralinoIdsLimit", s.Plans[i].ParalinoIdsLimit, false},
+			{"personalDevicesLimit", s.Plans[i].PersonalDevicesLimit, false},
+		}
+		for _, lim := range limits {
+			if lim.value < 0 && !(lim.minOK && lim.value == -1) {
+				return errBadConfig(lim.name + " must be >= 0 (or -1 for unlimited history)")
+			}
+		}
+	}
+	if !defaultPlanExists {
+		return errBadConfig("defaultPremiumPlan must match one of the plans")
 	}
 	blob, err := json.Marshal(s)
 	if err != nil {

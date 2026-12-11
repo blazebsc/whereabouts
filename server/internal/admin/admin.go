@@ -119,8 +119,9 @@ func (a *Admin) Mux() http.Handler {
 	return mux
 }
 
-// tokenOK — cookie, bearer, or ?token= query, constant-time compared
-// against the admin token.
+// tokenOK — cookie or bearer, constant-time compared against the admin
+// token. Query-string tokens are deliberately not accepted: they leak
+// into proxy/access logs and browser history.
 func (a *Admin) tokenOK(r *http.Request) bool {
 	tok := ""
 	if c, err := r.Cookie(sessionCookie); err == nil {
@@ -130,9 +131,6 @@ func (a *Admin) tokenOK(r *http.Request) bool {
 		if h := r.Header.Get("Authorization"); strings.HasPrefix(h, "Bearer ") {
 			tok = strings.TrimPrefix(h, "Bearer ")
 		}
-	}
-	if tok == "" {
-		tok = r.URL.Query().Get("token")
 	}
 	return subtle.ConstantTimeCompare([]byte(tok), []byte(a.Token)) == 1
 }
@@ -156,6 +154,8 @@ func (a *Admin) login(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = json.NewDecoder(r.Body).Decode(&body)
 	if subtle.ConstantTimeCompare([]byte(body.Token), []byte(a.Token)) != 1 {
+		// damp brute-force guessing of the shared token
+		time.Sleep(300 * time.Millisecond)
 		jsonError(w, http.StatusUnauthorized, "wrong token")
 		return
 	}
@@ -164,6 +164,7 @@ func (a *Admin) login(w http.ResponseWriter, r *http.Request) {
 		Value:    a.Token,
 		Path:     "/admin",
 		HttpOnly: true,
+		Secure:   r.TLS != nil,
 		SameSite: http.SameSiteStrictMode,
 		MaxAge:   12 * 3600,
 	})
@@ -177,6 +178,7 @@ func (a *Admin) logout(w http.ResponseWriter, r *http.Request) {
 		Value:    "",
 		Path:     "/admin",
 		HttpOnly: true,
+		Secure:   r.TLS != nil,
 		SameSite: http.SameSiteStrictMode,
 		MaxAge:   -1,
 	})
@@ -430,7 +432,10 @@ func (a *Admin) apiGroupDetail(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, http.StatusBadRequest, "id required")
 		return
 	}
-	out := map[string]any{"id": gid}
+	// counts + a small id sample per collection — returning every row id
+	// (e.g. all location history) makes this endpoint unbounded
+	counts := map[string]int64{}
+	samples := map[string][]string{}
 	for _, spec := range []struct {
 		key, table, col string
 	}{
@@ -442,22 +447,23 @@ func (a *Admin) apiGroupDetail(w http.ResponseWriter, r *http.Request) {
 		{"history", "group_history", "groupId"},
 		{"places", "places", "groupId"},
 	} {
-		rows, err := a.DB.Query(`SELECT "$id" FROM "`+spec.table+`" WHERE "`+spec.col+`" = ?`, gid)
-		if err != nil {
-			out[spec.key] = []string{}
-			continue
-		}
+		var n int64
+		_ = a.DB.QueryRow(`SELECT count(*) FROM "`+spec.table+`" WHERE "`+spec.col+`" = ?`, gid).Scan(&n)
+		counts[spec.key] = n
 		ids := []string{}
-		for rows.Next() {
-			var id string
-			if rows.Scan(&id) == nil {
-				ids = append(ids, id)
+		rows, err := a.DB.Query(`SELECT "$id" FROM "`+spec.table+`" WHERE "`+spec.col+`" = ? LIMIT 5`, gid)
+		if err == nil {
+			for rows.Next() {
+				var id string
+				if rows.Scan(&id) == nil {
+					ids = append(ids, id)
+				}
 			}
+			rows.Close()
 		}
-		rows.Close()
-		out[spec.key] = ids
+		samples[spec.key] = ids
 	}
-	writeJSON(w, out)
+	writeJSON(w, map[string]any{"id": gid, "counts": counts, "samples": samples})
 }
 
 // apiGroupDelete — the same cascade as the app's group delete.
@@ -615,19 +621,27 @@ func (a *Admin) apiConfigSet(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{"saved": true})
 }
 
-// apiLog — the request log tail.
+// apiLog — the request log tail (up to the configured capacity).
 func (a *Admin) apiLog(w http.ResponseWriter, r *http.Request) {
-	lines := a.ReqLog.Tail(200)
-	writeJSON(w, lines)
+	n := 200
+	if a.Config != nil {
+		if c := a.Config.Get().RequestLogLines; c > 0 {
+			n = c
+		}
+	}
+	writeJSON(w, a.ReqLog.Tail(n))
 }
 
 // apiPurge — expired shares + sessions.
 func (a *Admin) apiPurge(w http.ResponseWriter, r *http.Request) {
 	now := time.Now().UTC().Format(time.RFC3339)
-	sh, _ := a.DB.Exec(`DELETE FROM timed_shares WHERE expiresAt < ?`, now)
-	se, _ := a.DB.Exec(`DELETE FROM sessions WHERE expiry < ?`, now)
-	shn, _ := sh.RowsAffected()
-	sen, _ := se.RowsAffected()
+	var shn, sen int64
+	if res, err := a.DB.Exec(`DELETE FROM timed_shares WHERE expiresAt < ?`, now); err == nil {
+		shn, _ = res.RowsAffected()
+	}
+	if res, err := a.DB.Exec(`DELETE FROM sessions WHERE expiry < ?`, now); err == nil {
+		sen, _ = res.RowsAffected()
+	}
 	a.Log.Info("admin", "op", "purge", "shares", shn, "sessions", sen)
 	writeJSON(w, map[string]any{"shares": shn, "sessions": sen})
 }
@@ -638,7 +652,8 @@ func (a *Admin) apiBackup(w http.ResponseWriter, r *http.Request) {
 	if a.DBPath != "" {
 		name = strings.TrimSuffix(a.DBPath, ".db") + "-backup-" + time.Now().UTC().Format("20060102-150405") + ".db"
 	}
-	if _, err := a.DB.Exec(`VACUUM INTO '` + name + `'`); err != nil {
+	quoted := strings.ReplaceAll(name, "'", "''")
+	if _, err := a.DB.Exec(`VACUUM INTO '` + quoted + `'`); err != nil {
 		jsonError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
