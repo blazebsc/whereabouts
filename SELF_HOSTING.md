@@ -5,7 +5,7 @@ No Google, no third-party servers, no billing — everything unlimited, E2EE.
 
 ## Prerequisites
 
-- A server (VPS, home server, Raspberry Pi) with Go (to build) or the
+- A server (VPS, home server, Raspberry Pi) with Go 1.27 (to build) or the
   prebuilt binary from the releases page
 - A domain name with DNS access (for TLS in front of the server)
 - Basic familiarity with the command line
@@ -16,7 +16,7 @@ No Google, no third-party servers, no billing — everything unlimited, E2EE.
 ┌──────────────┐     ┌─────────────────────────────────────────┐
 │  Whereabouts    │────▶│  Your Server                          │
 │  Android app │     │  ┌─────────────────────────────────┐    │
-│  (de-googled)│     │  │  whereabouts-server (Go)       │    │
+│  (de-googled)│     │  │  whereabouts-server (Laravel)  │    │
 │              │     │  │  ├── Accounts & sessions        │    │
 │  Maps:       │     │  │  ├── SQLite database (1 file)   │    │
 │  MapLibre    │     │  │  ├── Realtime-free sync + push  │    │
@@ -35,22 +35,39 @@ SQLite database and never sees plaintext locations, names, or group data.
 
 ### 1. Build (or download) the server
 
-```sh
-cd server
-go build -o whereabouts-server ./cmd/server
-```
-
-### 2. Run it
+The backend is a [Laravel for Go](https://laravel.com) application in
+`server/backend/`:
 
 ```sh
-openssl rand -hex 32   # your admin-panel token — keep it safe
-./whereabouts-server -addr :8081 -db ./whereabouts.db -admin-token <token>
+cd server/backend
+go build -o whereabouts-server .
 ```
 
-Or set `ADMIN_TOKEN` in the environment instead of the flag. A ready-made
-hardened systemd unit lives at `server/deploy/whereabouts-server.service`
-(token via `/etc/default/whereabouts-server`); there is also a k3s manifest
-in the same directory.
+### 2. Configure and run it
+
+The binary needs a `.env` file in its working directory (it refuses to
+serve without one):
+
+```sh
+cp .env.example .env
+go run . key:generate   # fills APP_KEY in .env
+openssl rand -hex 32    # your admin-panel token — keep it safe
+DATABASE_URL=sqlite:/data/whereabouts.db ADMIN_TOKEN=<token> \
+  ./whereabouts-server serve --host=127.0.0.1 --port=8081
+```
+
+Run it from the directory containing `.env` (normally `server/backend/`).
+`DATABASE_URL` defaults to `sqlite:whereabouts.db` (relative to that
+directory) when unset. A ready-made hardened systemd unit lives at
+`server/deploy/whereabouts-server.service` (token via
+`/etc/default/whereabouts-server`), a k3s manifest in the same directory,
+and a `Dockerfile` at `server/Dockerfile` (build context `server/backend/`).
+
+### Admin panel source
+
+The panel UI source lives in `server/backend/admin-ui/`; rebuild the
+embedded static assets it serves with `npm run build` there (output goes
+straight into `server/backend/internal/admin/static/`).
 
 The server creates the SQLite database and schema on first boot — there is
 no separate provisioning step.
@@ -112,8 +129,8 @@ in the admin panel.
 - **Push**: UnifiedPush (ntfy, Sunup, NextPush) or built-in WebSocket
 - **Location**: native AOSP LocationManager
 - **Crypto**: parasodium (libsodium wrapper)
-- **Backend**: the standalone Go server in `server/` — no external backend
-  service involved at any point
+- **Backend**: the Laravel-for-Go server in `server/backend/` — no external
+  backend service involved at any point
 
 The only `com.google` artifacts in the build are code libraries
 (Tink crypto, Accompanist permissions) — no Google services.
@@ -131,4 +148,6 @@ error responses use the envelope:
 ```
 
 On `/v1` paths the envelope is unwrapped for the app's REST transport.
-The full route table lives in `server/internal/httpapi/server.go`.
+The full route table lives in `server/backend/internal/httpapi/server.go`;
+Laravel mounts that handler as Bare routes in `server/backend/routes/ported.go`
+(no `/api` prefix, no framework session/CSRF in front of the contract).

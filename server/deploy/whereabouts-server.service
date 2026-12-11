@@ -1,9 +1,12 @@
 # systemd unit — scp the binary to the box, then:
 #   sudo cp whereabouts-server-linux-amd64 /usr/local/bin/whereabouts-server
 #   sudo cp whereabouts-server.service /etc/systemd/system/
+#   sudo install -d -m 0700 /var/lib/whereabouts   # (StateDirectory below also creates it)
+#   sudo cp .env.example /var/lib/whereabouts/.env  # then edit: APP_KEY, DATABASE_URL, ADMIN_TOKEN
+#     (the binary refuses to serve without a .env in its working directory)
 #   sudo systemctl enable --now whereabouts-server
 [Unit]
-Description=Whereabouts Server (standalone backend)
+Description=Whereabouts Server (Laravel for Go backend)
 After=network-online.target
 Wants=network-online.target
 
@@ -11,9 +14,11 @@ Wants=network-online.target
 User=whereabouts
 DynamicUser=yes
 StateDirectory=whereabouts
+WorkingDirectory=/var/lib/whereabouts
 # Environment=ADMIN_TOKEN=<generate-one: openssl rand -hex 32>
 EnvironmentFile=-/etc/default/whereabouts-server
-ExecStart=/usr/local/bin/whereabouts-server -addr :8081 -db /var/lib/whereabouts/whereabouts.db
+Environment=DATABASE_URL=sqlite:/var/lib/whereabouts/whereabouts.db
+ExecStart=/usr/local/bin/whereabouts-server serve --host=127.0.0.1 --port=8081
 Restart=always
 RestartSec=3
 # hardening

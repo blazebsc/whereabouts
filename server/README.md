@@ -1,30 +1,30 @@
-# Whereabouts Server (Go)
+# Whereabouts Server (Laravel for Go)
 
-A single-binary, dependency-free backend implementing the Whereabouts wire
-contract with no external backend service. Speaks the exact JSON envelope the Android app
-parses; all user data stays end-to-end encrypted (the server is a ciphertext
-relay and holds no decryption keys by design).
+The self-hosted backend: a Laravel-for-Go application in `backend/`
+implementing the Whereabouts wire contract with no external backend
+service. Speaks the exact JSON envelope the Android app parses; all user
+data stays end-to-end encrypted (the server is a ciphertext relay and
+holds no decryption keys by design).
 
 ## Run
 
 ```sh
-./whereabouts-server -addr :8081 -db /data/whereabouts.db
-# or
-docker run -p 8081:8081 -v whereabouts-data:/data ghcr.io/blazebsc/whereabouts-server
+cd backend
+cp .env.example .env
+go run . key:generate
+DATABASE_URL=sqlite:/data/whereabouts.db ADMIN_TOKEN=<token> \
+  ./whereabouts-server serve --host=127.0.0.1 --port=8081
 ```
 
-Point the app at `http://your-host:8081` during onboarding.
+The binary needs a `.env` in its working directory. See `../SELF_HOSTING.md`
+for full setup, deployment (systemd/k3s/Docker in `deploy/` + `Dockerfile`),
+and the wire protocol.
 
-## Status
+Layout:
 
-Foundation milestone: envelope, sessions, `/config`, `/login`, health.
-The remaining contract routes (68 total, see
-`backend/functions/api/src/main.js`) port incrementally behind the same
-router; the SQLite schema is the mechanical port of `provision.mjs`
-(`internal/store/schema.sql`).
-
-## Contract sources
-
-- Routes: `backend/functions/api/src/main.js`
-- Schema: `backend/provision/provision.mjs`
-- Envelope: `backend/functions/api/src/lib/envelope.js` exact shapes, do not "improve"
+- `backend/routes/ported.go` — Bare-route mounts for the contract + admin panel
+- `backend/internal/httpapi/` — the `/v1` contract handlers (route table in `server.go`)
+- `backend/internal/store/` — SQLite doc store + schema (owns the schema; framework migrations unused)
+- `backend/internal/admin/` — admin panel API + embedded static UI
+- `backend/admin-ui/` — admin panel UI source (`npm run build` → `internal/admin/static`)
+- `backend/services/` — wires DB/sessions/admin into the Laravel app

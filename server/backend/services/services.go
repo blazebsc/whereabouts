@@ -1,0 +1,106 @@
+package services
+
+import (
+	"context"
+	"database/sql"
+	"log/slog"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+
+	laravel "go.laravel.com"
+	"go.laravel.com/config"
+
+	"app/internal/admin"
+	"app/internal/httpapi"
+	"app/internal/store"
+)
+
+// Services carries the ported Whereabouts backend (doc store, sessions,
+// admin panel) into the Laravel application. The wire contract itself is
+// served by httpapi.Server behind routes/api.go mounts; these services
+// only own construction and lifecycle.
+type Services struct {
+	DB       *sql.DB
+	Docs     *store.DocStore
+	Sessions *httpapi.SessionStore
+	Admin    *admin.Admin
+	Server   *httpapi.Server
+
+	muxOnce sync.Once
+	mux     http.Handler
+}
+
+func New(env *config.Env, app *laravel.App) Services {
+	dbPath := sqlitePath(env.String("DATABASE_URL", "sqlite:whereabouts.db"))
+
+	db, err := store.Open(dbPath)
+	if err != nil {
+		// store.Open applies the embedded schema; a failure here is fatal
+		// to the whole backend, so fail loudly at boot.
+		panic("open database: " + err.Error())
+	}
+
+	logger := slog.Default()
+	cfg := admin.LoadConfig(db)
+	reqLog := admin.NewRequestLog(cfg.Get().RequestLogLines)
+	panel := &admin.Admin{
+		DB:      db,
+		DBPath:  dbPath,
+		Token:   env.String("ADMIN_TOKEN", ""),
+		Config:  cfg,
+		ReqLog:  reqLog,
+		Log:     logger,
+		Start:   time.Now(),
+		Version: "0.1.0",
+	}
+
+	sessions := httpapi.NewSessionStore(db)
+	sessions.TTL = func() time.Duration {
+		return time.Duration(cfg.Get().SessionTTLDays) * 24 * time.Hour
+	}
+
+	srv := &httpapi.Server{
+		DB:            db,
+		Docs:          store.NewDocStore(db),
+		Sessions:      sessions,
+		Log:           logger,
+		Version:       "0.1.0",
+		MapTilerToken: env.String("MAPTILER_TOKEN", ""),
+		Admin:         panel,
+		ReqLog:        reqLog,
+	}
+
+	return Services{
+		DB:       db,
+		Docs:     srv.Docs,
+		Sessions: sessions,
+		Admin:    panel,
+		Server:   srv,
+	}
+}
+
+func From(ctx context.Context) *Services {
+	return laravel.ServicesOf[*Services](ctx)
+}
+
+// Mux builds (once) and returns the ported backend's HTTP handler.
+func (s *Services) Mux() http.Handler {
+	s.muxOnce.Do(func() {
+		s.mux = s.Server.Mux()
+	})
+	return s.mux
+}
+
+// sqlitePath extracts the file path from a DATABASE_URL of the form
+// sqlite:<path>, sqlite://<path>, or sqlite:///<abs-path>.
+func sqlitePath(databaseURL string) string {
+	path := databaseURL
+	path = strings.TrimPrefix(path, "sqlite://")
+	path = strings.TrimPrefix(path, "sqlite:")
+	if path == "" {
+		return "whereabouts.db"
+	}
+	return path
+}

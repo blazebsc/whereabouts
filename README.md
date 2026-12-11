@@ -80,8 +80,9 @@ Grab the APK from [Releases](https://github.com/blazebsc/whereabouts/releases/la
 
 ## Self-hosting
 
-The short version: build the Go server in `server/`, run it with an admin
-token, put TLS in front. Full walkthrough in **[SELF_HOSTING.md](SELF_HOSTING.md)**.
+The short version: build the Laravel-for-Go server in `server/backend/`,
+run it with an admin token, put TLS in front. Full walkthrough in
+**[SELF_HOSTING.md](SELF_HOSTING.md)**.
 
 ## Building from source
 

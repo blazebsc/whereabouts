@@ -1,0 +1,365 @@
+package httpapi
+
+// The Account API subset the client's account service calls:
+//   POST   /account                        (create — signup)
+//   POST   /account/sessions/email         (login → Session JSON + cookie)
+//   GET    /account                        (current user)
+//   GET    /account/sessions               (list)
+//   DELETE /account/sessions/current       (logout)
+//   PATCH  /account/prefs                  (prefs merge)
+//   PATCH  /account/password, /account/email (credential changes)
+//   POST   /account/recovery, /account/verification (stubs — ok shape)
+//
+// The user row: id, email (opaque for email-privacy accounts), passwordHash
+// (Argon2id over the client-derived loginKey), name, prefs.
+
+import (
+	"encoding/json"
+	"net/http"
+	"strings"
+	"time"
+
+	"app/internal/store"
+)
+
+const sessionCookie = "a_session_standalone"
+
+func nowUTC() string { return time.Now().UTC().Format("2006-01-02T15:04:05.000Z") }
+
+func userJSON(id, email, name, prefs string) map[string]any {
+	return map[string]any{
+		"$id":               id,
+		"email":             email,
+		"name":              name,
+		"emailVerification": false,
+		"prefs":             json.RawMessage(prefs),
+		"labels":            []any{},
+		"registration":      nowUTC(),
+	}
+}
+
+func sessionJSON(id, userID, secret string, expiry time.Time) map[string]any {
+	return sessionJSONCurrent(id, userID, secret, expiry, true)
+}
+
+func sessionJSONCurrent(id, userID, secret string, expiry time.Time, current bool) map[string]any {
+	return map[string]any{
+		"$id":         id,
+		"userId":      userID,
+		"expire":      expiry.Format("2006-01-02T15:04:05.000Z"),
+		"provider":    "email",
+		"providerUid": "",
+		"secret":      secret,
+		"current":     current,
+		"factors":     []any{"email"},
+		"osName":      "Android",
+		"clientName":  "Whereabouts",
+		"deviceName":  "",
+		"ip":          "",
+		"countryCode": "--",
+		"$createdAt":  nowUTC(),
+		"$updatedAt":  nowUTC(),
+	}
+}
+
+func sessionIDFor(token string) string {
+	if len(token) > 12 {
+		return "sess-" + token[:12]
+	}
+	return token
+}
+
+// POST /account — create user. Body: {userId?, email, password (= loginKey), name}
+func (s *Server) handleAccountCreate(w http.ResponseWriter, r *http.Request) {
+	if s.Admin != nil && s.Admin.Config != nil && !s.Admin.Config.Get().RegistrationOpen {
+		Fail(w, http.StatusForbidden, "registration_closed", "New account registration is disabled")
+		return
+	}
+	var body struct {
+		UserID   string `json:"userId"`
+		Email    string `json:"email"`
+		Password string `json:"password"`
+		Name     string `json:"name"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Email == "" || body.Password == "" {
+		Fail(w, http.StatusBadRequest, "validation_error", "Missing email or password")
+		return
+	}
+	if !strings.HasSuffix(body.Email, "@wbd.invalid") && !strings.Contains(body.Email, "@") {
+		Fail(w, http.StatusBadRequest, "validation_error", "Invalid email")
+		return
+	}
+
+	var id, name, prefs string
+	err := s.DB.QueryRow(
+		`SELECT "$id", "name", "prefs" FROM "users" WHERE "email" = ?`, body.Email,
+	).Scan(&id, &name, &prefs)
+	if err == nil {
+		Fail(w, http.StatusConflict, "user_already_exists", "Account already exists")
+		return
+	}
+
+	hash := HashLoginKey(body.Password)
+	userID := body.UserID
+	// "unique()" (or blank) means "generate one"
+	if userID == "" || userID == "unique()" {
+		userID = store.NewID()
+	}
+	_, err = s.DB.Exec(
+		`INSERT INTO "users" ("$id", "email", "passwordHash", "name") VALUES (?,?,?,?)`,
+		userID, body.Email, hash, body.Name,
+	)
+	if err != nil {
+		Fail(w, http.StatusInternalServerError, "general_error", "Failed to create user")
+		return
+	}
+
+	// auto-login: issue the session immediately (create + session flow)
+	token, expiry := s.Sessions.Create(userID, body.Email)
+	setSessionCookie(w, token, expiry)
+	OK(w, userJSON(userID, body.Email, body.Name, "{}"))
+}
+
+// POST /account/sessions/email — login. Body: {email, password (= loginKey)}
+func (s *Server) handleAccountLogin(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Email    string `json:"email"`
+		Password string `json:"password"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Email == "" || body.Password == "" {
+		Fail(w, http.StatusBadRequest, "validation_error", "Missing email or password")
+		return
+	}
+
+	var id, hash, name, prefs string
+	err := s.DB.QueryRow(
+		`SELECT "$id", "passwordHash", "name", "prefs" FROM "users" WHERE "email" = ?`, body.Email,
+	).Scan(&id, &hash, &name, &prefs)
+	if err != nil {
+		Fail(w, http.StatusUnauthorized, "invalid_credentials", "Invalid credentials")
+		return
+	}
+	if !VerifyLoginKey(hash, body.Password) {
+		Fail(w, http.StatusUnauthorized, "invalid_credentials", "Invalid credentials")
+		return
+	}
+
+	token, expiry := s.Sessions.Create(id, body.Email)
+	setSessionCookie(w, token, expiry)
+	OK(w, sessionJSON("sess-"+token[:12], id, token, expiry))
+}
+
+// setSessionCookie — the client's cookie jar replays this on every call.
+func setSessionCookie(w http.ResponseWriter, token string, expiry time.Time) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     sessionCookie,
+		Value:    token,
+		Path:     "/",
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+		Expires:  expiry,
+	})
+}
+
+// resolveSession — cookie first, then bearer.
+func (s *Server) resolveSession(r *http.Request) (string, bool) {
+	if c, err := r.Cookie(sessionCookie); err == nil {
+		if _, ok := s.Sessions.Resolve(c.Value); ok {
+			return c.Value, true
+		}
+	}
+	if t := BearerToken(r); t != "" {
+		if _, ok := s.Sessions.Resolve(t); ok {
+			return t, true
+		}
+	}
+	return "", false
+}
+
+func (s *Server) requireSession(w http.ResponseWriter, r *http.Request) (userID string, ok bool) {
+	token, valid := s.resolveSession(r)
+	if !valid {
+		Fail(w, http.StatusUnauthorized, "unauthorized", "No valid session")
+		return "", false
+	}
+	rec, _ := s.Sessions.Resolve(token)
+	return rec.UserID, true
+}
+
+// GET /account — the current user. Also carries the user_keys data the app
+// reads via getAllMyKeys (the keys doc rides on the same identity).
+func (s *Server) handleAccountGet(w http.ResponseWriter, r *http.Request) {
+	userID, ok := s.requireSession(w, r)
+	if !ok {
+		return
+	}
+	var email, name, prefs string
+	err := s.DB.QueryRow(
+		`SELECT "email", "name", "prefs" FROM "users" WHERE "$id" = ?`, userID,
+	).Scan(&email, &name, &prefs)
+	if err != nil {
+		Fail(w, http.StatusUnauthorized, "unauthorized", "User not found")
+		return
+	}
+	u := userJSON(userID, email, name, prefs)
+	// attach the keys doc if present — the app reads userKeyVersion etc.
+	if keys, err := s.Docs.List("user_keys", []store.Query{
+		{Method: "equal", Attribute: "ownerUserId", Values: []any{userID}},
+		{Method: "orderDesc", Attribute: "userKeyVersion"},
+		{Method: "limit", Values: []any{1}},
+	}); err == nil && len(keys) > 0 {
+		u["keys"] = []any{keys[0]}
+	} else {
+		u["keys"] = []any{}
+	}
+	OK(w, u)
+}
+
+// GET /account/sessions — list the caller's sessions.
+func (s *Server) handleAccountSessionsList(w http.ResponseWriter, r *http.Request) {
+	userID, ok := s.requireSession(w, r)
+	if !ok {
+		return
+	}
+	currentToken, _ := s.resolveSession(r)
+	rows, err := s.DB.Query(`SELECT "token", "expiry" FROM "sessions" WHERE "userId" = ? ORDER BY "expiry" DESC`, userID)
+	if err != nil {
+		Fail(w, http.StatusInternalServerError, "general_error", "Failed to list sessions")
+		return
+	}
+	defer rows.Close()
+	sessions := []any{}
+	for rows.Next() {
+		var token, expiryStr string
+		if err := rows.Scan(&token, &expiryStr); err != nil {
+			continue
+		}
+		expiry, perr := time.Parse(time.RFC3339, expiryStr)
+		if perr != nil {
+			continue
+		}
+		sessions = append(sessions, sessionJSONCurrent(sessionIDFor(token), userID, token, expiry, token == currentToken))
+	}
+	OK(w, map[string]any{"total": len(sessions), "sessions": sessions})
+}
+
+// GET /account/sessions/current — the session this request authenticated with.
+func (s *Server) handleAccountSessionGet(w http.ResponseWriter, r *http.Request) {
+	token, ok := s.resolveSession(r)
+	if !ok {
+		Fail(w, http.StatusUnauthorized, "unauthorized", "No valid session")
+		return
+	}
+	rec, found := s.Sessions.Resolve(token)
+	if !found {
+		Fail(w, http.StatusUnauthorized, "unauthorized", "No valid session")
+		return
+	}
+	OK(w, sessionJSON(sessionIDFor(token), rec.UserID, token, rec.Expiry))
+}
+
+// PUT /account/sessions/current — renew: rotate the token, keep the user signed in.
+func (s *Server) handleAccountSessionRenew(w http.ResponseWriter, r *http.Request) {
+	token, ok := s.resolveSession(r)
+	if !ok {
+		Fail(w, http.StatusUnauthorized, "unauthorized", "No valid session")
+		return
+	}
+	rec, found := s.Sessions.Resolve(token)
+	if !found {
+		Fail(w, http.StatusUnauthorized, "unauthorized", "No valid session")
+		return
+	}
+	_, _ = s.DB.Exec(`DELETE FROM "sessions" WHERE "token" = ?`, token)
+	newToken, expiry := s.Sessions.Create(rec.UserID, rec.Email)
+	setSessionCookie(w, newToken, expiry)
+	OK(w, sessionJSON(sessionIDFor(newToken), rec.UserID, newToken, expiry))
+}
+
+// DELETE /account/sessions/current — logout (this session only).
+func (s *Server) handleAccountSessionDelete(w http.ResponseWriter, r *http.Request) {
+	if token, ok := s.resolveSession(r); ok {
+		_, _ = s.DB.Exec(`DELETE FROM "sessions" WHERE "token" = ?`, token)
+	}
+	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: "", Path: "/", MaxAge: -1})
+	OK(w, map[string]any{})
+}
+
+// DELETE /account/sessions/{sessionId} — revoke one of the caller's sessions
+// by its synthetic id ("sess-"+token prefix); "current" revokes this one.
+func (s *Server) handleAccountSessionDeleteByID(w http.ResponseWriter, r *http.Request) {
+	userID, ok := s.requireSession(w, r)
+	if !ok {
+		return
+	}
+	sessionID := r.PathValue("sessionId")
+	if sessionID == "current" {
+		s.handleAccountSessionDelete(w, r)
+		return
+	}
+	prefix := strings.TrimPrefix(sessionID, "sess-")
+	if prefix == "" {
+		Fail(w, http.StatusNotFound, "not_found", "Session not found")
+		return
+	}
+	_, _ = s.DB.Exec(`DELETE FROM "sessions" WHERE "userId" = ? AND "token" LIKE ?`, userID, prefix+"%")
+	OK(w, map[string]any{})
+}
+
+// PATCH /account/prefs — merge prefs JSON.
+func (s *Server) handleAccountPrefs(w http.ResponseWriter, r *http.Request) {
+	userID, ok := s.requireSession(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		Prefs map[string]any `json:"prefs"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		Fail(w, http.StatusBadRequest, "validation_error", "Invalid JSON")
+		return
+	}
+	var current string
+	_ = s.DB.QueryRow(`SELECT "prefs" FROM "users" WHERE "$id" = ?`, userID).Scan(&current)
+	merged := map[string]any{}
+	_ = json.Unmarshal([]byte(current), &merged)
+	for k, v := range body.Prefs {
+		merged[k] = v
+	}
+	out, _ := json.Marshal(merged)
+	if _, err := s.DB.Exec(`UPDATE "users" SET "prefs" = ? WHERE "$id" = ?`, string(out), userID); err != nil {
+		Fail(w, http.StatusInternalServerError, "general_error", "Failed to update prefs")
+		return
+	}
+	OK(w, userJSON(userID, "", "", string(out)))
+}
+
+// PATCH /account/password — credential change (loginKey rotation).
+func (s *Server) handleAccountPassword(w http.ResponseWriter, r *http.Request) {
+	userID, ok := s.requireSession(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		Password string `json:"password"` // new loginKey
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Password == "" {
+		Fail(w, http.StatusBadRequest, "validation_error", "Missing password")
+		return
+	}
+	hash := HashLoginKey(body.Password)
+	if _, err := s.DB.Exec(`UPDATE "users" SET "passwordHash" = ?, "passwordUpdate" = ? WHERE "$id" = ?`,
+		hash, nowUTC(), userID); err != nil {
+		Fail(w, http.StatusInternalServerError, "general_error", "Failed to update password")
+		return
+	}
+	var email, name, prefs string
+	_ = s.DB.QueryRow(`SELECT "email", "name", "prefs" FROM "users" WHERE "$id" = ?`, userID).Scan(&email, &name, &prefs)
+	OK(w, userJSON(userID, email, name, prefs))
+}
+
+// stubs — recovery/verification need SMTP; return the ok shape so the client
+// flow completes (the fork has no SMTP by design).
+func (s *Server) handleStubOK(w http.ResponseWriter, r *http.Request) {
+	OK(w, map[string]any{})
+}
