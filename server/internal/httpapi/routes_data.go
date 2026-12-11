@@ -388,7 +388,8 @@ func contains(list []string, v string) bool {
 
 // PATCH /alerts/battery/group
 func (s *Server) handleAlertsBatteryGroup(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.requireUser(w, r); !ok {
+	user, ok := s.requireUser(w, r)
+	if !ok {
 		return
 	}
 	var body struct {
@@ -401,12 +402,21 @@ func (s *Server) handleAlertsBatteryGroup(w http.ResponseWriter, r *http.Request
 		Fail(w, http.StatusBadRequest, "validation_error", "Missing groupId, memberId or alertData")
 		return
 	}
+	// the client sends its member *document* id here, but these are the
+	// caller's own notification preferences — scope the write to the
+	// caller's settings row instead of trusting the supplied id
 	docs, _ := s.Docs.List("group_settings", []store.Query{
 		{Method: "equal", Attribute: "groupId", Values: []any{body.GroupID}},
-		{Method: "equal", Attribute: "ownerUserId", Values: []any{body.MemberID}},
+		{Method: "equal", Attribute: "ownerUserId", Values: []any{user.ID}},
 	})
 	if len(docs) > 0 {
-		_, _ = s.Docs.Update("group_settings", docs[0]["$id"].(string), map[string]any{"batteryAlertSettings": body.AlertData})
+		// return the updated settings doc — the client parses it to apply
+		// the local toggle, and an empty {} response fails that parse
+		doc, err := s.Docs.Update("group_settings", docs[0]["$id"].(string), map[string]any{"batteryAlertSettings": body.AlertData})
+		if err == nil {
+			OK(w, doc)
+			return
+		}
 	}
 	OK(w, map[string]any{})
 }

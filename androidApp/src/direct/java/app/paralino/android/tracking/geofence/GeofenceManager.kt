@@ -30,26 +30,31 @@ class GeofenceManager(
 
     private val locationManager = application.getSystemService(Application.LOCATION_SERVICE) as LocationManager
 
-    private val geofencePendingIntent: PendingIntent by lazy {
+    // one PendingIntent per place: AOSP keys proximity alerts by the
+    // PendingIntent, and the receiver needs to know which place fired —
+    // a shared PendingIntent collapses every alert into one and carries no
+    // place ids, so all transitions were dropped ("without place ids")
+    private val pendingIntents = mutableMapOf<String, PendingIntent>()
+
+    private fun pendingIntentFor(place: GroupPlaceGeofenceData): PendingIntent {
         val intent = Intent(application, GeofenceBroadcastReceiver::class.java).apply {
             action = ACTION_PROXIMITY_ALERT
+            putExtra(GeofenceBroadcastReceiver.EXTRA_PLACE_IDS, arrayOf(place.placeId))
         }
         var flags = PendingIntent.FLAG_UPDATE_CURRENT
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
             flags = flags or PendingIntent.FLAG_MUTABLE
 
-        PendingIntent.getBroadcast(
+        return PendingIntent.getBroadcast(
             application,
-            0,
+            place.placeId.hashCode(),
             intent,
             flags
-        )
+        ).also { pendingIntents[place.placeId] = it }
     }
 
     @RequiresPermission("android.permission.ACCESS_FINE_LOCATION")
     override fun registerGeofences(places: List<GroupPlaceGeofenceData>) {
-        // one PendingIntent for all places — removing it clears every alert,
-        // then we re-add the current set
         removeGeofences()
 
         places.forEach { place ->
@@ -59,7 +64,7 @@ class GeofenceManager(
                     place.lng,
                     place.radiusMeters.toFloat(),
                     EXPIRATION_MS,
-                    geofencePendingIntent
+                    pendingIntentFor(place)
                 )
                 logg.tag("place_activity_geofence")
                     .d("Proximity alert registered for ${place.placeId} (${place.radiusMeters}m)")
@@ -78,11 +83,36 @@ class GeofenceManager(
 
     @RequiresPermission("android.permission.ACCESS_FINE_LOCATION")
     private fun removeGeofences() {
-        try {
-            locationManager.removeProximityAlert(geofencePendingIntent)
-        } catch (e: Exception) {
-            logg.tag("place_activity_geofence").w("Error removing proximity alerts: ${e.message}")
+        // also remove the legacy shared alert (requestCode 0, no extras) so
+        // upgraded installs don't keep receiving place-id-less broadcasts
+        legacyPendingIntent()?.let { pendingIntent ->
+            try {
+                locationManager.removeProximityAlert(pendingIntent)
+            } catch (e: Exception) {
+                logg.tag("place_activity_geofence").w("Error removing legacy proximity alerts: ${e.message}")
+            }
         }
+        pendingIntents.values.forEach { pendingIntent ->
+            try {
+                locationManager.removeProximityAlert(pendingIntent)
+            } catch (e: Exception) {
+                logg.tag("place_activity_geofence").w("Error removing proximity alerts: ${e.message}")
+            }
+        }
+        pendingIntents.clear()
+    }
+
+    private fun legacyPendingIntent(): PendingIntent? {
+        // only relevant on the first registration after upgrading from a
+        // build that used one shared PendingIntent for every place
+        if (pendingIntents.isNotEmpty()) return null
+        val intent = Intent(application, GeofenceBroadcastReceiver::class.java).apply {
+            action = ACTION_PROXIMITY_ALERT
+        }
+        var flags = PendingIntent.FLAG_NO_CREATE
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
+            flags = flags or PendingIntent.FLAG_MUTABLE
+        return PendingIntent.getBroadcast(application, 0, intent, flags)
     }
 
     override fun distanceBetweenPoints(

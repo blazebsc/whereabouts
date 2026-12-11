@@ -181,7 +181,7 @@ func (d *DocStore) Get(table, docID string) (map[string]any, error) {
 		return nil, err
 	}
 	defer rows.Close()
-	docs, err := scanRows(rows)
+	docs, err := scanRows(rows, table)
 	if err != nil {
 		return nil, err
 	}
@@ -210,7 +210,7 @@ func (d *DocStore) List(table string, queries []Query) ([]map[string]any, error)
 		return nil, err
 	}
 	defer rows.Close()
-	return scanRows(rows)
+	return scanRows(rows, table)
 }
 
 func (d *DocStore) Update(table, docID string, data map[string]any) (map[string]any, error) {
@@ -313,7 +313,15 @@ func buildWhere(table string, queries []Query, reg *DocRegistry) (string, []any,
 	return where, args, order, limit
 }
 
-func scanRows(rows *sql.Rows) ([]map[string]any, error) {
+// booleanColumns are stored as INTEGER 0/1 in SQLite but the wire contract
+// (and the app's strict casts) requires real JSON booleans.
+var booleanColumns = map[string]map[string]bool{
+	"places":              {"private": true, "isInPersonalSpace": true},
+	"personal_group_keys": {"isArchived": true},
+	"users":               {"emailVerification": true},
+}
+
+func scanRows(rows *sql.Rows, table string) ([]map[string]any, error) {
 	cols, err := rows.Columns()
 	if err != nil {
 		return nil, err
@@ -339,6 +347,14 @@ func scanRows(rows *sql.Rows) ([]map[string]any, error) {
 				var decoded any
 				if json.Unmarshal([]byte(s[len(jsonMarker):]), &decoded) == nil {
 					v = decoded
+				}
+			}
+			if booleanColumns[table][c] {
+				switch n := v.(type) {
+				case int64:
+					v = n != 0
+				case float64:
+					v = n != 0
 				}
 			}
 			doc[c] = v
