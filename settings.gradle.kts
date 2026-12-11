@@ -1,6 +1,7 @@
 rootProject.name = "Paralino"
 
 include(":androidApp")
+include(":desktopApp")
 include(":shared")
 include(":parasodium")
 include(":core-base")

@@ -32,6 +32,7 @@ mapsGoogleCompose = "9.0.1"
 mapsMapLibreCompose = "0.20.0"
 firebaseMessaging = "24.1.2"
 nanoid = "2.0.1"
+jna = "5.18.1"
 mokoResources = "0.27.1"
 okhttp = "5.5.1"
 ktor = "3.6.0"
@@ -51,6 +52,7 @@ junit = { group = "junit", name = "junit", version.ref = "junit" }
 androidx-test-ext = { group = "androidx.test.ext", name = "junit", version.ref = "androidxTestExt" }
 espresso-core = { group = "androidx.test.espresso", name = "espresso-core", version.ref = "espressoCore" }
 kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "kotlinxCoroutinesCore" }
+kotlinx-coroutines-swing = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-swing", version.ref = "kotlinxCoroutinesCore" }
 kotlinx-coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "kotlinxCoroutinesCore" }
 kotlinx-datetime = { module = "org.jetbrains.kotlinx:kotlinx-datetime", version.ref = "kotlinxDatetime" }
 kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "kotlinxSerializationJson" }
@@ -96,6 +98,7 @@ maps-maplibre-compose = { module = "org.maplibre.compose:maplibre-compose", vers
 maps-maplibre-android-opengl = { module = "org.maplibre.compose:maplibre-compose-runtime-opengl-android", version.ref = "mapsMapLibreCompose" }
 firebase-messaging-ktx = { group = "com.google.firebase", name = "firebase-messaging-ktx", version.ref = "firebaseMessaging" }
 nanoid = { group = "io.viascom.nanoid", name = "nanoid", version.ref = "nanoid" }
+jna = { group = "net.java.dev.jna", name = "jna", version.ref = "jna" }
 koin-bom = { module = "io.insert-koin:koin-bom", version.ref = "koin-bom" }
 koin-core = { module = "io.insert-koin:koin-core" }
 koin-android = { module = "io.insert-koin:koin-android" }

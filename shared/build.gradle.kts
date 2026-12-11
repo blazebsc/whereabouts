@@ -79,7 +79,16 @@ kotlin {
         getByName("desktopMain") {
             dependencies {
                 implementation(project.dependencies.platform(libs.koin.bom))
+                implementation(project.dependencies.platform(libs.okhttp.bom))
                 implementation(libs.koin.core)
+                implementation(libs.okhttp)
+                implementation(libs.logging.interceptor)
+                implementation(libs.nanoid)
+                implementation(libs.jna)
+                implementation(libs.kotlinx.datetime)
+                implementation(libs.kotlinx.coroutines.core)
+                implementation(libs.kotlinx.coroutines.swing)
+                implementation(libs.kotlinx.serialization.json)
             }
         }
     }
