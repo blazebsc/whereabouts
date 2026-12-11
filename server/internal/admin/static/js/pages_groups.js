@@ -1,4 +1,4 @@
-import"./main-B-jFm1m2.js";import{$ as i,a as m,e,c as v,m as p,b as x}from"./admin-BD4wnv9x.js";function f(t){return`
+import"./main-BLRuwVBO.js";import{$ as i,a as m,e,c as v,m as p,b as x}from"./admin-BD4wnv9x.js";function f(t){return`
         <div>
             <div class="group-row grid grid-cols-12 gap-4 px-4 py-3 items-center text-sm cursor-pointer hover:bg-muted/30" data-id="${e(t.id)}">
                 <div class="col-span-3 break-all">${p(t.id)}</div>

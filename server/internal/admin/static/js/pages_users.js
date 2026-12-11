@@ -1,4 +1,4 @@
-import"./main-B-jFm1m2.js";import{$ as n,a as p,e as t,c as u,b}from"./admin-BD4wnv9x.js";const c=e=>`<span class="inline-flex items-center justify-center min-w-8 px-2 py-0.5 rounded-full text-xs font-medium bg-muted/60 text-foreground">${e}</span>`;function w(e){return`
+import"./main-BLRuwVBO.js";import{$ as n,a as p,e as t,c as u,b}from"./admin-BD4wnv9x.js";const c=e=>`<span class="inline-flex items-center justify-center min-w-8 px-2 py-0.5 rounded-full text-xs font-medium bg-muted/60 text-foreground">${e}</span>`;function w(e){return`
         <div>
             <div class="user-row grid grid-cols-12 gap-4 px-4 py-3 items-center text-sm cursor-pointer hover:bg-muted/30" data-id="${t(e.id)}">
                 <div class="col-span-4 font-medium text-foreground break-all">${t(e.email||"(no email)")}</div>

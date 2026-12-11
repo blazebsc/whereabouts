@@ -29,7 +29,7 @@ const menuData = [
             { id: 'push', label: 'Push Log', href: '/pages/push.html', icon: 'inbox' },
             { id: 'config', label: 'Server Config', href: '/pages/config.html', icon: 'layers' },
             { id: 'maintenance', label: 'Maintenance', href: '/pages/maintenance.html', icon: 'wrench' },
-            { id: 'audit', label: 'Audit Log', href: '/pages/audit.html', icon: 'scroll-text' },
+            { id: 'audit', label: 'Audit Log', href: '/pages/audit.html', icon: 'file-text' },
         ]
     }
 ];

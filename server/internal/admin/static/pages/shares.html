@@ -57,7 +57,7 @@
         }
     </style>
   <script type="module" crossorigin src="/admin/js/pages_shares.js"></script>
-  <link rel="modulepreload" crossorigin href="/admin/js/main-B-jFm1m2.js">
+  <link rel="modulepreload" crossorigin href="/admin/js/main-BLRuwVBO.js">
   <link rel="modulepreload" crossorigin href="/admin/js/admin-BD4wnv9x.js">
   <link rel="stylesheet" crossorigin href="/admin/css/style.css">
 </head>
@@ -74,11 +74,13 @@
             <!-- Logo Section (matches sidebar width) -->
             <div class="w-[260px] h-full flex items-center px-5 border-r border-border flex-shrink-0 hidden lg:flex">
                 <a href="/admin/" class="flex items-center gap-2">
-                    <!-- Logo adapts to dark mode via CSS filter -->
-                    <img src="/admin/images/logo.png" alt="Paralino"
-                        class="w-8 h-8 object-contain dark:invert dark:brightness-200">
                     <span class="font-semibold text-foreground text-lg">Paralino</span>
                 </a>
+                <!-- Sidebar Toggle (next to the sidebar it controls) -->
+                <button id="sidebar-toggle"
+                    class="ml-auto w-8 h-8 flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted rounded-lg transition-colors">
+                    <i class="ri-arrow-left-right-line text-lg"></i>
+                </button>
             </div>
 
             <!-- Mobile Header -->
@@ -88,46 +90,14 @@
                     <i class="ri-menu-line text-xl"></i>
                 </button>
                 <a href="/admin/" class="flex items-center gap-2">
-                    <!-- Logo adapts to dark mode via CSS filter -->
-                    <img src="/admin/images/logo.png" alt="Paralino"
-                        class="w-8 h-8 object-contain dark:invert dark:brightness-200">
                     <span class="font-semibold text-foreground text-lg">Paralino</span>
                 </a>
             </div>
 
             <!-- Main Nav Area (after sidebar) -->
             <div class="flex-1 h-full flex items-center px-4 lg:px-5">
-                <!-- Sidebar Toggle -->
-                <button id="sidebar-toggle"
-                    class="hidden lg:flex w-8 h-8 items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted rounded-lg transition-colors">
-                    <i class="ri-arrow-left-right-line text-lg"></i>
-                </button>
-
-                <!-- Center Nav Links -->
-                <nav class="hidden lg:flex items-center gap-1 ml-4">
-                    <a href="/admin/"
-                        class="px-4 py-2 text-sm font-medium text-muted-foreground hover:text-foreground hover:bg-muted rounded-lg transition-colors">Overview</a>
-                    <a href="/admin/pages/users.html"
-                        class="px-4 py-2 text-sm font-medium text-muted-foreground hover:text-foreground hover:bg-muted rounded-lg transition-colors">Users</a>
-                    <a href="/admin/pages/maintenance.html"
-                        class="px-4 py-2 text-sm font-medium text-muted-foreground hover:text-foreground hover:bg-muted rounded-lg transition-colors">Maintenance</a>
-                </nav>
-
                 <!-- Right Actions -->
                 <div class="flex items-center gap-1 sm:gap-2 ml-auto">
-                    <button
-                        class="w-10 h-10 flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted rounded-lg transition-colors">
-                        <i class="ri-search-line text-xl"></i>
-                    </button>
-                    <button
-                        class="w-10 h-10 flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted rounded-lg transition-colors relative">
-                        <i class="ri-notification-3-line text-xl"></i>
-                        <span class="absolute top-2 right-2 w-2 h-2 bg-destructive rounded-full"></span>
-                    </button>
-                    <button
-                        class="hidden sm:flex w-10 h-10 items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted rounded-lg transition-colors">
-                        <i class="ri-apps-2-line text-xl"></i>
-                    </button>
 
                     <!-- Theme Switcher Dropdown -->
                     <div class="relative" id="theme-dropdown-container">

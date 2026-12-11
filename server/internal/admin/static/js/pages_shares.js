@@ -1,4 +1,4 @@
-import"./main-B-jFm1m2.js";import{$ as s,c as n,a as o,m as d,b as c,e as a}from"./admin-BD4wnv9x.js";async function i(){try{const e=await o("/shares");s("#rows").innerHTML=e.length?e.map(t=>`
+import"./main-BLRuwVBO.js";import{$ as s,c as n,a as o,m as d,b as c,e as a}from"./admin-BD4wnv9x.js";async function i(){try{const e=await o("/shares");s("#rows").innerHTML=e.length?e.map(t=>`
                 <div class="grid grid-cols-12 gap-4 px-4 py-3 items-center text-sm hover:bg-muted/30">
                     <div class="col-span-4 break-all">${d(t.id)}</div>
                     <div class="col-span-3 break-all text-muted-foreground">${d(t.owner)}</div>
