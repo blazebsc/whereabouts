@@ -1,4 +1,4 @@
-import"./main-DsLNlQ60.js";import{$ as r,a as l,f as b,b as v,e as o}from"./admin-BD4wnv9x.js";const y=[["users","Accounts","ri-user-line"],["groups","Groups","ri-team-line"],["sessions","Sessions","ri-smartphone-line"],["timed_shares","Timed shares","ri-share-forward-line"],["push_notifications","Push queue","ri-notification-3-line"]];function $(t,e,n){return`
+import"./main-B-jFm1m2.js";import{$ as r,a as l,f as b,b as v,e as o}from"./admin-BD4wnv9x.js";const y=[["users","Accounts","ri-user-line"],["groups","Groups","ri-team-line"],["sessions","Sessions","ri-smartphone-line"],["timed_shares","Timed shares","ri-share-forward-line"],["push_notifications","Push queue","ri-notification-3-line"]];function $(t,e,n){return`
         <div class="bg-card border border-border rounded-xl p-5">
             <div class="flex items-center justify-between mb-2">
                 <p class="text-sm text-muted-foreground">${t}</p>

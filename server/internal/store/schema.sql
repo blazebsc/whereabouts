@@ -370,6 +370,26 @@ CREATE TABLE IF NOT EXISTS "sessions" (
   "expiry" TEXT NOT NULL
 );
 
+-- admin_sessions (admin panel logins — only the SHA-256 hash of the
+-- session token is stored; the cookie value is a random session id,
+-- never the admin token itself)
+CREATE TABLE IF NOT EXISTS "admin_sessions" (
+  "tokenHash" TEXT PRIMARY KEY,
+  "createdAt" TEXT NOT NULL,
+  "expiry" TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS "idx_admin_sessions_expiry" ON "admin_sessions" (expiry);
+
+-- admin_audit (durable record of destructive/config admin actions)
+CREATE TABLE IF NOT EXISTS "admin_audit" (
+  "id" INTEGER PRIMARY KEY AUTOINCREMENT,
+  "ts" TEXT NOT NULL,
+  "op" TEXT NOT NULL,
+  "target" TEXT NOT NULL DEFAULT '',
+  "detail" TEXT NOT NULL DEFAULT ''
+);
+
 -- server_config (admin panel — operator-editable settings, one JSON blob)
 CREATE TABLE IF NOT EXISTS "server_config" (
   "key" TEXT PRIMARY KEY,

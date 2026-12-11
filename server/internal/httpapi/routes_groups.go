@@ -35,9 +35,9 @@ func (s *Server) handleGroupUpdate(w http.ResponseWriter, r *http.Request) {
 	OK(w, doc)
 }
 
-// DELETE /group (groupDelete) — full cascade wipe
+// DELETE /group (groupDelete) — full cascade wipe (owner only)
 func (s *Server) handleGroupDelete(w http.ResponseWriter, r *http.Request) {
-	_, ok := s.requireUser(w, r)
+	user, ok := s.requireUser(w, r)
 	if !ok {
 		return
 	}
@@ -48,32 +48,23 @@ func (s *Server) handleGroupDelete(w http.ResponseWriter, r *http.Request) {
 		Fail(w, http.StatusBadRequest, "validation_error", "Missing groupId")
 		return
 	}
-	_, docErr := s.Docs.Get("groups", store.ToDocID("g"+groupID))
+	doc, docErr := s.Docs.Get("groups", store.ToDocID("g"+groupID))
 	if docErr != nil {
-		_, docErr = s.Docs.Get("groups", groupID)
+		doc, docErr = s.Docs.Get("groups", groupID)
 	}
 	if docErr != nil {
 		Fail(w, http.StatusNotFound, "not_found", "Group not found")
 		return
 	}
-	deleted := 0
-	for _, col := range []string{
-		"group_members", "group_settings", "group_keys", "group_member_keys",
-		"group_device_keys", "group_history", "group_history_keys",
-		"locations", "places", "places_settings", "privacy_zones",
-	} {
-		docs, err := s.Docs.List(col, []store.Query{
-			{Method: "equal", Attribute: "groupId", Values: []any{groupID}},
-		})
-		if err != nil {
-			continue
-		}
-		for _, d := range docs {
-			_ = s.Docs.Delete(col, d["$id"].(string))
-			deleted++
-		}
+	if str(doc, "ownerUserId") != user.ID {
+		Fail(w, http.StatusForbidden, "forbidden", "Only the group owner can delete the group")
+		return
 	}
-	_ = s.Docs.Delete("groups", store.ToDocID("g"+groupID))
+	deleted, err := store.DeleteGroupCascade(s.DB, str(doc, "$id"))
+	if err != nil {
+		Fail(w, http.StatusInternalServerError, "general_error", "Failed to delete group")
+		return
+	}
 	OK(w, map[string]any{"deleted": deleted})
 }
 
@@ -205,43 +196,10 @@ func (s *Server) handleAccountDelete(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	owned := [][2]string{
-		{"group_members", "ownerUserId"}, {"group_settings", "ownerUserId"},
-		{"group_keys", "memberUserId"}, {"group_member_keys", "ownerUserId"},
-		{"personal_group_keys", "ownerUserId"}, {"personal_locations", "ownerUserId"},
-		{"personal_history", "ownerUserId"}, {"personal_history_keys", "ownerUserId"},
-		{"personal_ids", "ownerUserId"}, {"personal_id_keys", "ownerUserId"},
-		{"blocked", "ownerUserId"}, {"places", "ownerUserId"},
-		{"places_settings", "ownerUserId"}, {"privacy_zones", "ownerUserId"},
-		{"devices", "ownerUserId"}, {"user_keys", "ownerUserId"},
+	if _, err := store.DeleteUserCascade(s.DB, user.ID); err != nil {
+		Fail(w, http.StatusInternalServerError, "general_error", "Failed to delete account")
+		return
 	}
-	wiped := int64(0)
-	for _, spec := range owned {
-		docs, err := s.Docs.List(spec[0], []store.Query{
-			{Method: "equal", Attribute: spec[1], Values: []any{user.ID}},
-		})
-		if err != nil {
-			continue
-		}
-		for _, d := range docs {
-			_ = s.Docs.Delete(spec[0], d["$id"].(string))
-			wiped++
-		}
-	}
-	for _, col := range []string{"locations", "group_history"} {
-		docs, err := s.Docs.List(col, []store.Query{
-			{Method: "equal", Attribute: "memberUserId", Values: []any{user.ID}},
-		})
-		if err != nil {
-			continue
-		}
-		for _, d := range docs {
-			_ = s.Docs.Delete(col, d["$id"].(string))
-			wiped++
-		}
-	}
-	_, _ = s.DB.Exec(`DELETE FROM sessions WHERE "userId" = ?`, user.ID)
-	_, _ = s.DB.Exec(`DELETE FROM users WHERE "$id" = ?`, user.ID)
 	OK(w, map[string]any{})
 }
 

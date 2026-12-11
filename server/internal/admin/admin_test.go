@@ -28,15 +28,23 @@ func testAdmin(t *testing.T) *Admin {
 }
 
 func TestTokenOK(t *testing.T) {
-	a := &Admin{Token: "secret-token"}
+	a := testAdmin(t)
+	a.Token = "secret-token"
+	sessionToken, _, err := a.createSession()
+	if err != nil {
+		t.Fatalf("createSession: %v", err)
+	}
 	cases := []struct {
 		name   string
 		setup  func(r *http.Request)
 		expect bool
 	}{
-		{"cookie", func(r *http.Request) {
-			r.AddCookie(&http.Cookie{Name: sessionCookie, Value: "secret-token"})
+		{"session cookie", func(r *http.Request) {
+			r.AddCookie(&http.Cookie{Name: sessionCookie, Value: sessionToken})
 		}, true},
+		{"raw token as cookie rejected", func(r *http.Request) {
+			r.AddCookie(&http.Cookie{Name: sessionCookie, Value: "secret-token"})
+		}, false},
 		{"bearer", func(r *http.Request) {
 			r.Header.Set("Authorization", "Bearer secret-token")
 		}, true},
@@ -54,6 +62,26 @@ func TestTokenOK(t *testing.T) {
 		if got := a.tokenOK(r); got != tc.expect {
 			t.Errorf("%s: tokenOK = %v, want %v", tc.name, got, tc.expect)
 		}
+	}
+}
+
+func TestAdminSessionLifecycle(t *testing.T) {
+	a := testAdmin(t)
+	token, _, err := a.createSession()
+	if err != nil {
+		t.Fatalf("createSession: %v", err)
+	}
+	if token == a.Token {
+		t.Error("session token must not be the admin token itself")
+	}
+	req := httptest.NewRequest("GET", "/admin/api/stats", nil)
+	req.AddCookie(&http.Cookie{Name: sessionCookie, Value: token})
+	if !a.tokenOK(req) {
+		t.Error("fresh session cookie should authenticate")
+	}
+	a.deleteSession(token)
+	if a.tokenOK(req) {
+		t.Error("revoked session cookie should not authenticate")
 	}
 }
 

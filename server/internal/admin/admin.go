@@ -10,14 +10,25 @@ package admin
 // The token is never stored client-side in JS.
 
 import (
+	"crypto/rand"
+	"crypto/sha256"
 	"crypto/subtle"
 	"database/sql"
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/blazebsc/whereabouts/server/internal/store"
 )
 
 const sessionCookie = "a_session_standalone"
@@ -113,26 +124,83 @@ func (a *Admin) Mux() http.Handler {
 	mux.HandleFunc("GET /admin/api/config", a.guard(a.apiConfigGet))
 	mux.HandleFunc("POST /admin/api/config", a.guard(a.apiConfigSet))
 	mux.HandleFunc("GET /admin/api/log", a.guard(a.apiLog))
+	mux.HandleFunc("GET /admin/api/audit", a.guard(a.apiAudit))
 	mux.HandleFunc("POST /admin/api/purge", a.guard(a.apiPurge))
 	mux.HandleFunc("POST /admin/api/backup", a.guard(a.apiBackup))
+	mux.HandleFunc("GET /admin/api/backup/download", a.guard(a.apiBackupDownload))
 
 	return mux
 }
 
-// tokenOK — cookie or bearer, constant-time compared against the admin
-// token. Query-string tokens are deliberately not accepted: they leak
-// into proxy/access logs and browser history.
+func sessionTokenHash(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])
+}
+
+// tokenOK — cookie (a revocable admin session, looked up by hash) or
+// bearer (the raw admin token, for scripts/curl). Query-string tokens
+// are deliberately not accepted: they leak into proxy/access logs and
+// browser history.
 func (a *Admin) tokenOK(r *http.Request) bool {
-	tok := ""
-	if c, err := r.Cookie(sessionCookie); err == nil {
-		tok = c.Value
-	}
-	if tok == "" {
-		if h := r.Header.Get("Authorization"); strings.HasPrefix(h, "Bearer ") {
-			tok = strings.TrimPrefix(h, "Bearer ")
+	if c, err := r.Cookie(sessionCookie); err == nil && c.Value != "" {
+		if a.sessionValid(c.Value) {
+			return true
 		}
 	}
-	return subtle.ConstantTimeCompare([]byte(tok), []byte(a.Token)) == 1
+	if h := r.Header.Get("Authorization"); strings.HasPrefix(h, "Bearer ") {
+		tok := strings.TrimPrefix(h, "Bearer ")
+		return subtle.ConstantTimeCompare([]byte(tok), []byte(a.Token)) == 1
+	}
+	return false
+}
+
+// sessionValid reports whether the session token exists and is unexpired;
+// expired rows are deleted lazily.
+func (a *Admin) sessionValid(token string) bool {
+	if a.DB == nil {
+		return false
+	}
+	var expiry string
+	err := a.DB.QueryRow(`SELECT "expiry" FROM "admin_sessions" WHERE "tokenHash" = ?`, sessionTokenHash(token)).Scan(&expiry)
+	if err != nil {
+		return false
+	}
+	if exp, perr := time.Parse(time.RFC3339, expiry); perr == nil && time.Now().UTC().After(exp) {
+		_, _ = a.DB.Exec(`DELETE FROM "admin_sessions" WHERE "tokenHash" = ?`, sessionTokenHash(token))
+		return false
+	}
+	return true
+}
+
+func (a *Admin) createSession() (string, time.Time, error) {
+	buf := make([]byte, 32)
+	if _, err := rand.Read(buf); err != nil {
+		return "", time.Time{}, err
+	}
+	token := base64.RawURLEncoding.EncodeToString(buf)
+	expiry := time.Now().UTC().Add(12 * time.Hour)
+	// sweep expired sessions opportunistically
+	_, _ = a.DB.Exec(`DELETE FROM "admin_sessions" WHERE "expiry" < ?`, time.Now().UTC().Format(time.RFC3339))
+	_, err := a.DB.Exec(`INSERT INTO "admin_sessions" ("tokenHash", "createdAt", "expiry") VALUES (?, ?, ?)`,
+		sessionTokenHash(token), time.Now().UTC().Format(time.RFC3339), expiry.Format(time.RFC3339))
+	return token, expiry, err
+}
+
+func (a *Admin) deleteSession(token string) {
+	if token == "" {
+		return
+	}
+	_, _ = a.DB.Exec(`DELETE FROM "admin_sessions" WHERE "tokenHash" = ?`, sessionTokenHash(token))
+}
+
+// audit records a destructive/config admin action durably (the struct log
+// stays for diagnostics; this table is the queryable trail).
+func (a *Admin) audit(op, target, detail string) {
+	_, _ = a.DB.Exec(`INSERT INTO "admin_audit" ("ts", "op", "target", "detail") VALUES (?, ?, ?, ?)`,
+		time.Now().UTC().Format(time.RFC3339), op, target, detail)
+	if a.Log != nil {
+		a.Log.Info("admin", "op", op, "target", target, "detail", detail)
+	}
 }
 
 // guard — cookie or bearer token, constant-time compared against the admin token.
@@ -159,20 +227,29 @@ func (a *Admin) login(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, http.StatusUnauthorized, "wrong token")
 		return
 	}
+	token, _, err := a.createSession()
+	if err != nil {
+		jsonError(w, http.StatusInternalServerError, "session create failed")
+		return
+	}
 	http.SetCookie(w, &http.Cookie{
 		Name:     sessionCookie,
-		Value:    a.Token,
+		Value:    token,
 		Path:     "/admin",
 		HttpOnly: true,
 		Secure:   r.TLS != nil,
 		SameSite: http.SameSiteStrictMode,
 		MaxAge:   12 * 3600,
 	})
+	a.audit("admin.login", "", "")
 	writeJSON(w, map[string]any{"ok": true})
 }
 
-// logout — expire the session cookie.
+// logout — revoke the admin session and expire the cookie.
 func (a *Admin) logout(w http.ResponseWriter, r *http.Request) {
+	if c, err := r.Cookie(sessionCookie); err == nil {
+		a.deleteSession(c.Value)
+	}
 	http.SetCookie(w, &http.Cookie{
 		Name:     sessionCookie,
 		Value:    "",
@@ -234,7 +311,22 @@ func (a *Admin) serveStatic(w http.ResponseWriter, r *http.Request) {
 	default:
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	}
-	w.Header().Set("Cache-Control", "no-cache")
+	// hashed bundles are immutable; everything else revalidates via ETag
+	sum := sha256.Sum256(data)
+	etag := `"` + hex.EncodeToString(sum[:8]) + `"`
+	base := name[strings.LastIndex(name, "/")+1:]
+	isHashedAsset := strings.Contains(base, "-") &&
+		(strings.HasPrefix(name, "/js/") || strings.HasPrefix(name, "/vendor/") || strings.HasPrefix(name, "/css/"))
+	if isHashedAsset {
+		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	} else {
+		w.Header().Set("Cache-Control", "no-cache")
+		w.Header().Set("ETag", etag)
+		if r.Header.Get("If-None-Match") == etag {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+	}
 	_, _ = w.Write(data)
 }
 
@@ -270,24 +362,67 @@ var adminTables = []string{
 	"timed_shares", "blocked", "push_notifications",
 }
 
-// apiStats — row counts per table.
+// apiStats — row counts per table, one UNION ALL round-trip.
 func (a *Admin) apiStats(w http.ResponseWriter, r *http.Request) {
+	parts := make([]string, len(adminTables))
+	for i, t := range adminTables {
+		parts[i] = fmt.Sprintf(`SELECT '%s', count(*) FROM "%s"`, t, t)
+	}
+	rows, err := a.DB.Query(strings.Join(parts, " UNION ALL "))
+	if err != nil {
+		jsonError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	defer rows.Close()
 	out := map[string]int64{}
-	for _, t := range adminTables {
+	for rows.Next() {
+		var name string
 		var n int64
-		_ = a.DB.QueryRow(`SELECT count(*) FROM "` + t + `"`).Scan(&n)
-		out[t] = n
+		if rows.Scan(&name, &n) == nil {
+			out[name] = n
+		}
 	}
 	writeJSON(w, out)
 }
 
+// parseLimitOffset reads ?limit=&offset= with per-endpoint defaults,
+// clamped to sane ranges. Totals are reported via the X-Total-Count header.
+func parseLimitOffset(r *http.Request, defLimit int) (limit, offset int) {
+	limit = defLimit
+	if v := r.URL.Query().Get("limit"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil {
+			limit = n
+		}
+	}
+	if limit < 1 {
+		limit = 1
+	}
+	if limit > 1000 {
+		limit = 1000
+	}
+	if v := r.URL.Query().Get("offset"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			offset = n
+		}
+	}
+	return limit, offset
+}
+
+func (a *Admin) countTable(w http.ResponseWriter, table string) {
+	var total int64
+	_ = a.DB.QueryRow(`SELECT count(*) FROM "` + table + `"`).Scan(&total)
+	w.Header().Set("X-Total-Count", strconv.FormatInt(total, 10))
+}
+
 // apiUsers — accounts with session/device/code counts.
 func (a *Admin) apiUsers(w http.ResponseWriter, r *http.Request) {
+	limit, offset := parseLimitOffset(r, 500)
+	a.countTable(w, "users")
 	rows, err := a.DB.Query(`SELECT "$id", email, "$createdAt",
 		(SELECT count(*) FROM sessions s WHERE s."userId" = users."$id"),
 		(SELECT count(*) FROM devices d WHERE d."ownerUserId" = users."$id"),
 		(SELECT count(*) FROM personal_ids p WHERE p.ownerUserId = users."$id")
-		FROM users ORDER BY "$createdAt" DESC`)
+		FROM users ORDER BY "$createdAt" DESC LIMIT ? OFFSET ?`, limit, offset)
 	if err != nil {
 		jsonError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -352,7 +487,7 @@ func (a *Admin) apiUserRevoke(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	n, _ := res.RowsAffected()
-	a.Log.Info("admin", "op", "revoke sessions", "user", body.UserID, "count", n)
+	a.audit("user.revoke-sessions", body.UserID, fmt.Sprintf("count=%d", n))
 	writeJSON(w, map[string]any{"revoked": n})
 }
 
@@ -366,45 +501,23 @@ func (a *Admin) apiUserDelete(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, http.StatusBadRequest, "userId required")
 		return
 	}
-	owned := [][2]string{
-		{"group_members", "ownerUserId"}, {"group_settings", "ownerUserId"},
-		{"group_keys", "memberUserId"}, {"group_member_keys", "ownerUserId"},
-		{"personal_group_keys", "ownerUserId"}, {"personal_locations", "ownerUserId"},
-		{"personal_history", "ownerUserId"}, {"personal_history_keys", "ownerUserId"},
-		{"personal_ids", "ownerUserId"}, {"personal_id_keys", "ownerUserId"},
-		{"blocked", "ownerUserId"}, {"places", "ownerUserId"},
-		{"places_settings", "ownerUserId"}, {"privacy_zones", "ownerUserId"},
-		{"devices", "ownerUserId"}, {"user_keys", "ownerUserId"},
+	wiped, err := store.DeleteUserCascade(a.DB, body.UserID)
+	if err != nil {
+		jsonError(w, http.StatusInternalServerError, err.Error())
+		return
 	}
-	wiped := int64(0)
-	for _, spec := range owned {
-		res, err := a.DB.Exec(`DELETE FROM "`+spec[0]+`" WHERE "`+spec[1]+`" = ?`, body.UserID)
-		if err == nil {
-			if n, _ := res.RowsAffected(); n > 0 {
-				wiped += n
-			}
-		}
-	}
-	for _, col := range []string{"locations", "group_history"} {
-		res, err := a.DB.Exec(`DELETE FROM "`+col+`" WHERE "memberUserId" = ?`, body.UserID)
-		if err == nil {
-			if n, _ := res.RowsAffected(); n > 0 {
-				wiped += n
-			}
-		}
-	}
-	a.DB.Exec(`DELETE FROM sessions WHERE "userId" = ?`, body.UserID)
-	a.DB.Exec(`DELETE FROM users WHERE "$id" = ?`, body.UserID)
-	a.Log.Info("admin", "op", "delete account", "user", body.UserID, "rows", wiped)
+	a.audit("user.delete", body.UserID, fmt.Sprintf("rows=%d", wiped))
 	writeJSON(w, map[string]any{"deletedRows": wiped})
 }
 
 // apiGroups — every group with its member count and key version.
 func (a *Admin) apiGroups(w http.ResponseWriter, r *http.Request) {
+	limit, offset := parseLimitOffset(r, 500)
+	a.countTable(w, "groups")
 	rows, err := a.DB.Query(`SELECT "$id", ownerUserId, groupKeyVersion, planType,
 		"$createdAt", resourceData,
 		(SELECT count(*) FROM group_members m WHERE m.groupId = groups."$id")
-		FROM groups ORDER BY "$createdAt" DESC LIMIT 500`)
+		FROM groups ORDER BY "$createdAt" DESC LIMIT ? OFFSET ?`, limit, offset)
 	if err != nil {
 		jsonError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -476,33 +589,21 @@ func (a *Admin) apiGroupDelete(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, http.StatusBadRequest, "id required")
 		return
 	}
-	wiped := int64(0)
-	for _, col := range []string{
-		"group_members", "group_settings", "group_keys", "group_member_keys",
-		"group_device_keys", "group_history", "group_history_keys",
-		"locations", "places", "places_settings", "privacy_zones",
-	} {
-		res, err := a.DB.Exec(`DELETE FROM "`+col+`" WHERE "groupId" = ?`, body.ID)
-		if err == nil {
-			if n, _ := res.RowsAffected(); n > 0 {
-				wiped += n
-			}
-		}
+	wiped, err := store.DeleteGroupCascade(a.DB, body.ID)
+	if err != nil {
+		jsonError(w, http.StatusInternalServerError, err.Error())
+		return
 	}
-	res, err := a.DB.Exec(`DELETE FROM groups WHERE "$id" = ?`, body.ID)
-	if err == nil {
-		if n, _ := res.RowsAffected(); n > 0 {
-			wiped += n
-		}
-	}
-	a.Log.Info("admin", "op", "delete group", "group", body.ID, "rows", wiped)
+	a.audit("group.delete", body.ID, fmt.Sprintf("rows=%d", wiped))
 	writeJSON(w, map[string]any{"deletedRows": wiped})
 }
 
 // apiSessions — every live session with its user.
 func (a *Admin) apiSessions(w http.ResponseWriter, r *http.Request) {
+	limit, offset := parseLimitOffset(r, 500)
+	a.countTable(w, "sessions")
 	rows, err := a.DB.Query(`SELECT s."userId", u.email, s.expiry FROM sessions s
-		LEFT JOIN users u ON u."$id" = s."userId" ORDER BY s.expiry DESC LIMIT 500`)
+		LEFT JOIN users u ON u."$id" = s."userId" ORDER BY s.expiry DESC LIMIT ? OFFSET ?`, limit, offset)
 	if err != nil {
 		jsonError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -532,14 +633,16 @@ func (a *Admin) apiRevokeAllSessions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	n, _ := res.RowsAffected()
-	a.Log.Info("admin", "op", "revoke all sessions", "count", n)
+	a.audit("sessions.revoke-all", "", fmt.Sprintf("count=%d", n))
 	writeJSON(w, map[string]any{"revoked": n})
 }
 
 // apiShares — timed shares with expiry state.
 func (a *Admin) apiShares(w http.ResponseWriter, r *http.Request) {
+	limit, offset := parseLimitOffset(r, 500)
+	a.countTable(w, "timed_shares")
 	rows, err := a.DB.Query(`SELECT "$id", ownerUserId, expiresAt FROM timed_shares
-		ORDER BY expiresAt DESC LIMIT 500`)
+		ORDER BY expiresAt DESC LIMIT ? OFFSET ?`, limit, offset)
 	if err != nil {
 		jsonError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -575,14 +678,16 @@ func (a *Admin) apiShareDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	n, _ := res.RowsAffected()
-	a.Log.Info("admin", "op", "delete share", "share", body.ID, "count", n)
+	a.audit("share.delete", body.ID, fmt.Sprintf("count=%d", n))
 	writeJSON(w, map[string]any{"deleted": n})
 }
 
 // apiNotifications — the push fan-out queue.
 func (a *Admin) apiNotifications(w http.ResponseWriter, r *http.Request) {
+	limit, offset := parseLimitOffset(r, 200)
+	a.countTable(w, "push_notifications")
 	rows, err := a.DB.Query(`SELECT type, importance, substr(content,1,80), "$createdAt"
-		FROM push_notifications ORDER BY "$createdAt" DESC LIMIT 200`)
+		FROM push_notifications ORDER BY "$createdAt" DESC LIMIT ? OFFSET ?`, limit, offset)
 	if err != nil {
 		jsonError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -617,7 +722,7 @@ func (a *Admin) apiConfigSet(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	a.Log.Info("admin", "op", "config updated")
+	a.audit("config.update", "", "")
 	writeJSON(w, map[string]any{"saved": true})
 }
 
@@ -642,21 +747,102 @@ func (a *Admin) apiPurge(w http.ResponseWriter, r *http.Request) {
 	if res, err := a.DB.Exec(`DELETE FROM sessions WHERE expiry < ?`, now); err == nil {
 		sen, _ = res.RowsAffected()
 	}
-	a.Log.Info("admin", "op", "purge", "shares", shn, "sessions", sen)
+	a.audit("purge", "", fmt.Sprintf("shares=%d sessions=%d", shn, sen))
 	writeJSON(w, map[string]any{"shares": shn, "sessions": sen})
 }
 
-// apiBackup — VACUUM INTO next to the DB.
-func (a *Admin) apiBackup(w http.ResponseWriter, r *http.Request) {
-	name := "backup-" + time.Now().UTC().Format("20060102-150405") + ".db"
+// backupPrefix is the filename prefix used for backups next to the DB.
+func (a *Admin) backupPrefix() string {
 	if a.DBPath != "" {
-		name = strings.TrimSuffix(a.DBPath, ".db") + "-backup-" + time.Now().UTC().Format("20060102-150405") + ".db"
+		return strings.TrimSuffix(a.DBPath, ".db") + "-backup-"
 	}
+	return "backup-"
+}
+
+// apiBackup — VACUUM INTO next to the DB, keeping the newest 5 backups.
+func (a *Admin) apiBackup(w http.ResponseWriter, r *http.Request) {
+	name := a.backupPrefix() + time.Now().UTC().Format("20060102-150405") + ".db"
 	quoted := strings.ReplaceAll(name, "'", "''")
 	if _, err := a.DB.Exec(`VACUUM INTO '` + quoted + `'`); err != nil {
 		jsonError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	a.Log.Info("admin", "op", "backup", "file", name)
-	writeJSON(w, map[string]any{"file": name})
+	a.pruneBackups()
+	a.audit("backup.create", filepath.Base(name), "")
+	writeJSON(w, map[string]any{"file": filepath.Base(name)})
+}
+
+// pruneBackups deletes all but the newest 5 backup files next to the DB.
+func (a *Admin) pruneBackups() {
+	dir := filepath.Dir(a.DBPath)
+	if a.DBPath == "" {
+		dir = "."
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	prefix := filepath.Base(a.backupPrefix())
+	var files []string
+	for _, e := range entries {
+		if !e.IsDir() && strings.HasPrefix(e.Name(), prefix) && strings.HasSuffix(e.Name(), ".db") {
+			files = append(files, e.Name())
+		}
+	}
+	sort.Strings(files) // timestamped names sort chronologically
+	for len(files) > 5 {
+		_ = os.Remove(filepath.Join(dir, files[0]))
+		files = files[1:]
+	}
+}
+
+// apiBackupDownload — stream one backup file created by apiBackup.
+func (a *Admin) apiBackupDownload(w http.ResponseWriter, r *http.Request) {
+	file := filepath.Base(r.URL.Query().Get("file"))
+	prefix := filepath.Base(a.backupPrefix())
+	if file == "" || !strings.HasPrefix(file, prefix) || !strings.HasSuffix(file, ".db") {
+		jsonError(w, http.StatusBadRequest, "invalid backup file")
+		return
+	}
+	dir := filepath.Dir(a.DBPath)
+	if a.DBPath == "" {
+		dir = "."
+	}
+	path := filepath.Join(dir, file)
+	info, err := os.Stat(path)
+	if err != nil || info.IsDir() {
+		jsonError(w, http.StatusNotFound, "backup not found")
+		return
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		jsonError(w, http.StatusInternalServerError, "open backup failed")
+		return
+	}
+	defer f.Close()
+	a.audit("backup.download", file, "")
+	w.Header().Set("Content-Disposition", `attachment; filename="`+file+`"`)
+	http.ServeContent(w, r, file, info.ModTime(), f)
+}
+
+// apiAudit — the durable admin action trail, newest first.
+func (a *Admin) apiAudit(w http.ResponseWriter, r *http.Request) {
+	limit, offset := parseLimitOffset(r, 200)
+	var total int64
+	_ = a.DB.QueryRow(`SELECT count(*) FROM "admin_audit"`).Scan(&total)
+	w.Header().Set("X-Total-Count", strconv.FormatInt(total, 10))
+	rows, err := a.DB.Query(`SELECT "ts", "op", "target", "detail" FROM "admin_audit" ORDER BY "id" DESC LIMIT ? OFFSET ?`, limit, offset)
+	if err != nil {
+		jsonError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	defer rows.Close()
+	out := []map[string]any{}
+	for rows.Next() {
+		var ts, op, target, detail string
+		if rows.Scan(&ts, &op, &target, &detail) == nil {
+			out = append(out, map[string]any{"time": ts, "op": op, "target": target, "detail": detail})
+		}
+	}
+	writeJSON(w, out)
 }

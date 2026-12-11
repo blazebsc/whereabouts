@@ -35,19 +35,19 @@ type PlanConfig struct {
 
 // Settings — everything the panel edits.
 type Settings struct {
-	EmailEnabled                 bool         `json:"emailEnabled"`
-	RegistrationOpen             bool         `json:"registrationOpen"`
-	MaintenanceMode              bool         `json:"maintenanceMode"`
-	SessionTTLDays               int          `json:"sessionTTLDays"`
-	PhotonURL                    string       `json:"photonURL"`
-	MapTilerToken                string       `json:"mapTilerToken"`
-	MaxShareHours                int          `json:"maxShareHours"`
-	HistoryUploadJitter          int          `json:"historyUploadJitter"`
-	BulkLocationAPIThreshold     int          `json:"bulkLocationApiThreshold"`
-	PlanGracePeriodFallbackSecs  int          `json:"planGracePeriodFallbackSeconds"`
-	DefaultPremiumPlan           string       `json:"defaultPremiumPlan"`
-	RequestLogLines              int          `json:"requestLogLines"`
-	Plans                        []PlanConfig `json:"plans"`
+	EmailEnabled                bool         `json:"emailEnabled"`
+	RegistrationOpen            bool         `json:"registrationOpen"`
+	MaintenanceMode             bool         `json:"maintenanceMode"`
+	SessionTTLDays              int          `json:"sessionTTLDays"`
+	PhotonURL                   string       `json:"photonURL"`
+	MapTilerToken               string       `json:"mapTilerToken"`
+	MaxShareHours               int          `json:"maxShareHours"`
+	HistoryUploadJitter         int          `json:"historyUploadJitter"`
+	BulkLocationAPIThreshold    int          `json:"bulkLocationApiThreshold"`
+	PlanGracePeriodFallbackSecs int          `json:"planGracePeriodFallbackSeconds"`
+	DefaultPremiumPlan          string       `json:"defaultPremiumPlan"`
+	RequestLogLines             int          `json:"requestLogLines"`
+	Plans                       []PlanConfig `json:"plans"`
 }
 
 // defaults — the values the server shipped with.
