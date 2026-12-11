@@ -101,7 +101,10 @@ function renderMenu(container) {
 }
 
 // SPA navigation: re-render so the active highlight follows the new page.
-document.addEventListener('page:show', () => {
+// Listens to panel:navigated (every router navigation), not page:show —
+// the latter skips first-visit fresh chunks, which left the previous
+// page highlighted.
+document.addEventListener('panel:navigated', () => {
     const container = document.getElementById('sidebar');
     if (container) renderMenu(container);
 });
@@ -209,7 +212,7 @@ function openActiveParentMenu(container) {
     });
 
     // Scroll active link into view
-    const activeLink = container.querySelector('.submenu-link.bg-primary\\/10, .menu-link a.bg-primary\\/10');
+    const activeLink = container.querySelector('.submenu-link.bg-sidebar-accent, .menu-link a.bg-sidebar-accent');
     if (activeLink) {
         setTimeout(() => {
             activeLink.scrollIntoView({ behavior: 'instant', block: 'center' });

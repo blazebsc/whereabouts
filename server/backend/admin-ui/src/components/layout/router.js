@@ -51,6 +51,11 @@ async function navigate(url, push = true) {
     cur.innerHTML = fresh.innerHTML;
     document.title = doc.title;
     if (push) history.pushState({}, '', url);
+    // URL changed (or popstate already changed it): let chrome like the
+    // sidebar re-render its active state. Fires on every navigation —
+    // unlike page:show below, which is reserved for cached-chunk revisits
+    // so freshly loaded page modules don't init twice.
+    document.dispatchEvent(new CustomEvent('panel:navigated'));
     window.scrollTo(0, 0);
 
     // Load module chunks the new page needs; only re-visit pages
