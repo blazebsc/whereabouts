@@ -35,28 +35,36 @@ type PlanConfig struct {
 
 // Settings — everything the panel edits.
 type Settings struct {
-	EmailEnabled        bool         `json:"emailEnabled"`
-	RegistrationOpen    bool         `json:"registrationOpen"`
-	MaintenanceMode     bool         `json:"maintenanceMode"`
-	SessionTTLDays      int          `json:"sessionTTLDays"`
-	PhotonURL           string       `json:"photonURL"`
-	MapTilerToken       string       `json:"mapTilerToken"`
-	MaxShareHours       int          `json:"maxShareHours"`
-	HistoryUploadJitter int          `json:"historyUploadJitter"`
-	Plans               []PlanConfig `json:"plans"`
+	EmailEnabled                 bool         `json:"emailEnabled"`
+	RegistrationOpen             bool         `json:"registrationOpen"`
+	MaintenanceMode              bool         `json:"maintenanceMode"`
+	SessionTTLDays               int          `json:"sessionTTLDays"`
+	PhotonURL                    string       `json:"photonURL"`
+	MapTilerToken                string       `json:"mapTilerToken"`
+	MaxShareHours                int          `json:"maxShareHours"`
+	HistoryUploadJitter          int          `json:"historyUploadJitter"`
+	BulkLocationAPIThreshold     int          `json:"bulkLocationApiThreshold"`
+	PlanGracePeriodFallbackSecs  int          `json:"planGracePeriodFallbackSeconds"`
+	DefaultPremiumPlan           string       `json:"defaultPremiumPlan"`
+	RequestLogLines              int          `json:"requestLogLines"`
+	Plans                        []PlanConfig `json:"plans"`
 }
 
 // defaults — the values the server shipped with.
 func defaults() Settings {
 	return Settings{
-		EmailEnabled:        true,
-		RegistrationOpen:    true,
-		MaintenanceMode:     false,
-		SessionTTLDays:      90,
-		PhotonURL:           "https://photon.komoot.io",
-		MapTilerToken:       "",
-		MaxShareHours:       72,
-		HistoryUploadJitter: 20,
+		EmailEnabled:                true,
+		RegistrationOpen:            true,
+		MaintenanceMode:             false,
+		SessionTTLDays:              90,
+		PhotonURL:                   "https://photon.komoot.io",
+		MapTilerToken:               "",
+		MaxShareHours:               72,
+		HistoryUploadJitter:         20,
+		BulkLocationAPIThreshold:    3,
+		PlanGracePeriodFallbackSecs: 43200,
+		DefaultPremiumPlan:          "free",
+		RequestLogLines:             200,
 		Plans: []PlanConfig{{
 			PlanType:                   "free",
 			GroupsLimit:                999999,
@@ -111,6 +119,18 @@ func LoadConfig(db *sql.DB) *ConfigStore {
 			if s.HistoryUploadJitter >= 0 {
 				c.val.HistoryUploadJitter = s.HistoryUploadJitter
 			}
+			if s.BulkLocationAPIThreshold > 0 {
+				c.val.BulkLocationAPIThreshold = s.BulkLocationAPIThreshold
+			}
+			if s.PlanGracePeriodFallbackSecs > 0 {
+				c.val.PlanGracePeriodFallbackSecs = s.PlanGracePeriodFallbackSecs
+			}
+			if s.DefaultPremiumPlan != "" {
+				c.val.DefaultPremiumPlan = s.DefaultPremiumPlan
+			}
+			if s.RequestLogLines > 0 {
+				c.val.RequestLogLines = s.RequestLogLines
+			}
 			if len(s.Plans) > 0 {
 				c.val.Plans = s.Plans
 			}
@@ -133,6 +153,18 @@ func (c *ConfigStore) Save(db *sql.DB, s Settings) error {
 	}
 	if s.MaxShareHours < 1 || s.MaxShareHours > 8760 {
 		return errBadConfig("maxShareHours must be 1..8760")
+	}
+	if s.BulkLocationAPIThreshold < 1 || s.BulkLocationAPIThreshold > 1000 {
+		return errBadConfig("bulkLocationApiThreshold must be 1..1000")
+	}
+	if s.PlanGracePeriodFallbackSecs < 60 || s.PlanGracePeriodFallbackSecs > 2592000 {
+		return errBadConfig("planGracePeriodFallbackSeconds must be 60..2592000")
+	}
+	if s.RequestLogLines < 10 || s.RequestLogLines > 10000 {
+		return errBadConfig("requestLogLines must be 10..10000")
+	}
+	if s.DefaultPremiumPlan == "" {
+		return errBadConfig("defaultPremiumPlan is required")
 	}
 	if len(s.Plans) == 0 {
 		return errBadConfig("at least one plan is required")

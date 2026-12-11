@@ -45,8 +45,8 @@ func main() {
 	defer db.Close()
 
 	version := "0.1.0"
-	reqLog := admin.NewRequestLog(200)
 	cfg := admin.LoadConfig(db)
+	reqLog := admin.NewRequestLog(cfg.Get().RequestLogLines)
 	panel := &admin.Admin{
 		DB:      db,
 		DBPath:  *dbPath,

@@ -217,17 +217,18 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 	if r.TLS != nil {
 		scheme = "https"
 	}
-	emailOn := true
+	cfg := admin.Settings{EmailEnabled: true, BulkLocationAPIThreshold: 3,
+		PlanGracePeriodFallbackSecs: 43200, DefaultPremiumPlan: "free"}
 	if s.Admin != nil && s.Admin.Config != nil {
-		emailOn = s.Admin.Config.Get().EmailEnabled
+		cfg = s.Admin.Config.Get()
 	}
 	OK(w, map[string]any{
 		"serverUrl":                      scheme + "://" + r.Host,
 		"projectId":                      "standalone",
-		"emailEnabled":                   emailOn,
-		"bulkLocationApiThreshold":       3,
-		"planGracePeriodFallbackSeconds": 43200,
-		"defaultPremiumPlan":             "free",
+		"emailEnabled":                   cfg.EmailEnabled,
+		"bulkLocationApiThreshold":       cfg.BulkLocationAPIThreshold,
+		"planGracePeriodFallbackSeconds": cfg.PlanGracePeriodFallbackSecs,
+		"defaultPremiumPlan":             cfg.DefaultPremiumPlan,
 		"plans":                          s.plans(),
 	})
 }
