@@ -23,7 +23,6 @@ kotlin {
             implementation(libs.kotlinx.coroutines.core)
             implementation(libs.kotlinx.coroutines.swing)
             implementation(libs.maps.maplibre.compose)
-            implementation(libs.jna)
             // MapLibre desktop needs its per-platform native runtime on the
             // classpath (FFI .so + LWJGL natives); Compose presents via
             // OpenGL on Linux. Host-based, mirrors upstream's demo app.
@@ -51,6 +50,11 @@ compose.desktop {
             packageName = "paralino-desktop"
             packageVersion = "1.0.0"
             targetFormats(org.jetbrains.compose.desktop.application.dsl.TargetFormat.Deb)
+            linux {
+                // dbus-java SASL auth needs UnixSystem (same as upstream
+                // MapLibre demo's linux block).
+                modules("jdk.security.auth")
+            }
         }
     }
 }

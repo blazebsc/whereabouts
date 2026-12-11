@@ -9,6 +9,9 @@ finish-args:
   - --socket=x11
   - --share=ipc
   - --device=dri
+  # GeoClue2 lives on the system bus; location fixes come from it
+  # directly (XDG Location portal permission also granted per-app).
+  - --talk-name=org.freedesktop.GeoClue2
 modules:
   - name: paralino-desktop
     buildsystem: simple

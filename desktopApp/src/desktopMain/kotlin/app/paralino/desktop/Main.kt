@@ -95,7 +95,8 @@ fun main() {
         System.setProperty("java.util.prefs.userRoot", "$dataHome/paralino/prefs")
     }
 
-    val serverUrl = System.getenv("PARALINO_SERVER_URL") ?: "http://127.0.0.1:8100"
+    // Production default; PARALINO_SERVER_URL overrides (local dev).
+    val serverUrl = System.getenv("PARALINO_SERVER_URL") ?: "https://wb.blake7.eu.org"
     val buildConfig = AppBuildConfig(
         prodServerConfig = ApiServerConfig(
             serverUrl = serverUrl,
@@ -138,7 +139,7 @@ fun main() {
         val ok = kotlinx.coroutines.runBlocking {
             val loc = DesktopKoin.oneTimeLocationProvider.getLastLocation(
                 app.paralino.core.provider.IOneTimeLocationProvider.RequestType.Fetch(
-                    timeoutMillis = 10_000,
+                    timeoutMillis = 30_000,
                     type = app.paralino.core.models.location.LocationPerformanceType.BALANCED,
                 ),
             )
@@ -208,7 +209,7 @@ fun main() {
                 val loc = if (sharing) {
                     DesktopKoin.oneTimeLocationProvider.getLastLocation(
                         app.paralino.core.provider.IOneTimeLocationProvider.RequestType.Fetch(
-                            timeoutMillis = 3_000,
+                            timeoutMillis = 15_000,
                             type = app.paralino.core.models.location.LocationPerformanceType.BALANCED,
                         ),
                     )
@@ -227,15 +228,6 @@ fun main() {
             // MapLibre desktop renders via an AWT presentation host tied
             // to this window (upstream demo pattern).
             val mapHost = org.maplibre.compose.desktop.rememberAwtComposeMapPresentationHost(window)
-            // Give the location portal a parent window for its
-            // permission dialog (X11 id via JNA; app runs on XWayland).
-            runCatching {
-                val x11Id = com.sun.jna.Native.getComponentID(window)
-                if (x11Id > 0) {
-                    (DesktopKoin.oneTimeLocationProvider as? app.paralino.core.provider.OneTimeLocationProviderDesktop)
-                        ?.portalWindow = org.maplibre.compose.location.XdgPortalWindow.X11(x11Id)
-                }
-            }
             org.maplibre.compose.desktop.ProvideMapPresentationHost(host = mapHost) {
                 AppTheme {
                     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colors.background) {

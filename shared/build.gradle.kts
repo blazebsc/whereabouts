@@ -89,8 +89,9 @@ kotlin {
                 implementation(libs.kotlinx.coroutines.core)
                 implementation(libs.kotlinx.coroutines.swing)
                 implementation(libs.kotlinx.serialization.json)
-                // Portal location backend (XDG Location portal via D-Bus)
-                implementation("org.maplibre.compose:location-runtime-linux:${libs.versions.mapsMapLibreCompose.get()}")
+                // GeoClue2 location over the session D-Bus
+                implementation("com.github.hypfvieh:dbus-java-core:5.2.2")
+                implementation("com.github.hypfvieh:dbus-java-transport-native-unixsocket:5.2.2")
             }
         }
     }
