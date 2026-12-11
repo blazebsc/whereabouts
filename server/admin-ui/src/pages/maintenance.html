@@ -56,7 +56,8 @@
         $('#backup').addEventListener('click', async () => {
             try {
                 const out = await api('/backup', { body: {} });
-                $('#backup-out').innerHTML = 'Written to <span class="font-mono text-xs">' + esc(out.file) + '</span>';
+                $('#backup-out').innerHTML = 'Written to <span class="font-mono text-xs">' + esc(out.file) + '</span>' +
+                    ' · <a class="text-primary hover:text-primary/80" href="/admin/api/backup/download?file=' + encodeURIComponent(out.file) + '">Download</a>';
                 window.toast?.success?.('Backup created');
             } catch (e) {
                 window.toast?.error?.('Backup failed: ' + e.message);

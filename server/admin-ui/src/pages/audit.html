@@ -1,0 +1,63 @@
+{{> start title="Audit Log" hidePageHeader=true }}
+
+<div class="p-6">
+    <!-- Heading -->
+    <div class="flex items-center justify-between mb-6">
+        <div>
+            <h1 class="text-2xl font-bold text-foreground">Audit log</h1>
+            <p class="text-sm text-muted-foreground">Durable record of destructive and configuration actions taken in this panel.</p>
+        </div>
+        <button id="refresh"
+            class="px-4 py-2 bg-primary hover:bg-primary/90 text-primary-foreground text-sm font-medium rounded-xl transition-colors">
+            Refresh
+        </button>
+    </div>
+
+    <!-- Table -->
+    <div class="bg-card border border-border rounded-xl overflow-hidden">
+        <div
+            class="grid grid-cols-12 gap-4 px-4 py-3 bg-muted/30 dark:bg-muted/10 border-b border-border text-sm font-medium text-muted-foreground">
+            <div class="col-span-2">Time (UTC)</div>
+            <div class="col-span-3">Operation</div>
+            <div class="col-span-4">Target</div>
+            <div class="col-span-3">Detail</div>
+        </div>
+        <div id="rows" class="divide-y divide-border">
+            <div class="px-4 py-3 text-sm text-muted-foreground">Loading…</div>
+        </div>
+    </div>
+</div>
+
+<script type="module">
+    import { api, $, esc, mono, fmtDate } from '/js/admin.js';
+
+    async function load() {
+        try {
+            const entries = await api('/audit');
+            $('#rows').innerHTML = entries.length
+                ? entries.map((e) => `
+                <div class="grid grid-cols-12 gap-4 px-4 py-3 items-center text-sm hover:bg-muted/30">
+                    <div class="col-span-2 text-muted-foreground">${fmtDate(e.time)}</div>
+                    <div class="col-span-3 font-medium text-foreground">${esc(e.op)}</div>
+                    <div class="col-span-4 break-all text-muted-foreground">${mono(e.target || '—')}</div>
+                    <div class="col-span-3 break-all text-muted-foreground">${esc(e.detail || '')}</div>
+                </div>`).join('')
+                : '<div class="px-4 py-3 text-sm text-muted-foreground">No audit entries yet.</div>';
+        } catch (e) {
+            $('#rows').innerHTML = `<div class="px-4 py-3 text-sm text-destructive">${esc(e.message)}</div>`;
+        }
+    }
+
+    function init() {
+        $('#refresh').addEventListener('click', load);
+        load();
+    }
+
+    // SPA re-init: only when the router lands back on THIS page.
+    document.addEventListener('page:show', (e) => {
+        if (e.detail && e.detail.path === '/admin/pages/audit.html') init();
+    });
+    init();
+</script>
+
+{{> end }}

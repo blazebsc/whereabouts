@@ -13,6 +13,12 @@
         </button>
     </div>
 
+    <!-- Search (client-side filter over the fetched page) -->
+    <div class="mb-4 max-w-md">
+        <input id="search" type="search" placeholder="Filter by email or user ID…"
+            class="w-full px-4 py-2.5 bg-card border border-border rounded-xl text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary">
+    </div>
+
     <!-- Table -->
     <div class="bg-card border border-border rounded-xl overflow-hidden">
         <div
@@ -57,12 +63,22 @@
         </div>`;
     }
 
+    let allUsers = [];
+
+    function render() {
+        const q = ($('#search')?.value || '').trim().toLowerCase();
+        const users = q
+            ? allUsers.filter((u) => (u.email || '').toLowerCase().includes(q) || (u.id || '').toLowerCase().includes(q))
+            : allUsers;
+        $('#rows').innerHTML = users.length
+            ? users.map(row).join('')
+            : `<div class="px-4 py-3 text-sm text-muted-foreground">${q ? 'No accounts match “' + esc(q) + '”.' : 'No accounts.'}</div>`;
+    }
+
     async function load() {
         try {
-            const users = await api('/users');
-            $('#rows').innerHTML = users.length
-                ? users.map(row).join('')
-                : '<div class="px-4 py-3 text-sm text-muted-foreground">No accounts.</div>';
+            allUsers = await api('/users?limit=500');
+            render();
         } catch (e) {
             $('#rows').innerHTML = `<div class="px-4 py-3 text-sm text-destructive">${esc(e.message)}</div>`;
         }
@@ -107,6 +123,7 @@
         });
 
         $('#refresh').addEventListener('click', load);
+        $('#search')?.addEventListener('input', render);
         load();
     }
 
