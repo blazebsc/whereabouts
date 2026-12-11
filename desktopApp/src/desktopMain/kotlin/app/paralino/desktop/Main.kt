@@ -43,6 +43,7 @@ object DesktopKoin : KoinComponent {
     val loggedOutVM: LoggedOutViewModel get() = get()
     fun loginVM(type: LoginScreenUiType): LoginViewModel = get { parametersOf(type) }
     val coreAppManager: app.paralino.core.CoreAppManager get() = get()
+    val deviceApiProvider: app.paralino.core.provider.IDeviceApiProvider get() = get()
     val remoteConfig: app.paralino.core.repo.base.RemoteConfigRepository get() = get()
 }
 
@@ -69,6 +70,11 @@ fun main() {
         appFlavor = AppFlavor.ANDROID_DIRECT,
     )
     ParalinoCore.init({ this }, KoinDesktop.modules(buildConfig))
+    // Like Android's AppClass: starts session/config/lifecycle jobs.
+    // Without this the remote config is never fetched and login stays
+    // in guest mode.
+    DesktopKoin.coreAppManager.onAppStart()
+    DesktopKoin.deviceApiProvider.onAppActive()
 
     // Headless drive mode for automated verification on this box:
     // PARALINO_DRIVE=signup drives the real LoginViewModel (SIGNUP)
@@ -185,6 +191,7 @@ private fun DesktopLoginForm(type: LoginScreenUiType, onSuccess: () -> Unit) {
             label = { Text("Password") },
             singleLine = true,
             isError = state.hasPasswordError,
+            visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
         )
         if (type == LoginScreenUiType.SIGNUP) {
             OutlinedTextField(
@@ -193,6 +200,7 @@ private fun DesktopLoginForm(type: LoginScreenUiType, onSuccess: () -> Unit) {
                 label = { Text("Confirm password") },
                 singleLine = true,
                 isError = state.hasPasswordConfirmError,
+                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
             )
         }
         if (state.actionLoading) {
@@ -202,6 +210,7 @@ private fun DesktopLoginForm(type: LoginScreenUiType, onSuccess: () -> Unit) {
                 Text(if (type == LoginScreenUiType.SIGNUP) "Create account" else "Log in")
             }
         }
-        state.alertDialog?.let { Text(it.toString()) }
+        state.stepInfo?.let { Text("Status: $it") }
+        state.alertDialog?.let { Text("Dialog: $it") }
     }
 }
