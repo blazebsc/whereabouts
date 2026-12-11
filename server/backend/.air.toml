@@ -1,9 +1,12 @@
 tmp_dir = "storage/framework/air"
 
 [build]
+cmd = "go build -o ./tmp/app ."
+bin = "./tmp/app"
+args_bin = ["serve", "--host=127.0.0.1", "--port=8100"]
 include_ext = ["go"]
 include_file = ["go.mod", "go.sum", ".env"]
-exclude_dir = ["bootstrap/ssr", "node_modules", "public", "resources", "storage"]
+exclude_dir = ["admin-ui", "node_modules", "public", "storage", "tmp"]
 delay = 300
 send_interrupt = true
 kill_delay = "20s"

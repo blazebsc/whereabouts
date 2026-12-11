@@ -30,9 +30,26 @@ Framework session/cache/queue drivers are set to `cookie`/`memory`/`sync`
 in `.env.example` so they never touch the shared database (the app's own
 `sessions` table has a different shape from Laravel's).
 
+## Development (`laravel dev`)
+
+With the `laravel` CLI and `air` installed (`go install github.com/air-verse/air@latest`),
+one command runs the whole loop from this directory:
+
+```sh
+laravel dev
+```
+
+It runs the `package.json` scripts: `dev:server` (`air` — rebuilds and
+restarts the Go server on `:8100` when `.go`/`.env` files change, config in
+`.air.toml`), `dev:queue` (`queue:work`; idle no-op on the sync queue), and
+`dev:vite` (the admin panel dev server on `http://localhost:8081/admin/`,
+HMR enabled, with `/admin/api|login|logout` proxied to `:8100` — see
+`admin-ui/vite.config.js`). Needs `air` on `PATH`. Emulators keep using
+`:8100` via `adb reverse tcp:8100 tcp:8100` as before.
+
 ## Commands
 
-- Run: `go run . serve --host=127.0.0.1 --port=8081`
+- Run: `go run . serve --host=127.0.0.1 --port=8081` (or no args with `SERVER_PORT` set)
 - Tests: `go test ./...`
 - Routes: `go run . route:list`
 - Preserve the wire contract exactly: clients and the panel depend on

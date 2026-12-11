@@ -1,0 +1,10 @@
+{
+  "name": "whereabouts-backend",
+  "private": true,
+  "scripts": {
+    "dev": "npm run dev:server & npm run dev:queue & npm run dev:vite & wait",
+    "dev:server": "air",
+    "dev:queue": "go run . queue:work",
+    "dev:vite": "npm --prefix admin-ui run dev"
+  }
+}

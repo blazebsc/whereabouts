@@ -147,6 +147,12 @@ export default defineConfig(({ command }) => {
             port: 8081,
             open: false,
             https: false,
+            // `laravel dev` runs the panel here against the Go backend on
+            // :8100 — proxy API/auth calls through (exact paths only, so
+            // page routes like /admin/login.html stay on Vite).
+            proxy: {
+                '^/admin/(api/.*|login|logout)$': 'http://127.0.0.1:8100',
+            },
         },
 
         build: {

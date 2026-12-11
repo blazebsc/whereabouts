@@ -18,4 +18,8 @@
 /public/hot
 /storage/framework/air
 /storage/framework/air-queue
+/tmp/
+*.db
+*.db-wal
+*.db-shm
 Thumbs.db

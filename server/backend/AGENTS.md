@@ -19,6 +19,7 @@ pre-Laravel standalone server into `internal/`.
 
 ## Commands
 
+- Dev loop: `laravel dev` (server via `air` on `:8100` with rebuild-on-save, queue worker, admin-ui Vite on `:8081` with `/admin/api|login|logout` proxied to `:8100`; needs the `laravel` CLI and `air` on PATH)
 - Run: `go run . serve --host=127.0.0.1 --port=8081` (needs `.env` in the working directory)
 - Tests: `go test ./...`
 - Vet: `go vet ./...`
