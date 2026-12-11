@@ -46,17 +46,16 @@
 			</p>
 
 			<h2 id="self-host">Self-hosting</h2>
-			<p>Five steps, roughly twenty minutes on a box with Docker:</p>
+			<p>The backend is a single standalone Go binary with an embedded SQLite database — no external backend service:</p>
 			<ol>
-				<li>Install <a href="https://appwrite.io/docs/installation">Appwrite</a>, or use their cloud</li>
-				<li>Create a project, register an Android platform with the package id <code>app.whereabouts.android</code></li>
-				<li>Run <code>backend/provision/provision.mjs</code> to create the schema</li>
-				<li>Deploy <code>backend/functions/api</code> as a Node function</li>
-				<li>Install the APK and enter the function's URL at setup</li>
+				<li>Build <code>server/</code> (<code>go build ./cmd/server</code>) or grab the release binary</li>
+				<li>Run it with an admin token (<code>-admin-token</code> or <code>ADMIN_TOKEN</code>); the schema creates itself on first boot</li>
+				<li>Put TLS in front of it and point your domain at it</li>
+				<li>Configure plans, limits and the MapTiler token in the <code>/admin</code> panel</li>
+				<li>Install the APK and enter your server URL at setup</li>
 			</ol>
 			<p>
-				The full walkthrough is in <a href="https://github.com/blazebsc/whereabouts/blob/main/SELF_HOSTING.md">SELF_HOSTING.md</a>,
-				including the optional <code>MAPTILER_TOKEN</code> variable that unlocks MapTiler styles on every connected device.
+				The full walkthrough is in <a href="https://github.com/blazebsc/whereabouts/blob/main/SELF_HOSTING.md">SELF_HOSTING.md</a>.
 			</p>
 
 			<h2 id="changes">What changed from upstream</h2>
@@ -67,7 +66,7 @@
 					<a href="https://ntfy.sh">ntfy</a> and Sunup, with a WebSocket fallback for devices without a distributor.
 				</li>
 				<li>The server URL is a first-launch setting, not a compile-time constant.</li>
-				<li>MapTiler "premium" maps are unlocked by a server env var instead of a subscription.</li>
+				<li>MapTiler "premium" maps are unlocked from the server's admin panel instead of a subscription.</li>
 				<li>Rename to Whereabouts (package <code>app.whereabouts.android</code>, iOS <code>app.whereabouts.ios</code>).</li>
 			</ul>
 

@@ -20,7 +20,7 @@
 Paralino is open source but its backend is a hosted service. Whereabouts
 makes the whole stack yours:
 
-- **Your server, your data.** One Appwrite project is the entire backend.
+- **Your server, your data.** A single standalone server binary is the entire backend.
   Location, messages, alerts — all E2E encrypted, all stored where you put it.
 - **No third-party calls.** No Sentry, no GlitchTip, no Google services, no
   analytics. Maps are MapLibre (self-hosted tiles or your MapTiler key).
@@ -80,9 +80,8 @@ Grab the APK from [Releases](https://github.com/blazebsc/whereabouts/releases/la
 
 ## Self-hosting
 
-The short version: one Appwrite project + one function. Full walkthrough,
-env vars (`MAPTILER_TOKEN`, `APP_LATEST_VERSION_CODE`, `APP_DOWNLOAD_URL`),
-and the deployment flow in **[SELF_HOSTING.md](SELF_HOSTING.md)**.
+The short version: build the Go server in `server/`, run it with an admin
+token, put TLS in front. Full walkthrough in **[SELF_HOSTING.md](SELF_HOSTING.md)**.
 
 ## Building from source
 

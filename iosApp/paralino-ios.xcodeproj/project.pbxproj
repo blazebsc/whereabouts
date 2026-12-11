@@ -11,7 +11,6 @@
 		2505E6522CBD69E70088D146 /* paralino_apple_core.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 257DCAD32CB4407700402562 /* paralino_apple_core.framework */; };
 		2507A9702B5D6E3F008E9FF0 /* PlacesScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2507A96F2B5D6E3F008E9FF0 /* PlacesScreen.swift */; };
 		2507A9722B5D704B008E9FF0 /* PlaceDetailScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2507A9712B5D704B008E9FF0 /* PlaceDetailScreen.swift */; };
-		250BB6AA2CB9391800CCAB64 /* Appwrite in Frameworks */ = {isa = PBXBuildFile; productRef = 250BB6A92CB9391800CCAB64 /* Appwrite */; };
 		250FD3832CDF9D1E000F1070 /* CrashReportingLogr.swift in Sources */ = {isa = PBXBuildFile; fileRef = 250FD3822CDF9D1A000F1070 /* CrashReportingLogr.swift */; };
 		252035C82D311D8900926962 /* PlaceAlertsSettingsScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 252035C72D311D8900926962 /* PlaceAlertsSettingsScreen.swift */; };
 		252040C92CFDF93B00793B2D /* LocationSettingsScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 252040C82CFDF93600793B2D /* LocationSettingsScreen.swift */; };
@@ -33,7 +32,6 @@
 		254EFF732CB5457800818618 /* paralino-nse.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 254EFF6B2CB5457800818618 /* paralino-nse.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		254EFF7A2CB545AB00818618 /* paralino_apple_core.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 257DCAD32CB4407700402562 /* paralino_apple_core.framework */; };
 		2556E2472ACFFC7500A1BACE /* NotificationPermissionHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2556E2462ACFFC7500A1BACE /* NotificationPermissionHandler.swift */; };
-		2558D4B32F96A6EF0027A529 /* Appwrite in Frameworks */ = {isa = PBXBuildFile; productRef = 2558D4B22F96A6EF0027A529 /* Appwrite */; };
 		25592FB02D11E370003EECCB /* AppRatingPresenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 25592FAF2D11E370003EECCB /* AppRatingPresenter.swift */; };
 		25592FB22D11EAA7003EECCB /* WelcomeOnboardingScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 25592FB12D11EAA0003EECCB /* WelcomeOnboardingScreen.swift */; };
 		255B0CA12E203D95001426C3 /* HistoryMapMarker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 255B0CA02E203D95001426C3 /* HistoryMapMarker.swift */; };
@@ -348,7 +346,7 @@
 				Provider/PushSetupProvider.swift,
 				Provider/SealedClasses.swift,
 				Provider/ValueFormatter.swift,
-				Remote/AppwriteRemoteModule.swift,
+				Remote/RemoteModule.swift,
 				Remote/DocumentsApi.swift,
 				Remote/FunctionsApi.swift,
 				Remote/RealtimeApi.swift,
@@ -420,9 +418,7 @@
 			files = (
 				257DCAEC2CB441BB00402562 /* SwiftLocation in Frameworks */,
 				257DCAE42CB441BB00402562 /* Clibsodium in Frameworks */,
-				250BB6AA2CB9391800CCAB64 /* Appwrite in Frameworks */,
 				257B6E0B2CB5717B004F5438 /* Atomics in Frameworks */,
-				2558D4B32F96A6EF0027A529 /* Appwrite in Frameworks */,
 				257DCAE62CB441BB00402562 /* Sodium in Frameworks */,
 				254729E62CB5967000172F55 /* Sentry in Frameworks */,
 			);
@@ -806,8 +802,6 @@
 				257DCAEB2CB441BB00402562 /* SwiftLocation */,
 				257B6E0A2CB5717B004F5438 /* Atomics */,
 				254729E52CB5967000172F55 /* Sentry */,
-				250BB6A92CB9391800CCAB64 /* Appwrite */,
-				2558D4B22F96A6EF0027A529 /* Appwrite */,
 			);
 			productName = "paralino-apple-core";
 			productReference = 257DCAD32CB4407700402562 /* paralino_apple_core.framework */;
@@ -906,7 +900,6 @@
 				25008E4D2BDAE84600A3BCCA /* XCRemoteSwiftPackageReference "SwiftLocation" */,
 				257B6E092CB5717B004F5438 /* XCRemoteSwiftPackageReference "swift-atomics" */,
 				2508BC132CD50FEE007919B8 /* XCRemoteSwiftPackageReference "purchases-ios-spm" */,
-				2558D4B12F96A6EF0027A529 /* XCLocalSwiftPackageReference "appwrite-apple" */,
 			);
 			productRefGroup = 25C03A6529CCE77100646364 /* Products */;
 			projectDirPath = "";
@@ -1941,12 +1934,6 @@
 		};
 /* End XCConfigurationList section */
 
-/* Begin XCLocalSwiftPackageReference section */
-		2558D4B12F96A6EF0027A529 /* XCLocalSwiftPackageReference "appwrite-apple" */ = {
-			isa = XCLocalSwiftPackageReference;
-			relativePath = "appwrite-apple";
-		};
-/* End XCLocalSwiftPackageReference section */
 
 /* Begin XCRemoteSwiftPackageReference section */
 		25008E4D2BDAE84600A3BCCA /* XCRemoteSwiftPackageReference "SwiftLocation" */ = {
@@ -1994,18 +1981,10 @@
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
-		250BB6A92CB9391800CCAB64 /* Appwrite */ = {
-			isa = XCSwiftPackageProductDependency;
-			productName = Appwrite;
-		};
 		254729E52CB5967000172F55 /* Sentry */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = 25129FEB2BBDE6B800D1A5AE /* XCRemoteSwiftPackageReference "sentry-cocoa" */;
 			productName = Sentry;
-		};
-		2558D4B22F96A6EF0027A529 /* Appwrite */ = {
-			isa = XCSwiftPackageProductDependency;
-			productName = Appwrite;
 		};
 		257B6E0A2CB5717B004F5438 /* Atomics */ = {
 			isa = XCSwiftPackageProductDependency;

@@ -48,7 +48,7 @@ class TimedShareManager(
 
     @Serializable
     data class ShareLinkData(
-        val e: String,   // Appwrite endpoint
+        val e: String,   // server endpoint
         val p: String,   // project id
         val s: String,   // share id
         val k: String    // share key (base64url)
@@ -194,7 +194,7 @@ class TimedShareManager(
     }
 
     private fun appConfigEndpoint(): String =
-        (appPrefs.selfHostServerUrl.ifBlank { "https://syd.cloud.appwrite.io" }).removeSuffix("/v1")
+        appPrefs.selfHostServerUrl.removeSuffix("/v1")
 
     private fun appConfigProject(): String = appPrefs.selfHostProjectId
 

@@ -123,11 +123,11 @@ public class CoreKoinSetup {
                     locationCacheRepo: locationCacheRepository
                 )
             },
-            remoteModule: { sessionMonitor, networkQualityMonitor, appConfig in AppwriteRemoteModule(sessionMonitor: sessionMonitor, appConfig: appConfig, networkQualityMonitor: networkQualityMonitor) },
-            documentsApi: { module, _ in DocumentsApi(remoteModule: module as! AppwriteRemoteModule) },
-            userApi: { module, _ in UserApi(remoteModule: module as! AppwriteRemoteModule) },
-            functionsApi: { module, _ in FunctionsApi(remoteModule: module as! AppwriteRemoteModule, deviceApiProvider: deviceApiProvider) },
-            realtimeApi: { module, _ in RealtimeApi(remoteModule: module as! AppwriteRemoteModule) },
+            remoteModule: { sessionMonitor, networkQualityMonitor, appConfig in RemoteModule(sessionMonitor: sessionMonitor, appConfig: appConfig, networkQualityMonitor: networkQualityMonitor) },
+            documentsApi: { module, _ in DocumentsApi(remoteModule: module as! RemoteModule) },
+            userApi: { module, _ in UserApi(remoteModule: module as! RemoteModule) },
+            functionsApi: { module, _ in FunctionsApi(remoteModule: module as! RemoteModule, deviceApiProvider: deviceApiProvider) },
+            realtimeApi: { module, _ in RealtimeApi(remoteModule: module as! RemoteModule) },
             cryptoServiceProvider: { CryptoFrameworkProvider() },
             valueFormatter: { prefs in ValueFormatter(appPrefs: prefs) },
             appUpdateManager: appUpdateManager,

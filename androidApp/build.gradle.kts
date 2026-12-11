@@ -287,7 +287,6 @@ dependencies {
     implementation(libs.nanoid)
 
     implementation(project(path = ":parasodium"))
-    implementation(project(path = ":appwrite-android"))
 
     implementation(platform(libs.okhttp.bom))
     implementation(libs.okhttp)

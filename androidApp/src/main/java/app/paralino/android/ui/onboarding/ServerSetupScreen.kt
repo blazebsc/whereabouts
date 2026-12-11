@@ -39,9 +39,9 @@ import java.util.concurrent.TimeUnit
 /**
  * Fork onboarding step: the user points the app at their own self-hosted
  * backend by entering its public URL. The backend's GET /config returns the
- * Appwrite endpoint + project id + plan config, so one URL configures
+ * endpoint + project id + plan config, so one URL configures
  * everything. On save the config is written to AppPrefs and the process
- * restarts so every client (Appwrite SDK, function calls) rewires to it.
+ * restarts so every client (API + function calls) rewires to it.
  */
 @Composable
 fun ServerSetupScreen(

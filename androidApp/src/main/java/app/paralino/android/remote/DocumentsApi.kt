@@ -1,14 +1,15 @@
-package app.paralino.android.remote.appwrite
+package app.paralino.android.remote
 
 import app.paralino.core.models.base.BackendDatabaseType
 import app.paralino.core.repo.api.BackendQuery
 import app.paralino.core.repo.api.IDocumentsApi
-import io.appwrite.Query
-import io.appwrite.models.Row
-import io.appwrite.models.RowList
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 class DocumentsApi constructor(
-    private val remoteModule: AppWriteRemoteModule
+    private val remoteModule: RemoteModule
 ) : IDocumentsApi {
 
     override suspend fun updateDocument(
@@ -18,12 +19,11 @@ class DocumentsApi constructor(
         data: Map<String, Any>
     ): Map<String, Any> {
         return remoteModule.execute {
-            tablesDB.updateRow(
-                databaseId = databaseType.id,
-                tableId = collectionId,
-                rowId = docId,
-                data = data
-            ).parseDocument()
+            requestJson(
+                method = "PATCH",
+                path = rowsPath(databaseType, collectionId, docId),
+                body = mapOf("data" to data)
+            )
         }
     }
 
@@ -33,11 +33,10 @@ class DocumentsApi constructor(
         documentId: String,
     ): Map<String, Any> {
         return remoteModule.execute {
-            tablesDB.getRow(
-                databaseId = databaseType.id,
-                tableId = collectionId,
-                rowId = documentId
-            ).parseDocument()
+            requestJson(
+                method = "GET",
+                path = rowsPath(databaseType, collectionId, documentId)
+            )
         }
     }
 
@@ -51,21 +50,21 @@ class DocumentsApi constructor(
         remoteModule.execute {
             var cursor: String = ""
             do {
-                val results = tablesDB.listRows(
-                    databaseId = databaseType.id,
-                    tableId = collectionId,
-                    total = false,
-                    queries = buildList {
-                        addAll(buildQuery(queries))
-                        add(Query.limit(pageSize))
-                        if(cursor.isNotBlank())
-                            add(Query.cursorAfter(cursor))
-                    }
+                val params = buildList {
+                    addAll(buildQuery(queries).map { "queries[]" to it.toString() })
+                    add("queries[]" to queryJson("limit", null, listOf(pageSize)))
+                    if (cursor.isNotBlank()) add("queries[]" to queryJson("cursorAfter", null, listOf(cursor)))
+                }
+                val response = requestJson(
+                    method = "GET",
+                    path = rowsPath(databaseType, collectionId),
+                    query = params
                 )
+                val rows = (response["rows"] as? List<*>)?.mapNotNull { it as? Map<String, Any> } ?: emptyList()
 
-                val shouldLoadMore = onNewValues(results.parseListOfDocuments())
-                if(shouldLoadMore && results.rows.size >= pageSize) {
-                    cursor = results.rows.lastOrNull()?.id ?: ""
+                val shouldLoadMore = onNewValues(rows)
+                if (shouldLoadMore && rows.size >= pageSize) {
+                    cursor = rows.lastOrNull()?.get("\$id") as? String ?: ""
                 } else {
                     cursor = ""
                 }
@@ -79,37 +78,49 @@ class DocumentsApi constructor(
         documentId: String,
     ) {
         remoteModule.execute {
-            tablesDB.deleteRow(
-                databaseId = databaseType.id,
-                tableId = collectionId,
-                rowId = documentId
+            requestJson(
+                method = "DELETE",
+                path = rowsPath(databaseType, collectionId, documentId)
             )
         }
     }
 
-    private fun Row<Map<String, Any>>.parseDocument(): Map<String, Any> {
-        return this.data
+    private fun rowsPath(
+        databaseType: BackendDatabaseType,
+        collectionId: String,
+        docId: String? = null
+    ): String = buildString {
+        append("/tablesdb/")
+        append(databaseType.id)
+        append("/tables/")
+        append(collectionId)
+        append("/rows")
+        if (!docId.isNullOrBlank()) {
+            append("/")
+            append(docId)
+        }
     }
 
-    private fun RowList<Map<String, Any>>.parseListOfDocuments(): List<Map<String, Any>> {
-        return this.rows.map { it.parseDocument() }
-    }
-
-    private fun buildQuery(queries: List<BackendQuery>): List<String> {
+    private fun buildQuery(queries: List<BackendQuery>): List<JsonObject> {
         return queries.map { query ->
             when (query) {
-                is BackendQuery.OR -> {
-                    Query.or(buildQuery(query.queries))
-                }
-                is BackendQuery.Equals -> {
-                    Query.equal(attribute = query.key, value = query.value)
-                }
-
-                is BackendQuery.IsNull -> Query.isNull(attribute = query.key)
-                is BackendQuery.GreaterThan -> Query.greaterThan(attribute = query.key, value = query.value)
-                is BackendQuery.UpdatedAfter -> Query.updatedAfter(value = query.value)
+                is BackendQuery.OR -> queryObject("or", null, JsonArray(buildQuery(query.queries)))
+                is BackendQuery.Equals -> queryObject("equal", query.key, JsonArray(listOf(query.value.toJsonElement())))
+                is BackendQuery.IsNull -> queryObject("isNull", query.key, null)
+                is BackendQuery.GreaterThan -> queryObject("greaterThan", query.key, JsonArray(listOf(query.value.toJsonElement())))
+                is BackendQuery.UpdatedAfter -> queryObject("greaterThan", "\$updatedAt", JsonArray(listOf(query.value.toJsonElement())))
             }
         }
     }
-}
 
+    private fun queryJson(method: String, attribute: String?, values: List<Any?>?): String =
+        queryObject(method, attribute, values?.let { JsonArray(it.map { v -> v.toJsonElement() }) }).toString()
+
+    private fun queryObject(method: String, attribute: String?, values: JsonArray?): JsonObject {
+        return buildJsonObject {
+            put("method", method)
+            if (attribute != null) put("attribute", attribute)
+            if (values != null) put("values", values)
+        }
+    }
+}

@@ -5,115 +5,82 @@ No Google, no third-party servers, no billing — everything unlimited, E2EE.
 
 ## Prerequisites
 
-- A server (VPS, home server, Raspberry Pi) with Docker
-- A domain name with DNS access
+- A server (VPS, home server, Raspberry Pi) with Go (to build) or the
+  prebuilt binary from the releases page
+- A domain name with DNS access (for TLS in front of the server)
 - Basic familiarity with the command line
 
 ## Architecture
 
 ```
 ┌──────────────┐     ┌─────────────────────────────────────────┐
-│  Whereabouts    │────▶│  Your Server                             │
+│  Whereabouts    │────▶│  Your Server                          │
 │  Android app │     │  ┌─────────────────────────────────┐    │
-│  (de-googled)│     │  │  Appwrite                        │    │
-│              │     │  │  ├── Auth (sessions, recovery)   │    │
-│  Maps:       │     │  │  ├── Database (20 collections)   │    │
-│  MapLibre    │     │  │  ├── Realtime (WebSocket)        │    │
-│              │     │  │  └── Function: api (58 routes)   │    │
-│  Push:       │     │  └─────────────────────────────────┘    │
-│  UnifiedPush │     │  ┌─────────────────────────────────┐    │
-│  (ntfy)      │     │  │  Static files (public-api)       │    │
-│  or built-in │     │  │  /config → plan + server info    │    │
+│  (de-googled)│     │  │  whereabouts-server (Go)       │    │
+│              │     │  │  ├── Accounts & sessions        │    │
+│  Maps:       │     │  │  ├── SQLite database (1 file)   │    │
+│  MapLibre    │     │  │  ├── Realtime-free sync + push  │    │
+│  Push:       │     │  │  │   notifications over REST    │    │
+│  UnifiedPush │     │  │  ├── Admin panel at /admin      │    │
+│  (ntfy)      │     │  │  └── /config → plan + server    │    │
+│  or built-in │     │  │      info                       │    │
 │  WebSocket   │     │  └─────────────────────────────────┘    │
 └──────────────┘     └─────────────────────────────────────────┘
 ```
 
-All location data is E2EE — the server stores ciphertext blobs and never
-sees plaintext locations, names, or group data.
+All location data is E2EE — the server stores ciphertext blobs in a single
+SQLite database and never sees plaintext locations, names, or group data.
 
 ## Setup
 
-### 1. Install Appwrite
-
-Follow the [official guide](https://appwrite.io/docs/installation).
-Self-hosted Appwrite has no resource limits (Cloud's free tier caps at
-1 database, 2 functions, 5 functions soft limit — self-hosted has none).
-
-### 2. Create a project
-
-In the Appwrite console, create a project. Note the project ID and endpoint.
-
-### 3. Register your app
-
-In the Appwrite console → your project → Add Platform → Android.
-Use the application ID: `app.paralino.android` (or your renamed ID).
-
-### 4. Provision the schema
+### 1. Build (or download) the server
 
 ```sh
-cd backend/provision
-APPWRITE_HOST="https://your-server/v1" \
-APPWRITE_PROJECT_ID="your-project-id" \
-APPWRITE_API_KEY="your-api-key" \
-node provision.mjs
+cd server
+go build -o whereabouts-server ./cmd/server
 ```
 
-This creates the database, collections, attributes, and indexes.
+### 2. Run it
 
-### 5. Deploy the function
-
-Package and deploy `backend/functions/api` as an Appwrite Function:
-- Runtime: Node 22
-- Entrypoint: `src/main.js`
-- Execute: `users` (logged-in users only)
-- Scopes: `databases.read`, `databases.write`, `documents.read`,
-  `documents.write`, `documentsdb.read`, `documentsdb.write`, `users.read`
-
-The function reads its Appwrite connection from injected env vars —
-no manual API key needed. The ephemeral key arrives in `x-appwrite-key`.
-
-### 6. Create an API key for the function
-
-The function needs `databases.read/write` and `users.read` scopes.
-Appwrite auto-injects a scoped ephemeral key per execution via the
-function's `scopes` config.
-
-### 7. Optional: MapTiler premium maps
-
-Set a MapTiler token as a function environment variable to unlock MapTiler
-styles (streets, outdoor, dataviz) and labeled hybrid satellite for every
-user of your server:
-
-```
-Appwrite console → Functions → api → Variables → Add variable
-  Key:   MAPTILER_TOKEN
-  Value: <your MapTiler token>
+```sh
+openssl rand -hex 32   # your admin-panel token — keep it safe
+./whereabouts-server -addr :8081 -db ./whereabouts.db -admin-token <token>
 ```
 
-Clients pick it up on their next config refresh and the "MapLibre Premium"
-provider + MapTiler styles appear in Settings → Map provider. Without the
-variable everyone gets the free OpenFreeMap styles and keyless satellite.
+Or set `ADMIN_TOKEN` in the environment instead of the flag. A ready-made
+hardened systemd unit lives at `server/deploy/whereabouts-server.service`
+(token via `/etc/default/whereabouts-server`); there is also a k3s manifest
+in the same directory.
 
-### Optional: app self-update channel
+The server creates the SQLite database and schema on first boot — there is
+no separate provisioning step.
 
-Set two variables the same way and older clients get a "new version"
-prompt on launch (downloaded through the app's built-in updater):
+### 3. Put TLS in front of it
 
-```
-  Key:   APP_LATEST_VERSION_CODE    Value: 110
-  Key:   APP_DOWNLOAD_URL           Value: https://github.com/blazebsc/whereabouts/releases/latest/download/Whereabouts-latest.apk
-```
+The binary speaks plain HTTP. Terminate TLS in front of it (Caddy, nginx,
+Traefik, …) and point your domain at the server, e.g. `https://api.example.com`
+→ `http://localhost:8081`. The app fetches `{url}/config` on first launch,
+so the public URL is all users enter.
 
-Bump `APP_LATEST_VERSION_CODE` whenever you publish a new APK. Unset = no
-prompts. Members can also check manually: Settings → General → Check for
-updates.
+### 4. Configure via the admin panel
 
-### 8. Serve the config endpoint
+Visit `https://api.example.com/admin` and unlock it with your admin token.
+From there you control, among other things:
 
-Copy `backend/public-api/config.json` to any static file server.
-It serves the unlimited plan definition and server connection info.
+- **Registration open/closed**, maintenance mode, email feature toggle
+- **Session TTL**, max share hours, history jitter
+- **Bulk location threshold**, plan grace period, default plan
+- **Plans** — limits and feature flags served to every client
+- **MapTiler token** — unlocks MapTiler styles and labeled hybrid satellite
+  for every user of your server. Without it everyone gets the free
+  OpenFreeMap styles and keyless satellite.
+- User/group/session management, timed shares, push queue, backups and
+  purges, and the live request log
 
-### 8. Set up push notifications (optional)
+Settings apply instantly (no restart), except the request-log capacity,
+which applies on the next server restart.
+
+### 5. Push notifications (optional)
 
 Install a [UnifiedPush distributor](https://unifiedpush.org/players/distributors/)
 on your device — [ntfy](https://ntfy.sh) is the most popular. The app
@@ -126,52 +93,42 @@ connection that runs as a foreground service.
 ## App setup
 
 1. Install the APK (build `directDebug` or `directReleaseLocal`)
-2. Enter your server URL (see below)
+2. Enter your server URL (e.g. `https://api.example.com`)
 3. The app fetches `/config` and self-configures
-4. Sign up, skip email verification (or configure SMTP in Appwrite)
-
-#### Which URL to enter
-
-The app fetches `GET {server-url}/config` on first launch. What that URL is
-depends on your backend:
-
-- **Self-hosted Appwrite behind your own domain/proxy** — the proxy host
-  that routes `/config` to the `api` function (e.g. `https://api.example.com`).
-- **Appwrite Cloud, no custom domain** — Cloud auto-provisions a proxy
-  domain per project: `https://<project-id>.<region>.appwrite.run`
-  (e.g. `https://6b028333001d3d145c31.syd.appwrite.run` — project id and
-  region are both visible in the console). `/config` on that host is served
-  by your function; no extra setup.
-
-To find the region: it's shown next to the project name in the Appwrite
-Console (e.g. `syd`). If `/config` returns an HTML error page, you have the
-wrong host — check for `rule_not_found` (no proxy rule for that host) vs
-`general_route_not_found` (host fine, wrong path).
+4. Sign up (email verification is optional — accounts are identified by an
+   opaque, email-derived identity; there is no SMTP dependency)
 5. Create a group, start sharing
 
 ## What's unlimited
 
-Everything. The self-hosted plan config sets all limits to 999999
+Everything. The default plan config sets all limits to 999999
 (or -1 for unlimited history). Groups, members, devices, places,
-privacy zones, history days — all unlimited.
+privacy zones, history days — all unlimited. Limits are editable per plan
+in the admin panel.
 
-## What's NOT Google
+## What's NOT Google (or anyone else)
 
-- **Maps**: MapLibre + your own MapTiler token (optional) or free style
+- **Maps**: MapLibre + your own MapTiler token (optional) or free styles
 - **Push**: UnifiedPush (ntfy, Sunup, NextPush) or built-in WebSocket
 - **Location**: native AOSP LocationManager
 - **Crypto**: parasodium (libsodium wrapper)
-- **Backend**: Appwrite (self-hosted, open source)
+- **Backend**: the standalone Go server in `server/` — no external backend
+  service involved at any point
 
 The only `com.google` artifacts in the build are code libraries
 (Tink crypto, Accompanist permissions) — no Google services.
 
 ## Wire protocol
 
-All routes use the envelope:
+The server speaks the REST contract the clients were built against:
+accounts/sessions, table-row CRUD, function executions (wrapped inner
+routes), timed shares, and history upload, all under `/v1`. Success and
+error responses use the envelope:
+
 ```json
 {"data": <payload>}          // success (2xx)
 {"data": {"type": "...", "message": "...", "code": 400}}  // error (4xx/5xx)
 ```
 
-See `backend/README.md` for the full wire protocol documentation.
+On `/v1` paths the envelope is unwrapped for the app's REST transport.
+The full route table lives in `server/internal/httpapi/server.go`.

@@ -1,4 +1,4 @@
-package app.paralino.android.remote.appwrite
+package app.paralino.android.remote
 
 import app.paralino.core.logg
 import app.paralino.core.models.raw.FunctionExecutionRaw
@@ -6,26 +6,18 @@ import app.paralino.core.provider.IDeviceApiProvider
 import app.paralino.core.repo.api.BaseFunctionsApi
 import app.paralino.core.repo.api.IFunctionsApi
 import app.paralino.core.repo.api.ServerFunction
-import io.appwrite.enums.ExecutionMethod
 import kotlinx.coroutines.delay
 import java.net.UnknownHostException
 
 class FunctionsApi constructor(
-    private val remoteModule: AppWriteRemoteModule,
+    private val remoteModule: RemoteModule,
     deviceApiProvider: IDeviceApiProvider
 ) : BaseFunctionsApi(deviceApiProvider), IFunctionsApi {
 
     override suspend fun runAsync(function: ServerFunction, data: String?): String {
         logg.d("server_function", "Call: ${function.functionId}${function.path} - (sync: false, sdk: ${function.useSdk})")
         return remoteModule.execute {
-            functions.createExecution(
-                functionId = function.functionId,
-                body = data,
-                async = true,
-                path = function.path,
-                method = ExecutionMethod.entries.first { it.value == function.method },
-                headers = mutableMapOf(clientHeader)
-            ).id
+            createExecution(function, data, async = true)["\$id"] as? String ?: ""
         }
     }
 
@@ -47,25 +39,37 @@ class FunctionsApi constructor(
         }
 
         return remoteModule.execute {
-            val execution = functions.createExecution(
-                functionId = function.functionId,
-                body = data,
-                async = false,
-                path = function.path,
-                method = ExecutionMethod.entries.first { it.value == function.method },
-                headers = mutableMapOf(clientHeader)
-            )
+            val execution = createExecution(function, data, async = false)
 
-            logg.d("server_function", "Response: ${execution.responseStatusCode} ${function.functionId}${function.path} - (sync: false, sdk: ${function.useSdk})")
+            logg.d("server_function", "Response: ${execution["responseStatusCode"]} ${function.functionId}${function.path} - (sync: false, sdk: ${function.useSdk})")
 
             FunctionExecutionRaw(
-                id = execution.id,
-                functionId = execution.resourceId,
-                status = execution.status.value,
-                statusCode = execution.responseStatusCode.toInt(),
-                response = execution.responseBody,
-                errors = execution.errors
+                id = execution["\$id"] as? String ?: "",
+                functionId = execution["resourceId"] as? String ?: function.functionId,
+                status = execution["status"] as? String ?: "completed",
+                statusCode = (execution["responseStatusCode"] as? Number)?.toInt() ?: 0,
+                response = execution["responseBody"] as? String ?: "",
+                errors = execution["errors"] as? String ?: ""
             )
         }
+    }
+
+    /** POST /functions/{id}/executions — the server unwraps this into the inner route. */
+    private suspend fun createExecution(
+        function: ServerFunction,
+        data: String?,
+        async: Boolean
+    ): Map<String, Any> {
+        return remoteModule.requestJson(
+            method = "POST",
+            path = "/functions/${function.functionId}/executions",
+            body = mapOf(
+                "body" to data,
+                "async" to async,
+                "path" to function.path,
+                "method" to function.method,
+                "headers" to mapOf(clientHeader.first to clientHeader.second)
+            )
+        )
     }
 }

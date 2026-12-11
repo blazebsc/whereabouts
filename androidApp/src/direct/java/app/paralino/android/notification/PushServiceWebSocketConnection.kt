@@ -26,9 +26,8 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
 /**
- * Heavily inspired by ntfy.sh and Appwrite:
+ * Heavily inspired by ntfy.sh:
  * https://github.com/binwiederhier/ntfy-android
- * https://github.com/appwrite/sdk-for-android
  */
 class PushServiceWebSocketConnection(
     val url: String,

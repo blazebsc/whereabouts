@@ -369,7 +369,7 @@ fun RootAppScreen(
 
 /**
  * fork: restart the process after self-host server config changes so every
- * client (Appwrite SDK, function base urls) rewires to the new server.
+ * client (API transport, function base urls) rewires to the new server.
  */
 internal fun restartApp(context: android.content.Context) {
     val intent = context.packageManager.getLaunchIntentForPackage(context.packageName)

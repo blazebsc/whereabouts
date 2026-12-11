@@ -147,7 +147,7 @@ class CryptoCore(
 
     /**
      * fork: the account identity for email-privacy mode. The real email
-     * never reaches the server — the Appwrite account is created with a
+     * never reaches the server — the account is created with a
      * deterministic opaque address derived from it (SHA-256 of the
      * normalized email). Login recomputes it from the typed email, so no
      * lookup table is needed and the server can neither read nor invert it

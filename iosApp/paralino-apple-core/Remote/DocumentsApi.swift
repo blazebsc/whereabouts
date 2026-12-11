@@ -2,43 +2,38 @@
 //  DocumentsApi.swift
 //  paralino-ios
 //
-//  Created by Zelimir on 05.04.23.
-//
 
 import Foundation
-import Appwrite
 import shared
 
 class DocumentsApi: IDocumentApiIOS {
-    
-    let remoteModule: AppwriteRemoteModule
-    
-    init(remoteModule: AppwriteRemoteModule) {
+
+    let remoteModule: RemoteModule
+
+    init(remoteModule: RemoteModule) {
         self.remoteModule = remoteModule
     }
-    
+
     func deleteDocument(databaseType: BackendDatabaseType, collectionId: String, documentId: String) async throws -> Payload<KotlinUnit> {
         await remoteModule.execute { module in
-            let _ = try await module.tablesDB.deleteRow(
-                databaseId: databaseType.id,
-                tableId: collectionId,
-                rowId: documentId
+            _ = try await module.requestJson(
+                method: "DELETE",
+                path: self.rowsPath(databaseType: databaseType, collectionId: collectionId, docId: documentId)
             )
             return KotlinUnit()
         }
     }
-    
+
     func getDocument(databaseType: BackendDatabaseType, collectionId: String, documentId: String) async throws -> Payload<NSDictionary> {
         return await remoteModule.execute { module in
-            let result = try await module.tablesDB.getRow(
-                databaseId: databaseType.id,
-                tableId: collectionId,
-                rowId: documentId
-            ).parseRow()
+            let result = try await module.requestJson(
+                method: "GET",
+                path: self.rowsPath(databaseType: databaseType, collectionId: collectionId, docId: documentId)
+            )
             return NSDictionary(dictionary: result)
         }
     }
-    
+
     func listDocuments(
         databaseType: BackendDatabaseType,
         collectionId: String,
@@ -49,24 +44,23 @@ class DocumentsApi: IDocumentApiIOS {
         await remoteModule.execute { module in
             var cursor: String = ""
             repeat {
-                var mappedQueries: [String] = []
-                
-                mappedQueries.append(contentsOf: self.buildQueries(queries: queries))
-                mappedQueries.append(Query.limit(Int(pageSize)))
+                var params: [(String, String)] = []
+                params.append(contentsOf: self.buildQueries(queries: queries).map { ("queries[]", $0) })
+                params.append(("queries[]", self.queryJson(method: "limit", attribute: nil, values: [Int(pageSize)])))
                 if !cursor.isEmpty {
-                    mappedQueries.append(Query.cursorAfter(cursor))
+                    params.append(("queries[]", self.queryJson(method: "cursorAfter", attribute: nil, values: [cursor])))
                 }
-                
-                let results = try await module.tablesDB.listRows(
-                    databaseId: databaseType.id,
-                    tableId: collectionId,
-                    queries: mappedQueries,
-                    total: false
+
+                let response = try await module.requestJson(
+                    method: "GET",
+                    path: self.rowsPath(databaseType: databaseType, collectionId: collectionId),
+                    query: params
                 )
-                
-                let shouldLoadMore = onNewValues(results.rows.map { try! $0.parseRow() }) == true
-                if shouldLoadMore && results.rows.count >= Int(pageSize) {
-                    cursor = results.rows.last?.id ?? ""
+                let rows = (response["rows"] as? [[String: Any]]) ?? []
+
+                let shouldLoadMore = onNewValues(rows) == true
+                if shouldLoadMore && rows.count >= Int(pageSize) {
+                    cursor = rows.last?["$id"] as? String ?? ""
                 } else {
                     cursor = ""
                 }
@@ -74,45 +68,54 @@ class DocumentsApi: IDocumentApiIOS {
             return KotlinUnit()
         }
     }
-    
+
     func updateDocument(databaseType: BackendDatabaseType, collectionId: String, docId: String, data: [String: Any]) async throws -> Payload<NSDictionary> {
         // Data comes from Kotlin and is not mutated after this call.
-        nonisolated(unsafe) let rowData: Any? = data
+        nonisolated(unsafe) let rowData = data
         return await remoteModule.execute { module in
-            let result = try await module.tablesDB.updateRow(
-                databaseId: databaseType.id,
-                tableId: collectionId,
-                rowId: docId,
-                data: rowData
-            ).parseRow()
+            let result = try await module.requestJson(
+                method: "PATCH",
+                path: self.rowsPath(databaseType: databaseType, collectionId: collectionId, docId: docId),
+                body: ["data": rowData]
+            )
             return NSDictionary(dictionary: result)
         }
     }
-    
+
+    private func rowsPath(databaseType: BackendDatabaseType, collectionId: String, docId: String? = nil) -> String {
+        var path = "/tablesdb/\(databaseType.id)/tables/\(collectionId)/rows"
+        if let docId, !docId.isEmpty {
+            path += "/\(docId)"
+        }
+        return path
+    }
+
     private func buildQueries(queries: [any BackendQuery]) -> [String] {
-        queries.compactMap { element in
+        queries.map { element in
             if let element = element as? shared.BackendQueryOR {
-                return Query.or(buildQueries(queries: element.queries))
+                return queryJson(method: "or", attribute: nil, values: buildQueries(queries: element.queries).map { $0 })
             } else if let element = element as? shared.BackendQueryEquals {
-                return Query.equal(element.key, value: element.value)
+                return queryJson(method: "equal", attribute: element.key, values: [element.value as Any])
             } else if let element = element as? shared.BackendQueryIsNull {
-                return Query.isNull(element.key)
+                return queryJson(method: "isNull", attribute: element.key, values: nil)
+            } else if let element = element as? shared.BackendQueryGreaterThan {
+                return queryJson(method: "greaterThan", attribute: element.key, values: [element.value as Any])
+            } else if let element = element as? shared.BackendQueryUpdatedAfter {
+                return queryJson(method: "greaterThan", attribute: "$updatedAt", values: [element.value])
             }
-            return nil
+            return queryJson(method: "isNull", attribute: nil, values: nil)
         }
     }
-}
 
-private extension Appwrite.Document {
-    func parseDocument() throws -> [String: Any]{
-        let result = try self.data.toJson()
-        return SerializationExtKt.fromJsonObjectToMapOfPrimitives(result)
-    }
-}
-
-private extension Appwrite.Row {
-    func parseRow() throws -> [String: Any]{
-        let result = try self.data.toJson()
-        return SerializationExtKt.fromJsonObjectToMapOfPrimitives(result)
+    private func queryJson(method: String, attribute: String?, values: [Any]?) -> String {
+        var object: [String: Any] = ["method": method]
+        if let attribute {
+            object["attribute"] = attribute
+        }
+        if let values {
+            object["values"] = values
+        }
+        let data = try! JSONSerialization.data(withJSONObject: object)
+        return String(data: data, encoding: .utf8) ?? "{}"
     }
 }

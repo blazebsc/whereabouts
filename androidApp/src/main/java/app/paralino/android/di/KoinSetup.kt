@@ -27,12 +27,12 @@ import app.paralino.android.provider.OneTimeLocationProvider
 import app.paralino.android.provider.PushProviderManager
 import app.paralino.android.provider.UnifiedPushManager
 import app.paralino.android.provider.ValueFormatter
-import app.paralino.android.remote.appwrite.AppWriteRemoteModule
+import app.paralino.android.remote.RemoteModule
 import app.paralino.android.safety.SafetyManager
-import app.paralino.android.remote.appwrite.DocumentsApi
-import app.paralino.android.remote.appwrite.FunctionsApi
-import app.paralino.android.remote.appwrite.RealtimeApi
-import app.paralino.android.remote.appwrite.UserApi
+import app.paralino.android.remote.DocumentsApi
+import app.paralino.android.remote.FunctionsApi
+import app.paralino.android.remote.RealtimeApi
+import app.paralino.android.remote.UserApi
 import app.paralino.android.tracking.LocationInitHandler
 import app.paralino.android.tracking.LocationServiceLauncher
 import app.paralino.android.tracking.geofence.GeofenceManager
@@ -252,7 +252,7 @@ object KoinSetup {
             )
         }
         single {
-            AppWriteRemoteModule(
+            RemoteModule(
                 app = androidApplication(),
                 appConfig = get(),
                 sessionMonitor = get(),

@@ -51,7 +51,6 @@
 -keep class app.paralino.core.crypto.** { *; }
 -keep class app.paralino.core.db.** { *; }
 -keep class app.paralino.parasodium.** { *; }
--keep class io.appwrite.** { *; }
 
 -keep class app.paralino.core.MokoResources { *; }
 -keep class app.paralino.core.MokoResources$images { *; }

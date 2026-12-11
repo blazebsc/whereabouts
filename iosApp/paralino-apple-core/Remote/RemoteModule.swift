@@ -1,21 +1,27 @@
 //
-//  AppwriteRemoteModule.swift
+//  RemoteModule.swift
 //  paralino-ios
 //
-//  Created by Zelimir on 05.04.23.
+//  URLSession transport for the self-hosted server (the fork's standalone
+//  backend, served on /v1: cookies persist in the app-group
+//  UserDefaults so main app and extensions share the session.
 //
 
 import Foundation
 import shared
-import Appwrite
-import AsyncHTTPClient
 
-class AppwriteRemoteModule: IRemoteModule {
-    
+struct HttpStatusError: Error {
+    let code: Int
+    let type: String?
+    let response: String
+}
+
+class RemoteModule: IRemoteModule {
+
     let sessionMonitor: UserSessionMonitor
     let appConfig: AppConfigRepository
     let networkQualityMonitor: NetworkQualityMonitor
-    
+
     init(
         sessionMonitor: UserSessionMonitor,
         appConfig: AppConfigRepository,
@@ -25,24 +31,123 @@ class AppwriteRemoteModule: IRemoteModule {
         self.appConfig = appConfig
         self.networkQualityMonitor = networkQualityMonitor
     }
-    
-    lazy var client: Client = {
+
+    // {serverUrl}/v1 — ApiServerConfig.endpoint already carries the prefix
+    var baseUrl: String {
+        var url = appConfig.endpoint
+        while url.hasSuffix("/") { url.removeLast() }
+        return url
+    }
+
+    private var cookieDefaults: UserDefaults {
         let systemBundleId = Bundle.main.bundleIdentifier ?? "app.whereabouts.ios"
         let bundleId = systemBundleId.starts(with: "app.whereabouts.ios.test") ? "app.whereabouts.ios.test" : "app.whereabouts.ios"
-        return Client(userDefaultsGroup: "group.\(bundleId)")
-            .setEndpoint(appConfig.endpoint)
-            .setProject(appConfig.projectId)
-            .setSelfSigned(false)
-    }()
-    
-    lazy var account: Account = { return Account(client) }()
-    lazy var tablesDB: TablesDB = { return TablesDB(client) }()
-    lazy var functions: Functions = { return Functions(client) }()
-    lazy var realtime: Realtime = { return Realtime(client) }()
-    
+        return UserDefaults(suiteName: "group.\(bundleId)") ?? .standard
+    }
+
+    private func loadCookies(for url: URL) -> [HTTPCookie] {
+        guard let host = url.host,
+              let raw = cookieDefaults.string(forKey: host), !raw.isEmpty else {
+            return []
+        }
+        return raw.split(separator: ";").compactMap { pair in
+            let parts = pair.split(separator: "=", maxSplits: 1)
+            guard parts.count == 2 else { return nil }
+            return HTTPCookie(properties: [
+                .name: parts[0].trimmingCharacters(in: .whitespaces),
+                .value: parts[1].trimmingCharacters(in: .whitespaces),
+                .domain: host,
+                .path: "/"
+            ])
+        }
+    }
+
+    private func saveCookies(from response: HTTPURLResponse, for url: URL) {
+        guard let host = url.host else { return }
+        let cookies = HTTPCookie.cookies(
+            withResponseHeaderFields: response.allHeaderFields as [AnyHashable: Any],
+            for: url
+        )
+        guard !cookies.isEmpty else { return }
+        var stored: [String: String] = [:]
+        if let raw = cookieDefaults.string(forKey: host) {
+            for pair in raw.split(separator: ";") {
+                let parts = pair.split(separator: "=", maxSplits: 1)
+                if parts.count == 2 {
+                    stored[parts[0].trimmingCharacters(in: .whitespaces)] =
+                        parts[1].trimmingCharacters(in: .whitespaces)
+                }
+            }
+        }
+        cookies.forEach { cookie in
+            if cookie.value.isEmpty {
+                stored.removeValue(forKey: cookie.name)
+            } else {
+                stored[cookie.name] = cookie.value
+            }
+        }
+        cookieDefaults.set(
+            stored.map { "\($0.key)=\($0.value)" }.joined(separator: "; "),
+            forKey: host
+        )
+    }
+
+    /// One JSON request against the server. [path] is relative to the /v1
+    /// base (e.g. "/account"). Returns the response JSON object.
+    func requestJson(
+        method: String,
+        path: String,
+        body: [String: Any]? = nil,
+        query: [(String, String)] = []
+    ) async throws -> [String: Any] {
+        var components = URLComponents(string: baseUrl + path)!
+        if !query.isEmpty {
+            components.queryItems = query.map { URLQueryItem(name: $0.0, value: $0.1) }
+        }
+        guard let url = components.url else {
+            throw HttpStatusError(code: 0, type: nil, response: "Invalid URL")
+        }
+
+        var request = URLRequest(url: url, timeoutInterval: 20)
+        request.httpMethod = method
+        request.setValue("application/json", forHTTPHeaderField: "accept")
+        let cookies = loadCookies(for: url)
+        if !cookies.isEmpty {
+            request.setValue(
+                cookies.map { "\($0.name)=\($0.value)" }.joined(separator: "; "),
+                forHTTPHeaderField: "Cookie"
+            )
+        }
+        if let body {
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        }
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse else {
+            throw HttpStatusError(code: 0, type: nil, response: "No response")
+        }
+        saveCookies(from: http, for: url)
+
+        let text = String(data: data, encoding: .utf8) ?? ""
+        guard (200..<300).contains(http.statusCode) else {
+            throw HttpStatusError(code: http.statusCode, type: parseErrorType(text), response: text)
+        }
+        if text.isEmpty { return [:] }
+        return (try JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+    }
+
+    private func parseErrorType(_ text: String) -> String? {
+        guard let data = text.data(using: .utf8),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return nil
+        }
+        return obj["type"] as? String
+    }
+
     func execute<T>(
         userApi: Bool = false,
-        action: @escaping (AppwriteRemoteModule) async throws -> T
+        action: @escaping (RemoteModule) async throws -> T
     ) async -> Payload<T> {
         let key = UUID().uuidString
         networkQualityMonitor.addEntry(key: key)
@@ -75,71 +180,45 @@ class AppwriteRemoteModule: IRemoteModule {
             }
 
             // Map and process the exception
-            let mappedError = mapError(error: error, userApi: false)
+            let mappedError = mapError(error: error, userApi: userApi)
             sessionMonitor.processNetworkError(error: mappedError)
 
             return PayloadError(exception: mappedError)
         }
     }
-    
-    func executeUserApi<T>(action: @escaping (AppwriteRemoteModule) async throws -> T) async -> Payload<T> {
+
+    func executeUserApi<T>(action: @escaping (RemoteModule) async throws -> T) async -> Payload<T> {
         return await execute(userApi: true, action: action)
     }
-    
+
     func mapError(error: Error, userApi: Bool = false) -> KotlinException {
         switch error {
-        case let error as AppwriteError: return BaseRemoteException.companion.fromCode(
-            code: KotlinInt(int: Int32(error.code!)),
-            message: error.message,
+        case let error as HttpStatusError: return BaseRemoteException.companion.fromCode(
+            code: KotlinInt(int: Int32(error.code)),
+            message: "HTTP \(error.code): \(error.response)",
             cause: nil,
             type: error.type ?? (userApi ? "general_unauthorized_scope" : nil)
         )
-        case let error as HTTPClientError where error.isTimeout:
-            return TimeoutException(message: error.description, cause: nil)
-        case let error as HTTPClientError:
-            return RemoteConnectionException(message: error.description, code: nil, cause: nil)
+        case let error as URLError where error.code == .timedOut:
+            return TimeoutException(message: error.localizedDescription, cause: nil)
+        case let error as URLError:
+            return RemoteConnectionException(message: error.localizedDescription, code: nil, cause: nil)
         default: return KotlinException(message: String(describing: error))
-        }
     }
 }
 
 extension Error {
     var isConnectionError: Bool {
-        if let httpError = self as? HTTPClientError {
-            return httpError.isConnectionFailure
-        }
         let nsError = self as NSError
         return nsError.domain == NSURLErrorDomain &&
-               (nsError.code == NSURLErrorNotConnectedToInternet || nsError.code == NSURLErrorCannotFindHost)
+               (nsError.code == NSURLErrorNotConnectedToInternet
+                || nsError.code == NSURLErrorCannotFindHost
+                || nsError.code == NSURLErrorNetworkConnectionLost
+                || nsError.code == NSURLErrorDNSLookupFailed)
     }
-    
+
     var isSocketTimeout: Bool {
-        if let httpError = self as? HTTPClientError {
-            return httpError.isTimeout
-        }
         let nsError = self as NSError
         return nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorTimedOut
-    }
-}
-
-private extension HTTPClientError {
-    var isTimeout: Bool {
-        self == .readTimeout
-            || self == .writeTimeout
-            || self == .connectTimeout
-            || self == .deadlineExceeded
-            || self == .getConnectionFromPoolTimeout
-            || self == .tlsHandshakeTimeout
-            || self == .socksHandshakeTimeout
-            || self == .httpProxyHandshakeTimeout
-    }
-
-    var isConnectionFailure: Bool {
-        self == .remoteConnectionClosed
-            || self == .cancelled
-            || self == .requestStreamCancelled
-            || self == .uncleanShutdown
-            || self == .connectTimeout
-            || self == .getConnectionFromPoolTimeout
     }
 }

@@ -2,7 +2,6 @@ rootProject.name = "Paralino"
 
 include(":androidApp")
 include(":shared")
-include(":appwrite-android")
 include(":parasodium")
 include(":core-base")
 include(":core-db")
@@ -20,7 +19,6 @@ include(":core-ui-map")
 include(":core-ui-onboarding")
 include(":core-ui-settings")
 
-project(":appwrite-android").projectDir = File("appwrite-android/library")
 project(":parasodium").projectDir = File("parasodium/parasodium")
 project(":core-base").projectDir = File("core-base")
 project(":core-db").projectDir = File("core-db")

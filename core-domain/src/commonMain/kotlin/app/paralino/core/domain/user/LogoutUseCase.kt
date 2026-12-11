@@ -86,8 +86,8 @@ class LogoutUseCase(
     }
 
     suspend fun logoutLocally() {
-        // TODO clear appwrite session cookie if still somehow present
-        // would be possible if we fork appwrite sdk
+        // the server clears the session cookie on DELETE sessions/current
+        // and the client cookie jar drops the emptied value
 
         try {
             startProcessing(key = executionKey)
