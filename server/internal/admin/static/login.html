@@ -67,8 +67,8 @@
     </div>
 
     <div id="app" class="min-h-screen">
-        <!-- Minimal header: logo + theme picker only. The panel chrome
-             (nav, sidebar, account menu) only exists for logged-in sessions. -->
+        <!-- Minimal header for unauthenticated pages: logo + theme only.
+             The panel chrome (nav, sidebar, account menu) is login-only. -->
         <header class="fixed top-0 left-0 right-0 h-16 bg-card border-b border-border z-50 flex items-center px-4 sm:px-6">
             <a href="/admin/login.html" class="flex items-center gap-2">
                 <img src="/admin/images/logo.png" alt="Paralino"
@@ -76,111 +76,114 @@
                 <span class="font-semibold text-foreground text-lg">Paralino</span>
                 <span class="text-xs text-muted-foreground border border-border rounded-full px-2 py-0.5 ml-1">admin</span>
             </a>
+            <div class="ml-auto">
+                    <!-- Theme Switcher Dropdown -->
+                    <div class="relative" id="theme-dropdown-container">
+                        <button id="theme-toggle-btn"
+                            class="w-10 h-10 flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted rounded-lg transition-colors">
+                            <i class="ri-palette-line text-xl"></i>
+                        </button>
 
-            <!-- Theme Switcher Dropdown -->
-            <div class="relative ml-auto" id="theme-dropdown-container">
-                <button id="theme-toggle-btn"
-                    class="w-10 h-10 flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted rounded-lg transition-colors">
-                    <i class="ri-palette-line text-xl"></i>
-                </button>
+                        <!-- Theme Dropdown Menu -->
+                        <div id="theme-dropdown"
+                            class="absolute right-0 top-12 w-64 bg-popover text-popover-foreground rounded-xl shadow-xl border border-border z-50 hidden overflow-hidden">
+                            <!-- Header -->
+                            <div class="p-3 border-b border-border">
+                                <h4 class="font-semibold text-sm">Theme</h4>
+                                <p class="text-xs text-muted-foreground">Customize your interface</p>
+                            </div>
 
-                <!-- Theme Dropdown Menu -->
-                <div id="theme-dropdown"
-                    class="absolute right-0 top-12 w-64 bg-popover text-popover-foreground rounded-xl shadow-xl border border-border z-50 hidden overflow-hidden">
-                    <!-- Header -->
-                    <div class="p-3 border-b border-border">
-                        <h4 class="font-semibold text-sm">Theme</h4>
-                        <p class="text-xs text-muted-foreground">Customize your interface</p>
-                    </div>
+                            <!-- Color Themes -->
+                            <div class="p-3 border-b border-border">
+                                <p class="text-xs font-medium text-muted-foreground mb-2 uppercase tracking-wide">Color
+                                </p>
+                                <div class="grid grid-cols-5 gap-2" id="theme-colors">
+                                    <button data-theme="neutral" title="Neutral"
+                                        class="theme-color-btn w-8 h-8 rounded-full bg-gray-900 ring-2 ring-offset-2 ring-transparent hover:ring-gray-400 transition-all"></button>
+                                    <button data-theme="blue" title="Blue"
+                                        class="theme-color-btn w-8 h-8 rounded-full bg-blue-500 ring-2 ring-offset-2 ring-transparent hover:ring-blue-400 transition-all"></button>
+                                    <button data-theme="green" title="Green"
+                                        class="theme-color-btn w-8 h-8 rounded-full bg-emerald-500 ring-2 ring-offset-2 ring-transparent hover:ring-emerald-400 transition-all"></button>
+                                    <button data-theme="orange" title="Orange"
+                                        class="theme-color-btn w-8 h-8 rounded-full bg-orange-500 ring-2 ring-offset-2 ring-transparent hover:ring-orange-400 transition-all"></button>
+                                    <button data-theme="yellow" title="Yellow"
+                                        class="theme-color-btn w-8 h-8 rounded-full bg-yellow-400 ring-2 ring-offset-2 ring-transparent hover:ring-yellow-400 transition-all"></button>
+                                    <button data-theme="stone" title="Stone"
+                                        class="theme-color-btn w-8 h-8 rounded-full bg-stone-500 ring-2 ring-offset-2 ring-transparent hover:ring-stone-400 transition-all"></button>
+                                    <button data-theme="slate" title="Slate"
+                                        class="theme-color-btn w-8 h-8 rounded-full bg-slate-500 ring-2 ring-offset-2 ring-transparent hover:ring-slate-400 transition-all"></button>
+                                    <button data-theme="sky" title="Sky"
+                                        class="theme-color-btn w-8 h-8 rounded-full bg-sky-500 ring-2 ring-offset-2 ring-transparent hover:ring-sky-400 transition-all"></button>
+                                    <button data-theme="azure" title="Azure"
+                                        class="theme-color-btn w-8 h-8 rounded-full bg-indigo-500 ring-2 ring-offset-2 ring-transparent hover:ring-indigo-400 transition-all"></button>
+                                    <button data-theme="rose" title="Rose"
+                                        class="theme-color-btn w-8 h-8 rounded-full bg-rose-500 ring-2 ring-offset-2 ring-transparent hover:ring-rose-400 transition-all"></button>
+                                </div>
+                            </div>
 
-                    <!-- Color Themes -->
-                    <div class="p-3 border-b border-border">
-                        <p class="text-xs font-medium text-muted-foreground mb-2 uppercase tracking-wide">Color
-                        </p>
-                        <div class="grid grid-cols-5 gap-2" id="theme-colors">
-                            <button data-theme="neutral" title="Neutral"
-                                class="theme-color-btn w-8 h-8 rounded-full bg-gray-900 ring-2 ring-offset-2 ring-transparent hover:ring-gray-400 transition-all"></button>
-                            <button data-theme="blue" title="Blue"
-                                class="theme-color-btn w-8 h-8 rounded-full bg-blue-500 ring-2 ring-offset-2 ring-transparent hover:ring-blue-400 transition-all"></button>
-                            <button data-theme="green" title="Green"
-                                class="theme-color-btn w-8 h-8 rounded-full bg-emerald-500 ring-2 ring-offset-2 ring-transparent hover:ring-emerald-400 transition-all"></button>
-                            <button data-theme="orange" title="Orange"
-                                class="theme-color-btn w-8 h-8 rounded-full bg-orange-500 ring-2 ring-offset-2 ring-transparent hover:ring-orange-400 transition-all"></button>
-                            <button data-theme="yellow" title="Yellow"
-                                class="theme-color-btn w-8 h-8 rounded-full bg-yellow-400 ring-2 ring-offset-2 ring-transparent hover:ring-yellow-400 transition-all"></button>
-                            <button data-theme="stone" title="Stone"
-                                class="theme-color-btn w-8 h-8 rounded-full bg-stone-500 ring-2 ring-offset-2 ring-transparent hover:ring-stone-400 transition-all"></button>
-                            <button data-theme="slate" title="Slate"
-                                class="theme-color-btn w-8 h-8 rounded-full bg-slate-500 ring-2 ring-offset-2 ring-transparent hover:ring-slate-400 transition-all"></button>
-                            <button data-theme="sky" title="Sky"
-                                class="theme-color-btn w-8 h-8 rounded-full bg-sky-500 ring-2 ring-offset-2 ring-transparent hover:ring-sky-400 transition-all"></button>
-                            <button data-theme="azure" title="Azure"
-                                class="theme-color-btn w-8 h-8 rounded-full bg-indigo-500 ring-2 ring-offset-2 ring-transparent hover:ring-indigo-400 transition-all"></button>
-                            <button data-theme="rose" title="Rose"
-                                class="theme-color-btn w-8 h-8 rounded-full bg-rose-500 ring-2 ring-offset-2 ring-transparent hover:ring-rose-400 transition-all"></button>
+                            <!-- Mode Toggle -->
+                            <div class="p-3">
+                                <p class="text-xs font-medium text-muted-foreground mb-2 uppercase tracking-wide">Mode
+                                </p>
+                                <div class="flex gap-2" id="theme-modes">
+                                    <button data-mode="light"
+                                        class="theme-mode-btn flex-1 flex items-center justify-center gap-2 px-3 py-2 rounded-lg border border-border text-sm font-medium text-muted-foreground hover:bg-muted transition-colors">
+                                        <i class="ri-sun-line"></i> Light
+                                    </button>
+                                    <button data-mode="dark"
+                                        class="theme-mode-btn flex-1 flex items-center justify-center gap-2 px-3 py-2 rounded-lg border border-border text-sm font-medium text-muted-foreground hover:bg-muted transition-colors">
+                                        <i class="ri-moon-line"></i> Dark
+                                    </button>
+                                </div>
+                            </div>
                         </div>
                     </div>
-
-                    <!-- Mode Toggle -->
-                    <div class="p-3">
-                        <p class="text-xs font-medium text-muted-foreground mb-2 uppercase tracking-wide">Mode
-                        </p>
-                        <div class="flex gap-2" id="theme-modes">
-                            <button data-mode="light"
-                                class="theme-mode-btn flex-1 flex items-center justify-center gap-2 px-3 py-2 rounded-lg border border-border text-sm font-medium text-muted-foreground hover:bg-muted transition-colors">
-                                <i class="ri-sun-line"></i> Light
-                            </button>
-                            <button data-mode="dark"
-                                class="theme-mode-btn flex-1 flex items-center justify-center gap-2 px-3 py-2 rounded-lg border border-border text-sm font-medium text-muted-foreground hover:bg-muted transition-colors">
-                                <i class="ri-moon-line"></i> Dark
-                            </button>
-                        </div>
-                    </div>
-                </div>
             </div>
         </header>
 
-        <!-- Login -->
         <main class="pt-16 min-h-screen">
-            <div class="min-h-[calc(100vh-4rem)] flex items-center justify-center">
-                <div class="max-w-md w-full mx-auto px-4">
 
-                    <!-- Login Card -->
-                    <div class="bg-card border border-border rounded-2xl p-8 relative overflow-hidden">
+<div class="min-h-[80vh] flex items-center justify-center">
+    <div class="max-w-md w-full mx-auto px-4">
 
-                        <!-- Background decoration -->
-                        <div class="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-primary/50 via-primary to-primary/50">
-                        </div>
-                        <div class="absolute -top-32 -right-32 w-64 h-64 bg-primary/5 rounded-full blur-3xl"></div>
+        <!-- Login Card -->
+        <div class="bg-card border border-border rounded-2xl p-8 relative overflow-hidden">
 
-                        <!-- Logo -->
-                        <div class="text-center mb-8 relative z-10">
-                            <div
-                                class="w-14 h-14 bg-gradient-to-br from-primary to-primary/80 rounded-2xl flex items-center justify-center mx-auto mb-4 shadow-lg shadow-primary/20">
-                                <i class="ri-map-pin-2-line text-3xl text-white"></i>
-                            </div>
-                            <h1 class="text-2xl font-bold text-foreground mb-1">Paralino Admin</h1>
-                            <p class="text-sm text-muted-foreground">Enter the admin token to continue</p>
-                        </div>
-
-                        <!-- Login Form -->
-                        <form id="login-form" class="space-y-4 relative z-10">
-                            <div>
-                                <label class="block text-sm font-medium text-foreground mb-1.5">Admin token</label>
-                                <input type="password" id="token" autocomplete="current-password" placeholder="••••••••••••" required
-                                    class="w-full px-4 py-2.5 bg-muted/50 border border-border rounded-xl text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary">
-                            </div>
-
-                            <p id="error" class="hidden text-sm text-destructive"></p>
-
-                            <button type="submit"
-                                class="w-full px-4 py-2.5 bg-primary hover:bg-primary/90 text-primary-foreground font-medium rounded-xl transition-colors">
-                                Unlock panel
-                            </button>
-                        </form>
-                    </div>
-                </div>
+            <!-- Background decoration -->
+            <div class="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-primary/50 via-primary to-primary/50">
             </div>
+            <div class="absolute -top-32 -right-32 w-64 h-64 bg-primary/5 rounded-full blur-3xl"></div>
+
+            <!-- Logo -->
+            <div class="text-center mb-8 relative z-10">
+                <div
+                    class="w-14 h-14 bg-gradient-to-br from-primary to-primary/80 rounded-2xl flex items-center justify-center mx-auto mb-4 shadow-lg shadow-primary/20">
+                    <i class="ri-map-pin-2-line text-3xl text-white"></i>
+                </div>
+                <h1 class="text-2xl font-bold text-foreground mb-1">Paralino Admin</h1>
+                <p class="text-sm text-muted-foreground">Enter the admin token to continue</p>
+            </div>
+
+            <!-- Login Form -->
+            <form id="login-form" class="space-y-4 relative z-10">
+                <div>
+                    <label class="block text-sm font-medium text-foreground mb-1.5">Admin token</label>
+                    <input type="password" id="token" autocomplete="current-password" placeholder="••••••••••••" required
+                        class="w-full px-4 py-2.5 bg-muted/50 border border-border rounded-xl text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary">
+                </div>
+
+                <p id="error" class="hidden text-sm text-destructive"></p>
+
+                <button type="submit"
+                    class="w-full px-4 py-2.5 bg-primary hover:bg-primary/90 text-primary-foreground font-medium rounded-xl transition-colors">
+                    Unlock panel
+                </button>
+            </form>
+        </div>
+    </div>
+</div>
+
+
         </main>
     </div>
 

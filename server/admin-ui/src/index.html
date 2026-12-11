@@ -57,7 +57,7 @@
     <div class="bg-card border border-border rounded-xl overflow-hidden">
         <div class="px-4 py-3 border-b border-border flex items-center justify-between">
             <h2 class="font-semibold text-foreground">Request log</h2>
-            <span class="text-xs text-muted-foreground">most recent 200 lines</span>
+            <span class="text-xs text-muted-foreground">recent lines (capacity in Server Config)</span>
         </div>
         <div class="max-h-96 overflow-y-auto">
             <table class="w-full text-sm">
@@ -106,6 +106,10 @@
             ['sessionTTLDays', (v) => v + ' days'],
             ['maxShareHours', (v) => v + ' h'],
             ['historyUploadJitter', (v) => v + ' %'],
+            ['bulkLocationApiThreshold', (v) => v],
+            ['planGracePeriodFallbackSeconds', (v) => v + ' s'],
+            ['defaultPremiumPlan', esc],
+            ['requestLogLines', (v) => v + ' (restart)'],
             ['photonURL', esc],
             ['mapTilerToken', (v) => v ? esc(v) : '<span class="text-muted-foreground">not set</span>'],
         ].map(([k, fmt]) => `

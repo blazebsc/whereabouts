@@ -77,11 +77,10 @@
             if (!detail.dataset.loaded) {
                 try {
                     const d = await api('/group/detail?id=' + encodeURIComponent(id));
-                    detail.innerHTML = Object.entries(d)
-                        .filter(([k]) => k !== 'id')
-                        .map(([k, list]) => `<div class="mb-2"><span class="text-muted-foreground">${esc(k)}</span>
-                            <span class="font-medium ml-1">${list.length}</span>
-                            <div class="font-mono text-xs text-muted-foreground break-all mt-0.5">${esc(list.slice(0, 5).join(', '))}${list.length > 5 ? ', …' : ''}</div></div>`)
+                    detail.innerHTML = Object.entries(d.counts || {})
+                        .map(([k, count]) => `<div class="mb-2"><span class="text-muted-foreground">${esc(k)}</span>
+                            <span class="font-medium ml-1">${count}</span>
+                            <div class="font-mono text-xs text-muted-foreground break-all mt-0.5">${esc((d.samples?.[k] || []).join(', '))}${count > 5 ? ', …' : ''}</div></div>`)
                         .join('');
                 } catch (err) {
                     detail.textContent = 'Failed to load: ' + err.message;

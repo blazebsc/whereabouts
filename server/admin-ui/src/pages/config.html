@@ -47,6 +47,30 @@
                         class="w-full px-4 py-2.5 bg-muted/50 border border-border rounded-xl text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary">
                 </div>
                 <div>
+                    <label class="block text-sm font-medium text-foreground mb-1.5">Bulk location API threshold</label>
+                    <input type="number" id="bulkLocationApiThreshold" min="1"
+                        class="w-full px-4 py-2.5 bg-muted/50 border border-border rounded-xl text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary">
+                    <p class="text-xs text-muted-foreground mt-1">Location points buffered before the app switches to bulk uploads.</p>
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-foreground mb-1.5">Plan grace period (seconds)</label>
+                    <input type="number" id="planGracePeriodFallbackSeconds" min="60"
+                        class="w-full px-4 py-2.5 bg-muted/50 border border-border rounded-xl text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary">
+                    <p class="text-xs text-muted-foreground mt-1">How long a lapsed plan keeps its features before falling back.</p>
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-foreground mb-1.5">Default plan</label>
+                    <input type="text" id="defaultPremiumPlan"
+                        class="w-full px-4 py-2.5 bg-muted/50 border border-border rounded-xl text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary">
+                    <p class="text-xs text-muted-foreground mt-1">Plan assigned to new accounts. Must match a plan below.</p>
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-foreground mb-1.5">Request log lines</label>
+                    <input type="number" id="requestLogLines" min="10"
+                        class="w-full px-4 py-2.5 bg-muted/50 border border-border rounded-xl text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary">
+                    <p class="text-xs text-muted-foreground mt-1">Overview request-log capacity. Applies on restart.</p>
+                </div>
+                <div>
                     <label class="block text-sm font-medium text-foreground mb-1.5">Photon URL (geocoding)</label>
                     <input type="text" id="photonURL"
                         class="w-full px-4 py-2.5 bg-muted/50 border border-border rounded-xl text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary">
@@ -86,8 +110,8 @@
     import { api, $, esc, fmtDate } from '/js/admin.js';
 
     const boolIds = ['emailEnabled', 'registrationOpen', 'maintenanceMode'];
-    const numIds = ['sessionTTLDays', 'maxShareHours', 'historyUploadJitter'];
-    const strIds = ['photonURL', 'mapTilerToken'];
+    const numIds = ['sessionTTLDays', 'maxShareHours', 'historyUploadJitter', 'bulkLocationApiThreshold', 'planGracePeriodFallbackSeconds', 'requestLogLines'];
+    const strIds = ['photonURL', 'mapTilerToken', 'defaultPremiumPlan'];
 
     // camelCase -> "Groups limit"
     const label = (k) => k.replace(/has([A-Z])/g, 'Has $1')
