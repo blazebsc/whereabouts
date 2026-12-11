@@ -89,6 +89,7 @@ import app.paralino.core.presentation.settings.userdevices.UserDevicesViewModel
 import app.paralino.core.presentation.share.SharingStartPresentationType
 import app.paralino.core.presentation.share.SharingStartViewModel
 import app.paralino.core.repo.LocationSharingManager
+import app.paralino.core.repo.location.IGeofenceManager
 import app.paralino.core.repo.api.IDocumentsApi
 import app.paralino.core.repo.api.IFunctionsApi
 import app.paralino.core.repo.api.IRealtimeApi
@@ -131,7 +132,7 @@ object KoinDesktop {
             factory { InfoMessagesNotificationPresenterDesktop(get()) } bind IInfoMessagesNotificationPresenter::class
             factory { SosNotificationPresenterDesktop(get()) } bind ISosNotificationPresenter::class
             single<IBillingProvider> { BillingProviderDesktop() }
-            single { GeofenceManagerDesktop() }
+            single<IGeofenceManager> { GeofenceManagerDesktop() }
             single { RemoteModuleDesktop(get(), get(), get()) }
             single<IDocumentsApi> { DocumentsApiDesktop(get()) }
             single<IUserApi> { UserApiDesktop(get()) }
