@@ -139,16 +139,25 @@ class OneTimeLocationProviderDesktop(
     locationCacheRepo: LocationCacheRepository,
 ) : IOneTimeLocationProvider(locationStatusProvider, locationCacheRepo) {
 
-    // ponytail: static coordinates on desktop (env override) — real fixes
-    // come from GeoClue/portal integration when that lands.
+    // ponytail: env coordinates on desktop + GPS-like jitter (real fixes
+    // never repeat bit-identically, and the upload filter would otherwise
+    // treat a perfectly static fix as no-change forever). Real fixes come
+    // from GeoClue/portal integration when that lands.
     override suspend fun fetchLastLocation(requestType: RequestType.Fetch): LocationUpdateDataFromDevice? {
-        val lat = System.getenv("PARALINO_LAT")?.toDoubleOrNull() ?: 64.18097463676938
-        val lng = System.getenv("PARALINO_LNG")?.toDoubleOrNull() ?: -21.87029427813266
+        val baseLat = System.getenv("PARALINO_LAT")?.toDoubleOrNull() ?: 64.18097463676938
+        val baseLng = System.getenv("PARALINO_LNG")?.toDoubleOrNull() ?: -21.87029427813266
+        val jitterMeters = 40.0
+        val random = kotlin.random.Random(System.nanoTime())
+        val lat = baseLat + (random.nextDouble() - 0.5) * 2 * jitterMeters / 111_320.0
+        val lng = baseLng + (random.nextDouble() - 0.5) * 2 * jitterMeters /
+            (111_320.0 * cos(Math.toRadians(baseLat)).coerceAtLeast(0.01))
         return LocationUpdateDataFromDevice(
             lat = lat,
             lng = lng,
-            rawHorizontalAccuracy = 25f,
-            timeUTC = nowUTC().toString(),
+            rawHorizontalAccuracy = 15f + random.nextFloat() * 25f,
+            // Shared parser is LocalDateTime.ISO (no trailing Z) — Instant
+            // format here made every fix look timeless and get discarded.
+            timeUTC = nowUTC().toLocalDateTime(TimeZone.UTC).toString(),
             speed = null,
             altitude = null,
             provider = LocationProviderType.GPS,

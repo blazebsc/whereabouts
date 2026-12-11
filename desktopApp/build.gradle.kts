@@ -22,6 +22,20 @@ kotlin {
             implementation(libs.jetbrains.compose.material)
             implementation(libs.kotlinx.coroutines.core)
             implementation(libs.kotlinx.coroutines.swing)
+            implementation(libs.maps.maplibre.compose)
+            // MapLibre desktop needs its per-platform native runtime on the
+            // classpath (FFI .so + LWJGL natives); Compose presents via
+            // OpenGL on Linux. Host-based, mirrors upstream's demo app.
+            val hostOs = System.getProperty("os.name").lowercase()
+            val hostArch = System.getProperty("os.arch").lowercase()
+            val mlSuffix = when {
+                hostOs.startsWith("linux") && hostArch in listOf("amd64", "x86_64") -> "linux-x64"
+                hostOs.startsWith("linux") -> "linux-arm64"
+                hostOs.startsWith("windows") && hostArch in listOf("amd64", "x86_64") -> "windows-x64"
+                hostOs.startsWith("windows") -> "windows-arm64"
+                else -> "macos-arm64"
+            }
+            runtimeOnly("org.maplibre.compose:maplibre-compose-runtime-vulkan-$mlSuffix:${libs.versions.mapsMapLibreCompose.get()}")
         }
     }
 
@@ -31,6 +45,7 @@ kotlin {
 compose.desktop {
     application {
         mainClass = "app.paralino.desktop.MainKt"
+        jvmArgs += "--enable-native-access=ALL-UNNAMED"
         nativeDistributions {
             packageName = "paralino-desktop"
             packageVersion = "1.0.0"

@@ -37,6 +37,8 @@ import app.paralino.core.ui.theme.AppTheme
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.get
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
+import app.paralino.core.models.data
 import org.koin.core.parameter.parametersOf
 
 object DesktopKoin : KoinComponent {
@@ -45,6 +47,17 @@ object DesktopKoin : KoinComponent {
     val coreAppManager: app.paralino.core.CoreAppManager get() = get()
     val deviceApiProvider: app.paralino.core.provider.IDeviceApiProvider get() = get()
     val remoteConfig: app.paralino.core.repo.base.RemoteConfigRepository get() = get()
+    val onboardingVM: app.paralino.core.presentation.onboarding.AccountOnboardingViewModel get() = get()
+    val mapHomeVM: app.paralino.core.presentation.map.MapHomeViewModel get() = get()
+    fun createGroupVM(groupId: String?): app.paralino.core.presentation.groups.edit.CreateGroupViewModel =
+        get { parametersOf(groupId) }
+    val userRepo: app.paralino.core.repo.user.UserRepository get() = get()
+    val registerDevice: app.paralino.core.domain.location.RegisterDeviceForSharingUseCase get() = get()
+    val locationPerformanceManager: app.paralino.core.repo.location.LocationPerformanceManager get() = get()
+    val groupLocalDataSource: app.paralino.core.repo.group.UserGroupLocalDataSource get() = get()
+    val locationUploadEngine: app.paralino.core.domain.location.LocationUploadEngine get() = get()
+    val oneTimeLocationProvider: app.paralino.core.provider.IOneTimeLocationProvider get() = get()
+    val locationSharingManager: app.paralino.core.repo.LocationSharingManager get() = get()
 }
 
 fun main() {
@@ -83,12 +96,95 @@ fun main() {
         val ok = runDriveSignup()
         kotlin.system.exitProcess(if (ok) 0 else 1)
     }
+    if (System.getenv("PARALINO_DRIVE") == "creategroup") {
+        val ok = runDriveCreateGroup()
+        kotlin.system.exitProcess(if (ok) 0 else 1)
+    }
+    if (System.getenv("PARALINO_DRIVE") == "mapstate") {
+        val ok = kotlinx.coroutines.runBlocking {
+            val vm = DesktopKoin.mapHomeVM
+            vm.onEvent(app.paralino.core.presentation.map.MapHomeScreenUiEvent.UiLifecycleChange(active = true))
+            vm.onEvent(
+                app.paralino.core.presentation.map.MapHomeScreenUiEvent.SwitchViewSource(
+                    app.paralino.core.presentation.map.MapScreenViewSourceType.DefaultGroupOrSpace(null),
+                ),
+            )
+            repeat(6) { i ->
+                kotlinx.coroutines.delay(10_000)
+                val s = vm.uiState.value
+                println("DRIVE-MAPSTATE t=${(i + 1) * 10}s class=${s::class.simpleName} group=${s.selectedGroupId} personal=${s.isPersonalSpace}")
+            }
+            val state = vm.uiState.value
+            println("DRIVE-MAPSTATE class=${state::class.simpleName} group=${state.selectedGroupId} personal=${state.isPersonalSpace} sheetEnabled=${state.isSheetEnabled}")
+            val group = kotlinx.coroutines.withTimeoutOrNull(10_000) {
+                DesktopKoin.groupLocalDataSource.getGroupWithMembers("gb747cde8e404b3c277459950d0ca5fdc").first { it != null }
+            }
+            println("DRIVE-MAPSTATE localGroup members=${group?.members?.size}")
+            group?.members?.forEach { member ->
+                println("DRIVE-MAPSTATE localMember name=${member.member.name} locations=${member.locations.size}")
+                member.locations.forEach { loc ->
+                    println("DRIVE-MAPSTATE localLocation id=${loc.id} data=${loc.locationData} deviceData=${loc.deviceData}")
+                }
+            }
+            (state as? app.paralino.core.presentation.map.MapHomeScreenState.Ready)?.let { ready ->
+                println("DRIVE-MAPSTATE groupName=${ready.groupOrSpaceName} members=${ready.allMembersOrDevices.size} markers=${ready.markers.size} errors=${ready.errors}")
+                ready.markers.forEach { m ->
+                    println("DRIVE-MAPSTATE marker id=${m.markerId} type=${m.pinType} lat=${m.lat} lng=${m.lng} hidden=${m.hidden} active=${m.active} acc=${m.accuracy}")
+                }
+                ready.allMembersOrDevices.forEach { println("DRIVE-MAPSTATE member key=${it.keyId} name=${it.memberState.name}") }
+            }
+            true
+        }
+        kotlin.system.exitProcess(if (ok) 0 else 1)
+    }
+    if (System.getenv("PARALINO_DRIVE") == "share") {
+        val groupId = System.getenv("DRV_GROUP_ID") ?: ""
+        val ok = kotlinx.coroutines.runBlocking {
+            runCatching { startDesktopSharing(groupId) }
+                .onFailure { println("DRIVE-SHARE FAILED $it") }
+                .isSuccess
+                .also { if (it) println("DRIVE-SHARE OK group=$groupId") }
+        }
+        kotlin.system.exitProcess(if (ok) 0 else 1)
+    }
+
+    // Desktop has no OS location service pushing fixes (Android's
+    // LocationService does): poll the one-time provider and feed the
+    // shared upload engine, which applies the common filtering.
+    // ponytail: fixed 30s feed; tie to LocationPerformanceType when
+    // GeoClue lands.
+    kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO + kotlinx.coroutines.SupervisorJob()).launch {
+        kotlinx.coroutines.delay(5_000)
+        while (true) {
+            runCatching {
+                val sharing = DesktopKoin.locationSharingManager.isSharingActiveMaybe()
+                val loc = if (sharing) {
+                    DesktopKoin.oneTimeLocationProvider.getLastLocation(
+                        app.paralino.core.provider.IOneTimeLocationProvider.RequestType.Fetch(
+                            timeoutMillis = 3_000,
+                            type = app.paralino.core.models.location.LocationPerformanceType.BALANCED,
+                        ),
+                    )
+                } else {
+                    null
+                }
+                println("DESKTOP feed sharing=$sharing loc=${loc?.lat},${loc?.lng}")
+                loc?.let { DesktopKoin.locationUploadEngine.registerNewLocation(it) }
+            }.onFailure { println("DESKTOP location feed failed: $it") }
+            kotlinx.coroutines.delay(30_000)
+        }
+    }
 
     application {
         Window(onCloseRequest = ::exitApplication, title = "Paralino") {
-            AppTheme {
-                Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colors.background) {
-                    DesktopRoot()
+            // MapLibre desktop renders via an AWT presentation host tied
+            // to this window (upstream demo pattern).
+            val mapHost = org.maplibre.compose.desktop.rememberAwtComposeMapPresentationHost(window)
+            org.maplibre.compose.desktop.ProvideMapPresentationHost(host = mapHost) {
+                AppTheme {
+                    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colors.background) {
+                        DesktopRoot()
+                    }
                 }
             }
         }
@@ -133,6 +229,72 @@ private fun runDriveSignup(): Boolean = kotlinx.coroutines.runBlocking {
     }
 }
 
+private fun runDriveCreateGroup(): Boolean = kotlinx.coroutines.runBlocking {
+    val groupName = System.getenv("DRV_GROUP") ?: "Desktop Test Group"
+    val onboardingVM = DesktopKoin.onboardingVM
+    fun onboardingStep(event: app.paralino.core.presentation.onboarding.AccountOnboardingUiEvent) {
+        onboardingVM.onEvent(
+            app.paralino.core.presentation.onboarding.AccountOnboardingScreenUiEvent.OnboardingStep(event),
+        )
+    }
+
+    // Wait for the VM to compute its first step (needs local user/groups).
+    val firstState = kotlinx.coroutines.withTimeoutOrNull(20_000) {
+        onboardingVM.uiState.first { it is app.paralino.core.models.Resource.Ready }
+    } ?: return@runBlocking false.also { println("DRIVE-CREATEGROUP FAILED no onboarding state") }
+    println("DRIVE-CREATEGROUP step=${firstState.data?.onboardingStep}")
+
+    onboardingStep(app.paralino.core.presentation.onboarding.AccountOnboardingUiEvent.ConfirmOnboarding)
+    kotlinx.coroutines.delay(500)
+    onboardingStep(app.paralino.core.presentation.onboarding.AccountOnboardingUiEvent.SelectCreateGroup)
+    kotlinx.coroutines.delay(500)
+
+    val createRequested = kotlinx.coroutines.CompletableDeferred<Unit>()
+    val collectJob = launch {
+        onboardingVM.events.collect { event ->
+            if (event is app.paralino.core.presentation.onboarding.AccountOnboardingScreenEvent.OpenGroupCreate) {
+                createRequested.complete(Unit)
+            }
+        }
+    }
+    onboardingStep(app.paralino.core.presentation.onboarding.AccountOnboardingUiEvent.ConfirmOnboarding)
+    try {
+        kotlinx.coroutines.withTimeoutOrNull(15_000) { createRequested.await() }
+            ?: println("DRIVE-CREATEGROUP warn: no OpenGroupCreate event, continuing anyway")
+    } finally {
+        collectJob.cancel()
+    }
+
+    val vm = DesktopKoin.createGroupVM(null)
+    kotlinx.coroutines.withTimeoutOrNull(20_000) {
+        vm.uiState.first { it is app.paralino.core.models.Payload.Success }
+    }
+    vm.onEvent(
+        app.paralino.core.presentation.groups.edit.CreateGroupScreenUiEvent.OnGroupNameChange(groupName),
+    )
+    val created = kotlinx.coroutines.CompletableDeferred<String>()
+    val groupJob = launch {
+        vm.events.collect { event ->
+            if (event is app.paralino.core.presentation.groups.edit.CreateGroupScreenEvent.GroupUpdated) {
+                created.complete(event.groupId)
+            }
+        }
+    }
+    vm.onEvent(app.paralino.core.presentation.groups.edit.CreateGroupScreenUiEvent.CreateGroup)
+    try {
+        val groupId = kotlinx.coroutines.withTimeout(60_000) { created.await() }
+        runCatching { startDesktopSharing(groupId) }
+            .onFailure { println("DRIVE-CREATEGROUP sharing start failed: $it") }
+        println("DRIVE-CREATEGROUP OK name=$groupName id=$groupId state=${vm.uiState.value}")
+        true
+    } catch (e: Exception) {
+        println("DRIVE-CREATEGROUP FAILED state=${vm.uiState.value} cause=$e")
+        false
+    } finally {
+        groupJob.cancel()
+    }
+}
+
 private sealed interface Screen {
     data object Welcome : Screen
     data class Login(val type: LoginScreenUiType) : Screen
@@ -142,6 +304,17 @@ private sealed interface Screen {
 @Composable
 private fun DesktopRoot() {
     var screen by remember { mutableStateOf<Screen>(Screen.Welcome) }
+
+    // Restore a persisted session (cookie jar survives restarts) instead
+    // of forcing Welcome -> Login on every launch.
+    LaunchedEffect(Unit) {
+        val restored = kotlinx.coroutines.withTimeoutOrNull(3_000) {
+            DesktopKoin.userRepo.localUser.first {
+                it is app.paralino.core.models.Resource.Ready && it.data?.data != null
+            }
+        }
+        if (restored != null) screen = Screen.SignedIn
+    }
     when (val current = screen) {
         Screen.Welcome -> WelcomeScreen(
             vm = DesktopKoin.loggedOutVM,
@@ -155,10 +328,7 @@ private fun DesktopRoot() {
             onSuccess = { screen = Screen.SignedIn },
         )
 
-        Screen.SignedIn -> Column(modifier = Modifier.padding(24.dp)) {
-            Text("Signed in", style = MaterialTheme.typography.h5)
-            Text("Map and sharing screens are the next slice.")
-        }
+        Screen.SignedIn -> DesktopHome()
     }
 }
 
