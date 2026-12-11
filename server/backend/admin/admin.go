@@ -770,17 +770,28 @@ func (a *Admin) backupPrefix() string {
 	return "backup-"
 }
 
-// apiBackup — VACUUM INTO next to the DB, keeping the newest 5 backups.
-func (a *Admin) apiBackup(w http.ResponseWriter, r *http.Request) {
+// Backup writes a VACUUM INTO snapshot next to the DB, prunes to the
+// newest 5 backups, and audits the creation. Shared by the admin API
+// handler and the nightly scheduled task.
+func (a *Admin) Backup() (string, error) {
 	name := a.backupPrefix() + time.Now().UTC().Format("20060102-150405") + ".db"
 	quoted := strings.ReplaceAll(name, "'", "''")
 	if _, err := a.DB.Exec(`VACUUM INTO '` + quoted + `'`); err != nil {
-		jsonError(w, http.StatusInternalServerError, err.Error())
-		return
+		return "", err
 	}
 	a.pruneBackups()
 	a.audit("backup.create", filepath.Base(name), "")
-	writeJSON(w, map[string]any{"file": filepath.Base(name)})
+	return filepath.Base(name), nil
+}
+
+// apiBackup — VACUUM INTO next to the DB, keeping the newest 5 backups.
+func (a *Admin) apiBackup(w http.ResponseWriter, r *http.Request) {
+	file, err := a.Backup()
+	if err != nil {
+		jsonError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, map[string]any{"file": file})
 }
 
 // pruneBackups deletes all but the newest 5 backup files next to the DB.

@@ -76,6 +76,20 @@ func (s *SessionStore) RevokeAll(userID string) {
 	_, _ = s.DB.Exec("DELETE FROM \"sessions\" WHERE \"userId\" = ?", userID)
 }
 
+// PruneExpired deletes sessions past their expiry. Resolve already
+// rejects (and lazily deletes) expired sessions; this sweep keeps the
+// table bounded for users who never return. Expiry is stored RFC3339
+// text, so the comparison is lexicographic — with mixed UTC offsets
+// it may prune a run late, never early.
+func (s *SessionStore) PruneExpired(now time.Time) (int64, error) {
+	res, err := s.DB.Exec(`DELETE FROM "sessions" WHERE "expiry" < ?`,
+		now.UTC().Format(time.RFC3339))
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}
+
 // VerifyLoginKey checks a client-supplied loginKey against the stored hash.
 // PHC format: $argon2id$v=<ver>$m=<KB>,t=<passes>,p=<lanes>$<salt-b64>$<hash-b64>
 // (split by "$" gives 6 parts -- the leading empty + 5 segments)

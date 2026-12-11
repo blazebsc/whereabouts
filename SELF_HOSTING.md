@@ -63,6 +63,19 @@ directory) when unset. A ready-made hardened systemd unit lives at
 `/etc/default/whereabouts-server`), a k3s manifest in the same directory,
 and a `Dockerfile` at `server/Dockerfile` (build context `server/backend/`).
 
+### Scheduled maintenance
+
+The binary schedules nightly housekeeping itself — a 03:00 UTC database
+backup (next to the DB file, newest 5 kept) and daily pruning of expired
+sessions and week-old push notifications (definitions in
+`server/backend/commands/schedule.go`, inspect with `schedule:list`). To
+run it in production, add one cron entry that invokes the scheduler every
+minute from the directory containing `.env`:
+
+```cron
+* * * * * cd /path/to/server/backend && ./whereabouts-server schedule:run >> /dev/null 2>&1
+```
+
 ### Admin panel source
 
 The panel UI source lives in `server/backend/admin-ui/`; rebuild the
