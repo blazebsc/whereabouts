@@ -45,7 +45,7 @@ class AppRatingManager(
 
             else -> {
                 when (deviceApiProvider.deviceType) {
-                    DeviceType.Android -> {
+                    DeviceType.Android, DeviceType.Desktop -> {
                         appPrefs.lastShowedAppRatingDialogAppVersion < 101
                     }
 

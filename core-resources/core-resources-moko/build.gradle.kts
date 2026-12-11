@@ -1,3 +1,4 @@
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     alias(libs.plugins.kotlin.multiplatform)
@@ -15,12 +16,16 @@ kotlin {
 
     listOf(
         iosArm64(),
-        iosSimulatorArm64(),
+        iosSimulatorArm64()
     ).forEach {
         it.binaries.framework {
             baseName = "moko"
             isStatic = true
         }
+    }
+
+    jvm("desktop") {
+        compilerOptions.jvmTarget = JvmTarget.JVM_21
     }
 
     sourceSets {

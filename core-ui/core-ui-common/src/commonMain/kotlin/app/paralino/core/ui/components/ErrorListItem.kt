@@ -152,7 +152,7 @@ val ConditionErrorType.icon: Painter
         ConditionErrorType.GuestAccount -> CoreAppIcons.Incognito
         ConditionErrorType.NewAppUpdate -> CoreAppIcons.DownloadArrow
         ConditionErrorType.UnrestrictedBackgroundAccess -> when (DeviceType.current) {
-            DeviceType.Android -> CoreAppIcons.BatteryFull
+            DeviceType.Android, DeviceType.Desktop -> CoreAppIcons.BatteryFull
             DeviceType.iOS -> CoreAppIcons.PhonelinkSetup
         }
         is ConditionErrorType.PushNotificationService -> CoreAppIcons.NotificationsOff

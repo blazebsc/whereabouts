@@ -99,7 +99,7 @@ fun MapHomeScreenElements(
     bottomCards: @Composable BoxScope.(sheetPeekHeight: Dp) -> Unit
 ) {
     val minBottomValue = when (DeviceType.current) {
-        DeviceType.Android -> screenPaddingValues.calculateBottomPadding()
+        DeviceType.Android, DeviceType.Desktop -> screenPaddingValues.calculateBottomPadding()
         DeviceType.iOS -> {
             if (isSheetHidden) screenPaddingValues.calculateBottomPadding() else 0.dp
         }
@@ -263,7 +263,7 @@ fun MapHomeScreenElements(
 //                    )
                         .align(
                             when (state.deviceType) {
-                                DeviceType.Android -> Alignment.End
+                                DeviceType.Android, DeviceType.Desktop -> Alignment.End
                                 DeviceType.iOS -> Alignment.Start
                             }
                         )
@@ -420,7 +420,7 @@ fun BoxScope.MapHomeElementMainCards(
                 Column (
                     modifier = Modifier.padding(
                         bottom = when (DeviceType.current) {
-                            DeviceType.Android -> 8.dp
+                            DeviceType.Android, DeviceType.Desktop -> 8.dp
                             DeviceType.iOS -> {
                                 if (screenPaddingValues.calculateBottomPadding().value == 0f) {
                                     8.dp

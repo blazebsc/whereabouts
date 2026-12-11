@@ -11,6 +11,10 @@ sealed interface DeviceType {
         override val key: String get() = "ios"
     }
 
+    data object Desktop: DeviceType {
+        override val key: String get() = "desktop"
+    }
+
     // KEEP empty so extensions on companion can work
     companion object {
 

@@ -69,7 +69,7 @@ fun MapMarkerContent(
                 modifier = Modifier
                     .size(
                         pinSize * when (DeviceType.current) {
-                            DeviceType.Android -> 0.8f
+                            DeviceType.Android, DeviceType.Desktop -> 0.8f
                             DeviceType.iOS -> 0.7f
                         }
                     )

@@ -560,47 +560,47 @@ class SwipeableSheetState internal constructor(
 
     companion object {
         val sheetHorizontalCollapsedPadding = when (DeviceType.current) {
-            DeviceType.Android -> 10.dp
+            DeviceType.Android, DeviceType.Desktop -> 10.dp
             DeviceType.iOS -> 16.dp
         }
         val sheetHorizontalHalfExpandedPadding = when (DeviceType.current) {
-            DeviceType.Android -> 6.dp
+            DeviceType.Android, DeviceType.Desktop -> 6.dp
             DeviceType.iOS -> 6.dp
         }
         val sheetBottomCollapsedPadding = when (DeviceType.current) {
-            DeviceType.Android -> 10.dp
+            DeviceType.Android, DeviceType.Desktop -> 10.dp
             DeviceType.iOS -> 14.dp
         }
         val sheetBottomCollapsedMinimizedPadding = when (DeviceType.current) {
-            DeviceType.Android -> 0.dp
+            DeviceType.Android, DeviceType.Desktop -> 0.dp
             DeviceType.iOS -> 20.dp
         }
         val sheetHorizontalCollapsedMinimizedPadding = when (DeviceType.current) {
-            DeviceType.Android -> 0.dp
+            DeviceType.Android, DeviceType.Desktop -> 0.dp
             DeviceType.iOS -> 12.dp
         }
         val sheetBottomHalfExpandedPadding = when (DeviceType.current) {
-            DeviceType.Android -> 6.dp
+            DeviceType.Android, DeviceType.Desktop -> 6.dp
             DeviceType.iOS -> 6.dp
         }
         
         // Top corner radius values
         val topCornerCollapsed = when (DeviceType.current) {
-            DeviceType.Android -> 50.dp
+            DeviceType.Android, DeviceType.Desktop -> 50.dp
             DeviceType.iOS -> 50.dp
         }
         val topCornerHalfExpanded = when (DeviceType.current) {
-            DeviceType.Android -> 40.dp
+            DeviceType.Android, DeviceType.Desktop -> 40.dp
             DeviceType.iOS -> 40.dp
         }
         val topCornerExpanded = when (DeviceType.current) {
-            DeviceType.Android -> 25.dp
+            DeviceType.Android, DeviceType.Desktop -> 25.dp
             DeviceType.iOS -> 25.dp
         }
         
         // Bottom corner radius values
         val bottomCornerCollapsed = when (DeviceType.current) {
-            DeviceType.Android -> 50.dp
+            DeviceType.Android, DeviceType.Desktop -> 50.dp
             DeviceType.iOS -> 50.dp
         }
 //        val bottomCornerHalfExpanded = when (DeviceType.current) {
@@ -608,7 +608,7 @@ class SwipeableSheetState internal constructor(
 //            DeviceType.iOS -> 57.dp
 //        }
         val bottomCornerExpanded = when (DeviceType.current) {
-            DeviceType.Android -> 0.dp
+            DeviceType.Android, DeviceType.Desktop -> 0.dp
             DeviceType.iOS -> 0.dp
         }
     }

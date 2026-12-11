@@ -131,7 +131,7 @@ class MapEventHandler(
                     DeviceType.Android -> {
                         eventChannel.trySend(MapHomeScreenEvent.OpenMapProviderSettings)
                     }
-                    DeviceType.iOS -> {}
+                    DeviceType.iOS, DeviceType.Desktop -> {}
                 }
             }
 

@@ -776,7 +776,7 @@ class PlacesActivityProcessor(
                             }
                         }
 
-                        DeviceType.iOS -> {
+                        DeviceType.iOS, DeviceType.Desktop -> {
                             locationAccuracy / 2
                         }
                     }

@@ -43,7 +43,7 @@ sealed class MapHomeScreenState {
     val deviceType: DeviceType = DeviceType.current
     val hasSatelliteMode: Boolean get() = when (deviceType) {
         DeviceType.Android -> androidMapSDKProvider?.hasSatelliteMaps != false
-        DeviceType.iOS -> true
+        DeviceType.iOS, DeviceType.Desktop -> true
     }
     val isSatelliteModeActive: Boolean get() = if (hasSatelliteMode) isSatelliteModeEnabled else false
 

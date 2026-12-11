@@ -123,11 +123,11 @@ class LocationSettingsViewModel(
             balancedSettings = LocationSettingsBalanced(
                 useHighPerformanceLocation = appPrefs.locationSettingsBalancedHighAccuracy,
                 showLocationIndicator = when (DeviceType.current) {
-                    DeviceType.Android -> null
+                    DeviceType.Android, DeviceType.Desktop -> null
                     DeviceType.iOS -> appPrefs.locationSettingsShowIndicatorIOS
                 },
                 pausesLocationAutomatically = when (DeviceType.current) {
-                    DeviceType.Android -> null
+                    DeviceType.Android, DeviceType.Desktop -> null
                     DeviceType.iOS -> appPrefs.locationSettingsAutoPauseIOS
                 },
                 items = listOf(

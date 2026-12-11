@@ -1,5 +1,10 @@
 package app.paralino.core.presentation.map
 
+import kotlin.math.PI
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.sqrt
 import app.paralino.core.resources.moko.*
 import app.paralino.core.db.AppPrefs
 import app.paralino.core.domain.privacyzone.nameOrDefault
@@ -726,16 +731,12 @@ class MapStateMapper(
         val theirs = location.locationData.data ?: return null
         if (location.groupOrSpaceId.isPersonalSpace) return null
 
-        val results = FloatArray(1)
-        android.location.Location.distanceBetween(
-            my.lat, my.lng, theirs.lat, theirs.lng, results
-        )
-        val meters = results.first()
+        val meters = haversineMeters(my.lat, my.lng, theirs.lat, theirs.lng)
         if (meters < 50) return null // it's you-are-here distance, not interesting
 
         val distanceKm = meters / 1000.0
         val distanceText = if (distanceKm < 10) {
-            String.format(java.util.Locale.US, "%.1f km", distanceKm)
+            "%.1f km".format(distanceKm)
         } else {
             "${distanceKm.toInt()} km"
         }
@@ -745,5 +746,14 @@ class MapStateMapper(
         val etaText = if (minutes < 60) "$minutes min" else "${minutes / 60} h ${minutes % 60} min"
 
         return "≈ $etaText · $distanceText"
+    }
+
+    private fun haversineMeters(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
+        val toRad = PI / 180.0
+        val dLat = (lat2 - lat1) * toRad
+        val dLon = (lon2 - lon1) * toRad
+        val a = sin(dLat / 2) * sin(dLat / 2) +
+            cos(lat1 * toRad) * cos(lat2 * toRad) * sin(dLon / 2) * sin(dLon / 2)
+        return 6_371_000.0 * 2 * atan2(sqrt(a), sqrt(1 - a))
     }
 }

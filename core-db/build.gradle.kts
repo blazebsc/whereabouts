@@ -22,6 +22,9 @@ kotlin {
 
     iosArm64()
     iosSimulatorArm64()
+    jvm("desktop") {
+        compilerOptions.jvmTarget = JvmTarget.JVM_21
+    }
 
     applyDefaultHierarchyTemplate()
 
@@ -52,6 +55,7 @@ kotlin {
 }
 
 dependencies {
+    add("kspDesktop", libs.androidx.room3.compiler)
     add("kspAndroid", libs.androidx.room3.compiler)
     add("kspIosSimulatorArm64", libs.androidx.room3.compiler)
     add("kspIosArm64", libs.androidx.room3.compiler)

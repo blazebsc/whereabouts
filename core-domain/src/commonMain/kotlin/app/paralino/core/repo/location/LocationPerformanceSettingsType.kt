@@ -144,7 +144,7 @@ sealed interface LocationPerformanceSettingsType {
             override val updateInterval: Duration = 3.minutes
             override val minUpdateInterval: Duration = 1.minutes
             override val minUpdateDistanceMeters: Int get() = when (DeviceType.current) {
-                DeviceType.Android -> 20
+                DeviceType.Android, DeviceType.Desktop -> 20
                 DeviceType.iOS -> 0
             }
             override val isPremiumFeature: Boolean = true

@@ -171,7 +171,7 @@ class SettingsViewModel(
                             userPlan = userPlans.highestValidPlanConfig,
                             showUpgradeBanner = !userPlans.highestValidPlanConfig.isPremium && !premiumStatusManager.highestGroupPlan(remoteConfig).isPremium,
                             appReviewUrl = when (deviceApiProvider.deviceType) {
-                                DeviceType.Android -> BackendResourceIDs.storeUrlGooglePlay
+                                DeviceType.Android, DeviceType.Desktop -> BackendResourceIDs.storeUrlGooglePlay
                                 DeviceType.iOS -> BackendResourceIDs.storeUrlDeeplinkAppleAppStoreReview
                             },
                             isAppReviewExpanded = previousState?.isAppReviewExpanded ?: false,

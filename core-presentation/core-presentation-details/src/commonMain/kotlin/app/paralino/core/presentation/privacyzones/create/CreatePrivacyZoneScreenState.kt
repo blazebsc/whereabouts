@@ -60,14 +60,14 @@ data class CreatePrivacyZoneScreenState constructor(
     val deviceType: DeviceType = DeviceType.current
     val hasSatelliteMode: Boolean = when (deviceType) {
         DeviceType.Android -> androidMapSDKProvider?.hasSatelliteMaps != false
-        DeviceType.iOS -> true
+        DeviceType.iOS, DeviceType.Desktop -> true
     }
     val isSatelliteModeActive: Boolean = if (hasSatelliteMode) isSatelliteModeEnabled else false
 
     val hintText: AnnotatedString = when (addressUiMode) {
         PlaceAddressSearchUiMode.HIDDEN -> {
             when (DeviceType.current) {
-                DeviceType.Android -> {
+                DeviceType.Android, DeviceType.Desktop -> {
                     MR.strings.privacy_zones_create_location_hint_longpress
                         .localizedString()
                         .annotatedBold()

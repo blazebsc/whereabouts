@@ -52,7 +52,7 @@ class RemoteConfigRepository(
     suspend fun cancelNewAppVersion() {
         val remoteConfig = getConfigOnce() ?: return
         appPrefs.dismissedAppVersion = when (deviceApiProvider.deviceType) {
-            DeviceType.Android -> remoteConfig.newVersionAndroid
+            DeviceType.Android, DeviceType.Desktop -> remoteConfig.newVersionAndroid
             DeviceType.iOS -> remoteConfig.newVersionIOS
         }
     }
@@ -133,23 +133,23 @@ class RemoteConfigRepository(
     private fun getNewAppVersionUpdateType(configData: ConfigData): AppUpdateType {
         val currentVersion = deviceApiProvider.appVersionCode
         val minVersion = when (deviceApiProvider.deviceType) {
-            DeviceType.Android -> configData.minVersionAndroid
+            DeviceType.Android, DeviceType.Desktop -> configData.minVersionAndroid
             DeviceType.iOS -> configData.minVersionIOS
         }
         val minUiVersion = when (deviceApiProvider.deviceType) {
-            DeviceType.Android -> configData.minUiVersionAndroid
+            DeviceType.Android, DeviceType.Desktop -> configData.minUiVersionAndroid
             DeviceType.iOS -> configData.minUiVersionIOS
         }
         val minSoftVersion = when (deviceApiProvider.deviceType) {
-            DeviceType.Android -> configData.minSoftVersionAndroid
+            DeviceType.Android, DeviceType.Desktop -> configData.minSoftVersionAndroid
             DeviceType.iOS -> configData.minSoftVersionIOS
         }
         val newSoftVersion = when (deviceApiProvider.deviceType) {
-            DeviceType.Android -> configData.newSoftVersionAndroid
+            DeviceType.Android, DeviceType.Desktop -> configData.newSoftVersionAndroid
             DeviceType.iOS -> configData.newSoftVersionIOS
         }
         val newVersion = when (deviceApiProvider.deviceType) {
-            DeviceType.Android -> configData.newVersionAndroid
+            DeviceType.Android, DeviceType.Desktop -> configData.newVersionAndroid
             DeviceType.iOS -> configData.newVersionIOS
         }
 

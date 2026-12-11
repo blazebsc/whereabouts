@@ -24,6 +24,9 @@ kotlin {
 
     iosArm64()
     iosSimulatorArm64()
+    jvm("desktop") {
+        compilerOptions.jvmTarget = JvmTarget.JVM_21
+    }
 
     targets.withType<KotlinNativeTarget>().configureEach {
         binaries.framework {
@@ -71,6 +74,13 @@ kotlin {
             api(libs.activity.compose)
             api(libs.appcompat)
             api(libs.kotlinx.coroutines.android)
+        }
+
+        getByName("desktopMain") {
+            dependencies {
+                implementation(project.dependencies.platform(libs.koin.bom))
+                implementation(libs.koin.core)
+            }
         }
     }
 

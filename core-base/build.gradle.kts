@@ -17,6 +17,9 @@ kotlin {
 
     iosArm64()
     iosSimulatorArm64()
+    jvm("desktop") {
+        compilerOptions.jvmTarget = JvmTarget.JVM_21
+    }
 
     applyDefaultHierarchyTemplate()
 

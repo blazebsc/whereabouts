@@ -18,7 +18,7 @@ val ConditionErrorType.nameRes: StringResource
         ConditionErrorType.GuestAccount -> MR.strings.settings_account_guest_badge
         ConditionErrorType.NewAppUpdate -> MR.strings.app_version_alert_title
         ConditionErrorType.UnrestrictedBackgroundAccess -> when (DeviceType.current) {
-            DeviceType.Android -> MR.strings.location_banner_error_background_access
+            DeviceType.Android, DeviceType.Desktop -> MR.strings.location_banner_error_background_access
             DeviceType.iOS -> MR.strings.location_banner_error_background_app_refresh
         }
         ConditionErrorType.PushNotificationService.PushNotificationServiceOff -> MR.strings.location_banner_error_push_service_off
@@ -32,7 +32,7 @@ val ConditionErrorType.resolvedNameRes: StringResource?
         is ConditionErrorType.PermissionLocation -> MR.strings.location_banner_resolved_permission_location
         ConditionErrorType.PermissionLocationBackground -> MR.strings.location_banner_resolved_permission_location_background
         ConditionErrorType.UnrestrictedBackgroundAccess -> when (DeviceType.current) {
-            DeviceType.Android -> MR.strings.location_banner_resolved_background_access
+            DeviceType.Android, DeviceType.Desktop -> MR.strings.location_banner_resolved_background_access
             DeviceType.iOS -> MR.strings.location_banner_resolved_background_app_refresh
         }
         is ConditionErrorType.PushNotificationService -> MR.strings.location_banner_resolved_push_service
