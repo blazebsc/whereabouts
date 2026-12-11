@@ -8,7 +8,7 @@ import (
 	"encoding/json"
 	"net/http"
 
-	"app/internal/store"
+	"app/store"
 )
 
 // storePreKeys mirrors personalCodes.js storePreKeys.

@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"app/internal/store"
+	"app/store"
 )
 
 func testAdmin(t *testing.T) *Admin {

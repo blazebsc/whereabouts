@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"app/internal/store"
+	"app/store"
 )
 
 type executionRequest struct {

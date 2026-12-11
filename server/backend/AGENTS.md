@@ -2,19 +2,19 @@
 
 Laravel for Go application serving the Whereabouts wire contract (`/v1/*`)
 and admin panel (`/admin`) from one SQLite database. There is no Inertia
-frontend — the panel is the static UI in `internal/admin/static` (source in
+frontend — the panel is the static UI in `admin/static` (source in
 `admin-ui/`), and the contract handlers were ported wholesale from the
-pre-Laravel standalone server into `internal/`.
+pre-Laravel standalone server into root packages.
 
 ## Project Layout
 
 - `bootstrap/app.go` — application options (SQLite driver; Bare routes; health at `/up`). The ported backend owns its schema via `store.Open` — framework migrations/seeders are intentionally unused.
 - `routes/ported.go` — Bare-route mounts (`/v1/*`, `/config`, `/health`, `/admin/*`) delegating to the ported mux. Bare = no `/api` prefix and no framework session/CSRF middleware; the ported mux owns `/v1` stripping, the response envelope, and 404s. Do not add these paths to web/api route files.
-- `internal/httpapi/` — contract handlers (route table in `server.go`).
-- `internal/store/` — SQLite doc store + embedded `schema.sql`.
-- `internal/admin/` — admin API/sessions/audit + embedded static panel.
+- `httpapi/` — contract handlers (route table in `server.go`).
+- `store/` — SQLite doc store + embedded `schema.sql`.
+- `admin/` — admin API/sessions/audit + embedded static panel.
 - `services/` — builds DB/doc store/sessions/admin and exposes the ported mux. `services.From(ctx).Mux()` is the whole backend handler.
-- `admin-ui/` — panel UI source (Vite); `npm run build` writes into `internal/admin/static`.
+- `admin-ui/` — panel UI source (Vite); `npm run build` writes into `admin/static`.
 - `tests/feature/` — contract tests via `tests.New(t)` (fresh temp SQLite per test).
 
 ## Commands
@@ -32,8 +32,8 @@ pre-Laravel standalone server into `internal/`.
 - Preserve the wire contract exactly — paths, envelope (`{"data": ...}` unwrapped under `/v1`), cookie name `a_session_standalone`, and status codes are what the clients parse. Parity with the old standalone server is the acceptance bar (byte-compare responses when in doubt).
 - Never enable the framework `database` session/cache/queue drivers against the shared SQLite DB — the app's `sessions` table collides with Laravel's. `.env.example` pins `cookie`/`memory`/`sync`; keep it that way.
 - Check the bundled framework docs before using an API: `<docs>` from `.agents/skills/writing-laravel-go-apps/scripts/docs-path.sh`. Never guess Laravel-for-Go APIs from Laravel PHP.
-- New contract endpoints go in `internal/httpapi/` (route table in `server.go`), not in framework handlers, until there's a deliberate reason to remodel a slice into idiomatic Laravel handlers/models.
-- Keep tests as HTTP feature tests in `tests/feature/` (plus package tests under `internal/`).
+- New contract endpoints go in `httpapi/` (route table in `server.go`), not in framework handlers, until there's a deliberate reason to remodel a slice into idiomatic Laravel handlers/models.
+- Keep tests as HTTP feature tests in `tests/feature/` (plus package tests beside the code).
 
 ## Skills
 

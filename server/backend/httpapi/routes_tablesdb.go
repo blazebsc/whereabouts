@@ -9,7 +9,7 @@ import (
 	"encoding/json"
 	"net/http"
 
-	"app/internal/store"
+	"app/store"
 )
 
 // parseTableQueries decodes the queries[] params — each a JSON string

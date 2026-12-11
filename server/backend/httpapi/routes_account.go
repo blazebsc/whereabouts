@@ -19,7 +19,7 @@ import (
 	"strings"
 	"time"
 
-	"app/internal/store"
+	"app/store"
 )
 
 const sessionCookie = "a_session_standalone"

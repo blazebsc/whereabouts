@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"app/internal/store"
+	"app/store"
 )
 
 func randomShareID() string {

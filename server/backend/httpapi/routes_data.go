@@ -4,13 +4,13 @@ package httpapi
 // keyRotation.js, privacyZones.js, groupLifecycle.js memberBlock).
 
 import (
-	"strconv"
 	"encoding/json"
 	"log/slog"
 	"net/http"
 	"sort"
+	"strconv"
 
-	"app/internal/store"
+	"app/store"
 )
 
 // ---------- history (history.js) ----------

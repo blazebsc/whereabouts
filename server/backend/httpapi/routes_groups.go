@@ -8,7 +8,7 @@ import (
 	"net/http"
 	"strings"
 
-	"app/internal/store"
+	"app/store"
 )
 
 // PATCH /group (groupUpdate)

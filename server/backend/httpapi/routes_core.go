@@ -12,7 +12,7 @@ import (
 	"net/http"
 	"strconv"
 
-	"app/internal/store"
+	"app/store"
 )
 
 type User struct {

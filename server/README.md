@@ -23,8 +23,8 @@ and the wire protocol.
 Layout:
 
 - `backend/routes/ported.go` — Bare-route mounts for the contract + admin panel
-- `backend/internal/httpapi/` — the `/v1` contract handlers (route table in `server.go`)
-- `backend/internal/store/` — SQLite doc store + schema (owns the schema; framework migrations unused)
-- `backend/internal/admin/` — admin panel API + embedded static UI
-- `backend/admin-ui/` — admin panel UI source (`npm run build` → `internal/admin/static`)
+- `backend/httpapi/` — the `/v1` contract handlers (route table in `server.go`)
+- `backend/store/` — SQLite doc store + schema (owns the schema; framework migrations unused)
+- `backend/admin/` — admin panel API + embedded static UI
+- `backend/admin-ui/` — admin panel UI source (`npm run build` → `admin/static`)
 - `backend/services/` — wires DB/sessions/admin into the Laravel app

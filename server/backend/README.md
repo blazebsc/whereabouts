@@ -20,10 +20,10 @@ twice (framework connection + the ported doc store) — one SQLite file, WAL.
 - `bootstrap/app.go` — framework options: SQLite driver, Bare routes, health `/up`
 - `routes/ported.go` — mounts the ported backend (`/v1/*`, `/config`, `/health`, `/admin/*`) as Bare routes: no `/api` prefix, no framework session/CSRF in front
 - `services/` — builds the doc store, sessions, and admin panel (`store.Open` applies the embedded schema on boot; framework migrations are intentionally unused)
-- `internal/httpapi/` — contract handlers; route table in `server.go`, `/v1` stripping + envelope unwrapping in `Mux()`
-- `internal/store/` — document store + `schema.sql`
-- `internal/admin/` — admin API, sessions, audit, embedded static panel
-- `admin-ui/` — admin panel UI source; `npm run build` writes into `internal/admin/static`
+- `httpapi/` — contract handlers; route table in `server.go`, `/v1` stripping + envelope unwrapping in `Mux()`
+- `store/` — document store + `schema.sql`
+- `admin/` — admin API, sessions, audit, embedded static panel
+- `admin-ui/` — admin panel UI source; `npm run build` writes into `admin/static`
 - `tests/feature/` — contract smoke tests (temp SQLite per test)
 
 Framework session/cache/queue drivers are set to `cookie`/`memory`/`sync`

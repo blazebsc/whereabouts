@@ -2,8 +2,10 @@
 #   sudo cp whereabouts-server-linux-amd64 /usr/local/bin/whereabouts-server
 #   sudo cp whereabouts-server.service /etc/systemd/system/
 #   sudo install -d -m 0700 /var/lib/whereabouts   # (StateDirectory below also creates it)
-#   sudo cp .env.example /var/lib/whereabouts/.env  # then edit: APP_KEY, DATABASE_URL, ADMIN_TOKEN
-#     (the binary refuses to serve without a .env in its working directory)
+#   sudo cp .env.example /var/lib/whereabouts/.env
+#     then edit: APP_KEY, DATABASE_URL, ADMIN_TOKEN, APP_ENV=production,
+#     APP_DEBUG=false, APP_URL=https://<your-host> (production only answers
+#     requests for APP_URL's host; the binary refuses to serve without .env)
 #   sudo systemctl enable --now whereabouts-server
 [Unit]
 Description=Whereabouts Server (Laravel for Go backend)

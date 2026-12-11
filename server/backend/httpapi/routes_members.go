@@ -8,7 +8,7 @@ import (
 	"net/http"
 	"strings"
 
-	"app/internal/store"
+	"app/store"
 )
 
 func str(m map[string]any, key string) string {

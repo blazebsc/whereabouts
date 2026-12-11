@@ -67,7 +67,7 @@ and a `Dockerfile` at `server/Dockerfile` (build context `server/backend/`).
 
 The panel UI source lives in `server/backend/admin-ui/`; rebuild the
 embedded static assets it serves with `npm run build` there (output goes
-straight into `server/backend/internal/admin/static/`).
+straight into `server/backend/admin/static/`).
 
 The server creates the SQLite database and schema on first boot — there is
 no separate provisioning step.
@@ -148,6 +148,6 @@ error responses use the envelope:
 ```
 
 On `/v1` paths the envelope is unwrapped for the app's REST transport.
-The full route table lives in `server/backend/internal/httpapi/server.go`;
+The full route table lives in `server/backend/httpapi/server.go`;
 Laravel mounts that handler as Bare routes in `server/backend/routes/ported.go`
 (no `/api` prefix, no framework session/CSRF in front of the contract).

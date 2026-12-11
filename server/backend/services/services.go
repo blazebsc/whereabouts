@@ -12,9 +12,9 @@ import (
 	laravel "go.laravel.com"
 	"go.laravel.com/config"
 
-	"app/internal/admin"
-	"app/internal/httpapi"
-	"app/internal/store"
+	"app/admin"
+	"app/httpapi"
+	"app/store"
 )
 
 // Services carries the ported Whereabouts backend (doc store, sessions,

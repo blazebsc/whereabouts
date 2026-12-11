@@ -23,12 +23,14 @@ func (lazyPorted) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // clients and the panel see exactly the paths the old binary served. The
 // ported mux owns /v1 stripping, the response envelope, and 404s.
 func Ported(route *routing.Router, cfg *config.Config) {
-	route.Handle("/v1", lazyPorted{})
-	route.Handle("/v1/{path...}", lazyPorted{})
-	route.Handle("/config", lazyPorted{})
-	route.Handle("/health", lazyPorted{})
-	route.Handle("/admin", lazyPorted{})
-	route.Handle("/admin/{path...}", lazyPorted{})
+	// Timeout(0): the pre-Laravel server had no per-route deadline;
+	// framework default (30s) must not 503 long history reads.
+	route.Handle("/v1", lazyPorted{}).Timeout(0)
+	route.Handle("/v1/{path...}", lazyPorted{}).Timeout(0)
+	route.Handle("/config", lazyPorted{}).Timeout(0)
+	route.Handle("/health", lazyPorted{}).Timeout(0)
+	route.Handle("/admin", lazyPorted{}).Timeout(0)
+	route.Handle("/admin/{path...}", lazyPorted{}).Timeout(0)
 
 	route.Get("/", func(r *web.Request) *web.Response {
 		return web.Redirect("/admin/")

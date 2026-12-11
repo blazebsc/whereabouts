@@ -51,6 +51,7 @@ data:
     APP_NAME=Whereabouts
     APP_ENV=production
     APP_DEBUG=false
+    APP_URL=https://wb.blake7.eu.org
     DATABASE_URL=sqlite:/data/whereabouts.db
     SESSION_DRIVER=cookie
     CACHE_STORE=memory

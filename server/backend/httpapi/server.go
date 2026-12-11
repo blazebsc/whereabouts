@@ -11,8 +11,8 @@ import (
 
 	"golang.org/x/crypto/blake2b"
 
-	"app/internal/admin"
-	"app/internal/store"
+	"app/admin"
+	"app/store"
 )
 
 // Server holds the shared dependencies and mounts the route table. Route
