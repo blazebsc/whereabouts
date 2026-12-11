@@ -41,7 +41,10 @@ type RequestLog struct {
 	max int
 }
 
-type logLine struct{ Time, Text string }
+type logLine struct {
+	Time string `json:"time"`
+	Text string `json:"text"`
+}
 
 // NewRequestLog builds the ring buffer.
 func NewRequestLog(max int) *RequestLog { return &RequestLog{max: max} }
