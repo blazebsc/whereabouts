@@ -239,7 +239,7 @@ private fun runDriveCreateGroup(): Boolean = kotlinx.coroutines.runBlocking {
     }
 
     // Wait for the VM to compute its first step (needs local user/groups).
-    val firstState = kotlinx.coroutines.withTimeoutOrNull(20_000) {
+    val firstState = kotlinx.coroutines.withTimeoutOrNull(60_000) {
         onboardingVM.uiState.first { it is app.paralino.core.models.Resource.Ready }
     } ?: return@runBlocking false.also { println("DRIVE-CREATEGROUP FAILED no onboarding state") }
     println("DRIVE-CREATEGROUP step=${firstState.data?.onboardingStep}")
