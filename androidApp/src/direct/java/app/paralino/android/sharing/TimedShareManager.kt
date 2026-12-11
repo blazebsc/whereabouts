@@ -54,6 +54,14 @@ class TimedShareManager(
         val k: String    // share key (base64url)
     )
 
+    @Serializable
+    private data class TimedShareLocationPayload(
+        val lat: Double,
+        val lng: Double,
+        val t: Long,
+        val acc: Float? = null
+    )
+
     data class ActiveShare(
         val shareId: String,
         val link: String,
@@ -178,7 +186,7 @@ class TimedShareManager(
     }
 
     private suspend fun encryptLocation(lat: Double, lng: Double, time: Long, accuracy: Float?, shareKey: String): String {
-        val payload = mapOf("lat" to lat, "lng" to lng, "t" to time, "acc" to accuracy)
+        val payload = TimedShareLocationPayload(lat = lat, lng = lng, t = time, acc = accuracy)
         return cryptoCore.encryptDataWithKey(
             data = json.encodeToString(payload),
             key = shareKey

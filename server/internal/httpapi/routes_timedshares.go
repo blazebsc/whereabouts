@@ -21,7 +21,7 @@ func randomShareID() string {
 
 // POST /timed-share/create
 func (s *Server) handleTimedShareCreate(w http.ResponseWriter, r *http.Request) {
-	userID, ok := s.requireUser(w, r)
+	user, ok := s.requireUser(w, r)
 	if !ok {
 		return
 	}
@@ -64,7 +64,7 @@ func (s *Server) handleTimedShareCreate(w http.ResponseWriter, r *http.Request) 
 
 	shareID := randomShareID()
 	doc, err := s.Docs.Create("timed_shares", shareID, map[string]any{
-		"ownerUserId": userID,
+		"ownerUserId": user.ID,
 		"payload":     payload,
 		"expiresAt":   expiresAt,
 	})
@@ -99,7 +99,7 @@ func (s *Server) handleTimedShareReadPublic(w http.ResponseWriter, r *http.Reque
 
 // POST /timed-share/stop
 func (s *Server) handleTimedShareStop(w http.ResponseWriter, r *http.Request) {
-	userID, ok := s.requireUser(w, r)
+	user, ok := s.requireUser(w, r)
 	if !ok {
 		return
 	}
@@ -118,7 +118,7 @@ func (s *Server) handleTimedShareStop(w http.ResponseWriter, r *http.Request) {
 		Fail(w, http.StatusNotFound, "not_found", "Share not found")
 		return
 	}
-	if doc["ownerUserId"] != userID {
+	if doc["ownerUserId"] != user.ID {
 		Fail(w, http.StatusForbidden, "forbidden", "Not your share")
 		return
 	}
@@ -128,7 +128,7 @@ func (s *Server) handleTimedShareStop(w http.ResponseWriter, r *http.Request) {
 
 // PATCH /timed-share/payload — the sender pushes a fresh encrypted location
 func (s *Server) handleTimedShareUpdate(w http.ResponseWriter, r *http.Request) {
-	userID, ok := s.requireUser(w, r)
+	user, ok := s.requireUser(w, r)
 	if !ok {
 		return
 	}
@@ -148,7 +148,7 @@ func (s *Server) handleTimedShareUpdate(w http.ResponseWriter, r *http.Request) 
 		Fail(w, http.StatusNotFound, "not_found", "Share not found")
 		return
 	}
-	if doc["ownerUserId"] != userID {
+	if doc["ownerUserId"] != user.ID {
 		Fail(w, http.StatusForbidden, "forbidden", "Not your share")
 		return
 	}
