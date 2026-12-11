@@ -36,11 +36,14 @@ import app.paralino.core.ui.login.WelcomeScreen
 import app.paralino.core.ui.theme.AppTheme
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.get
+import kotlinx.coroutines.launch
 import org.koin.core.parameter.parametersOf
 
 object DesktopKoin : KoinComponent {
     val loggedOutVM: LoggedOutViewModel get() = get()
     fun loginVM(type: LoginScreenUiType): LoginViewModel = get { parametersOf(type) }
+    val coreAppManager: app.paralino.core.CoreAppManager get() = get()
+    val remoteConfig: app.paralino.core.repo.base.RemoteConfigRepository get() = get()
 }
 
 fun main() {
@@ -67,6 +70,14 @@ fun main() {
     )
     ParalinoCore.init({ this }, KoinDesktop.modules(buildConfig))
 
+    // Headless drive mode for automated verification on this box:
+    // PARALINO_DRIVE=signup drives the real LoginViewModel (SIGNUP)
+    // against PARALINO_SERVER_URL with DRV_EMAIL/DRV_PASS credentials.
+    if (System.getenv("PARALINO_DRIVE") == "signup") {
+        val ok = runDriveSignup()
+        kotlin.system.exitProcess(if (ok) 0 else 1)
+    }
+
     application {
         Window(onCloseRequest = ::exitApplication, title = "Paralino") {
             AppTheme {
@@ -75,6 +86,44 @@ fun main() {
                 }
             }
         }
+    }
+}
+
+private fun runDriveSignup(): Boolean = kotlinx.coroutines.runBlocking {
+    val email = System.getenv("DRV_EMAIL") ?: "desktop@test.dev"
+    val password = System.getenv("DRV_PASS") ?: "TestPass123!"
+
+    // Populate the remote-config cache first: LoginViewModel reads
+    // canUseEmail once at construction.
+    DesktopKoin.coreAppManager.onAppStart()
+    val remoteConfig = DesktopKoin.remoteConfig
+    val deadline = System.currentTimeMillis() + 20_000
+    while (System.currentTimeMillis() < deadline) {
+        if (remoteConfig.getCachedConfigOnce().isEmailEnabled) break
+        kotlinx.coroutines.delay(500)
+    }
+
+    val vm = DesktopKoin.loginVM(LoginScreenUiType.SIGNUP)
+    vm.onEmailChange(email)
+    vm.onPasswordChange(password)
+    vm.onPasswordConfirmChange(password)
+
+    val ready = kotlinx.coroutines.CompletableDeferred<Unit>()
+    val collectJob = launch {
+        vm.events.collect { event ->
+            if (event is LoginScreenEvent.UserReady) ready.complete(Unit)
+        }
+    }
+    vm.onEvent(LoginScreenUiEvent.LoginOrSignup)
+    try {
+        kotlinx.coroutines.withTimeout(60_000) { ready.await() }
+        println("DRIVE-SIGNUP OK email=$email")
+        true
+    } catch (e: Exception) {
+        println("DRIVE-SIGNUP FAILED state=${vm.uiState.value} cause=$e")
+        false
+    } finally {
+        collectJob.cancel()
     }
 }
 
