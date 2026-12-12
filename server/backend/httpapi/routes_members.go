@@ -4,6 +4,8 @@ package httpapi
 // locationCreateGroup.js, locationCreatePersonal.js, locationDelete.js.
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -314,7 +316,14 @@ func (s *Server) handleLocationCreateGroup(w http.ResponseWriter, r *http.Reques
 		"locationHistory":  nil,
 		"status":           status,
 	}
-	docID := store.ToDocID("loc" + deviceID + itoa(int(deviceKeyVersion)))
+	// Deterministic per (device, group, version). NOT the JS
+	// toDocId("loc"+deviceId+version): ToDocID truncates at 36 chars, so
+	// a 33-char deviceId loses both the version suffix and any group
+	// distinction — the same device sharing to a second group collided
+	// with its first group's location doc and silently never registered
+	// in the new group. Hash keeps the ID collision-free at fixed length.
+	sum := sha256.Sum256([]byte(deviceID + "|" + groupID + "|" + itoa(int(deviceKeyVersion))))
+	docID := "loc" + hex.EncodeToString(sum[:])[:29]
 	doc, err := s.Docs.Create("locations", docID, loc)
 	if err != nil && err != store.ErrDuplicate {
 		Fail(w, http.StatusInternalServerError, "general_error", "Failed to create location doc")
@@ -358,7 +367,10 @@ func (s *Server) handleLocationCreateGroup(w http.ResponseWriter, r *http.Reques
 		if kUserID == "" || encSender == "" {
 			continue
 		}
-		_, _ = s.Docs.Create("group_device_keys", store.ToDocID("dk"+trunc(groupID, 10)+trunc(kUserID, 10)+"v"+itoa(int(deviceKeyVersion))), map[string]any{
+		// dk ID must include the owner (same scheme as keys/location):
+		// without it, two members distributing v1 keys to the same
+		// recipient collide and the second copy is silently dropped.
+		_, _ = s.Docs.Create("group_device_keys", store.ToDocID("dk"+trunc(groupID, 8)+trunc(user.ID, 8)+trunc(kUserID, 8)+itoa(int(deviceKeyVersion))), map[string]any{
 			"groupId":            groupID,
 			"memberUserId":       kUserID,
 			"ownerUserId":        user.ID,

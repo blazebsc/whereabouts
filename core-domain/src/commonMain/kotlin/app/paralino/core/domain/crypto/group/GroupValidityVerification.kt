@@ -122,7 +122,9 @@ class GroupValidityVerification(
                     type = HashType.GENERIC_256
                 )
 
-                if (verification != hash) {
+                // hex case differs per platform crypto impl (Android
+                // uppercase, desktop lowercase) — compare insensitively
+                if (!hash.equals(verification?.toString(), ignoreCase = true)) {
                     verificationErrors.add(VerificationResultError.WRONG_OWNER_VERIFICATION)
                 }
             } else {
@@ -215,7 +217,7 @@ class GroupValidityVerification(
         if (integrity.first.isValidForGroup(integrity.second)) {
             logg.tag("integrity_check_group").v("VALID for ${group.id}")
             return IntegrityResult.VALID
-        } else if (integrity.first.signature != integrity.second) {
+        } else if (!integrity.first.signature.equals(integrity.second, ignoreCase = true)) {
             logg.tag("integrity_check_group").v("VALID_CHANGED for ${group.id}")
             return IntegrityResult.VALID_CHANGED
         } else {
@@ -239,7 +241,7 @@ class GroupValidityVerification(
         if (integrity.first.isValidForMember(integrity.second)) {
             logg.tag("integrity_check_member").v("VALID for ${group.id}")
             return IntegrityResult.VALID
-        } else if (integrity.first.signature != integrity.second) {
+        } else if (!integrity.first.signature.equals(integrity.second, ignoreCase = true)) {
             logg.tag("integrity_check_member").v("VALID_CHANGED for ${group.id}")
             return IntegrityResult.VALID_CHANGED
         } else {
@@ -274,7 +276,7 @@ class GroupValidityVerification(
                 membershipKey = publicKey.membershipKey,
             )
 
-            if (safetySignature != keyIntegrity.safetySignature) {
+            if (!safetySignature.equals(keyIntegrity.safetySignature, ignoreCase = true)) {
                 logg.tag("integrity_check_device").e("Device safety signature is not valid for ${group.id}")
                 return IntegrityResult.CORRUPTED
             }
@@ -293,7 +295,7 @@ class GroupValidityVerification(
         if (integrity.first.isValidForDevice(integrity.second)) {
             logg.tag("integrity_check_device").v("VALID for ${group.id}")
             return IntegrityResult.VALID
-        } else if (integrity.first.signature != integrity.second) {
+        } else if (!integrity.first.signature.equals(integrity.second, ignoreCase = true)) {
             logg.tag("integrity_check_device").v("VALID_CHANGED for ${group.id}")
             return IntegrityResult.VALID_CHANGED
         } else {
@@ -327,7 +329,7 @@ class GroupValidityVerification(
         if (integrity.first.isValidForPersonalSpace(integrity.second)) {
             logg.tag("integrity_check_device").v("VALID for ${groupId}")
             return IntegrityResult.VALID
-        } else if (integrity.first.signature != integrity.second) {
+        } else if (!integrity.first.signature.equals(integrity.second, ignoreCase = true)) {
             logg.tag("integrity_check_device").v("VALID_CHANGED for ${groupId}")
             return IntegrityResult.VALID_CHANGED
         } else {

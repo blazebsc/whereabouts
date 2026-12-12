@@ -154,6 +154,7 @@ object DesktopKoin : KoinComponent {
     val changeEmailVM: app.paralino.core.presentation.settings.emailchange.ChangeEmailViewModel get() = get()
     val welcomeOnboardingVM: app.paralino.core.presentation.onboarding.WelcomeOnboardingViewModel get() = get()
     val functionsApi: app.paralino.core.repo.api.IFunctionsApi get() = get()
+    val cryptoCore: app.paralino.core.crypto.ICryptoServiceProvider get() = get()
     val pushProviderManager: app.paralino.core.repo.user.IPushProviderManager get() = get()
     val pushHandler: app.paralino.core.domain.notifications.PushNotificationHandler get() = get()
     fun resetPasswordVM(userId: String, secret: String): app.paralino.core.presentation.login.passwordreset.ResetPasswordViewModel =
@@ -457,6 +458,42 @@ fun main() {
                 ready.allMembersOrDevices.forEach {
                     println("DRIVE-MAPSTATE member key=${it.keyId} name=${it.memberState.name} verified=${it.memberState.isVerified} locPresent=${it.singleLocation?.locationId} locLat=${it.singleLocation?.lat}")
                 }
+            }
+            true
+        }
+        kotlin.system.exitProcess(if (ok) 0 else 1)
+    }
+    if (System.getenv("PARALINO_DRIVE") == "members") {
+        val ok = kotlinx.coroutines.runBlocking {
+            val groupId = System.getenv("DRV_GROUP_ID") ?: ""
+            DesktopKoin.preRefresh(groupId)
+            val group = DesktopKoin.groupLocalDataSource.getGroupWithMembersOnce(groupId)
+            if (group == null) {
+                println("DRIVE-MEMBERS FAILED group not found locally")
+                return@runBlocking false
+            }
+            println("DRIVE-MEMBERS group=${group.id} name=${group.name} verified=${group.isGroupVerified}")
+            group.members.forEach { m ->
+                println("DRIVE-MEMBERS member user=${m.member.userId} name=${m.member.name} verified=${m.member.isVerified} result=${m.member.verificationResult} locations=${m.locations.size}")
+                println("DRIVE-MEMBERS verification user=${m.member.userId} value=${m.member.verification}")
+                val pk = DesktopKoin.cryptoKEKRepo.getMemberPublicKey(groupId, m.member.userId)
+                    as? app.paralino.core.crypto.GroupMemberMainPublicKey.Valid
+                val ownerPk = DesktopKoin.cryptoKEKRepo.getMemberPublicKey(groupId, group.ownerUserId)
+                    as? app.paralino.core.crypto.GroupMemberMainPublicKey.Valid
+                val payload = ownerPk?.let {
+                    DesktopKoin.cryptoCore.verifySignature(m.member.verification, it.identityKey.key)
+                }
+                fun h(data: String) = DesktopKoin.cryptoCore.computeHash(
+                    data = data,
+                    type = app.paralino.core.crypto.HashType.GENERIC_256,
+                )
+                println(
+                    "DRIVE-MEMBERS diag user=${m.member.userId} payload=$payload " +
+                        "hIdentity=${pk?.let { h(it.identityKey.key) }} " +
+                        "hMembership=${pk?.let { h(it.membershipKey) }} " +
+                        "hKey=${pk?.let { h(it.key) }} " +
+                        "identity=${pk?.identityKey?.key} membership=${pk?.membershipKey}",
+                )
             }
             true
         }

@@ -22,23 +22,25 @@ data class GroupIntegrity(
             } ?: false
     }
 
+    // signature is a hex hash; case differs per platform crypto impl
+    // (Android uppercase, desktop lowercase) — compare insensitively
     fun isValidForGroup(signature: String): Boolean {
-        return this.signature == signature
+        return this.signature.equals(signature, ignoreCase = true)
     }
 
     fun isValidForMember(signature: String): Boolean {
         val timeValidity = isTimeValid(30.days)
-        return this.signature == signature && timeValidity
+        return this.signature.equals(signature, ignoreCase = true) && timeValidity
     }
 
     fun isValidForDevice(signature: String): Boolean {
         val timeValidity = isTimeValid(14.days)
-        return this.signature == signature && timeValidity
+        return this.signature.equals(signature, ignoreCase = true) && timeValidity
     }
 
     fun isValidForPersonalSpace(signature: String): Boolean {
         val timeValidity = isTimeValid(14.days)
-        return this.signature == signature && timeValidity
+        return this.signature.equals(signature, ignoreCase = true) && timeValidity
     }
 
     companion object {
