@@ -254,7 +254,14 @@ func (s *Server) handleGroupCreate(w http.ResponseWriter, r *http.Request) {
 		"signedMemberKxPublicKey":   body["signedPublicKey"],
 		"ownerIdentityKey":          body["ownerIdentityKey"],
 	}
-	_, _ = s.Docs.Create("group_member_keys", store.ToDocID("mk"+groupID+trunc(user.ID, 12)), memberKey)
+	// Canonical member-key docID (matches keys/member handler): the
+	// old "mk"+groupID+trunc(user,12) scheme truncated at 36 chars
+	// into a SECOND row for the same (group, owner, version), and
+	// clients picking between the duplicates could get a stale
+	// pubkey after rotations.
+	mkDocID := store.ToDocID("mk" + trunc(groupID, 10) + trunc(user.ID, 10) + "v" + itoa(int(userKeyVersion)))
+	_, _ = s.Docs.Create("group_member_keys", mkDocID, memberKey)
+	pruneDuplicateMemberKeys(s, groupDocID, user.ID, userKeyVersion, mkDocID)
 
 	// 6. the creator's encrypted keypair — two lookup slots
 	enc := body["encryptedUserKeys"]

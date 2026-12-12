@@ -370,7 +370,8 @@ func (s *Server) handleLocationCreateGroup(w http.ResponseWriter, r *http.Reques
 		// dk ID must include the owner (same scheme as keys/location):
 		// without it, two members distributing v1 keys to the same
 		// recipient collide and the second copy is silently dropped.
-		_, _ = s.Docs.Create("group_device_keys", store.ToDocID("dk"+trunc(groupID, 8)+trunc(user.ID, 8)+trunc(kUserID, 8)+itoa(int(deviceKeyVersion))), map[string]any{
+		dkID := store.ToDocID("dk" + trunc(groupID, 8) + trunc(user.ID, 8) + trunc(kUserID, 8) + itoa(int(deviceKeyVersion)))
+		_, _ = s.Docs.Create("group_device_keys", dkID, map[string]any{
 			"groupId":            groupID,
 			"memberUserId":       kUserID,
 			"ownerUserId":        user.ID,
@@ -379,6 +380,7 @@ func (s *Server) handleLocationCreateGroup(w http.ResponseWriter, r *http.Reques
 			"deviceKeyVersion":   deviceKeyVersion,
 			"encryptedSenderKey": encSender,
 		})
+		pruneSupersededDeviceKeys(s, groupID, user.ID, kUserID, locationID, deviceKeyVersion, dkID)
 	}
 
 	OK(w, map[string]any{"locationId": locationID, "deviceKeyVersion": deviceKeyVersion})

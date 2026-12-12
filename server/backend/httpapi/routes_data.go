@@ -596,6 +596,25 @@ func (s *Server) handlePrivacyZoneDelete(w http.ResponseWriter, r *http.Request)
 
 // ---------- key rotation (keyRotation.js) ----------
 
+// pruneDuplicateMemberKeys deletes group_member_keys rows for the
+// same (group, owner, version) other than keepID — legacy rows from
+// the pre-unification docID scheme shadow the current pubkey.
+func pruneDuplicateMemberKeys(s *Server, groupID, ownerUserID string, version float64, keepID string) {
+	rows, err := s.Docs.List("group_member_keys", []store.Query{
+		{Method: "equal", Attribute: "groupId", Values: []any{groupID}},
+		{Method: "equal", Attribute: "ownerUserId", Values: []any{ownerUserID}},
+	})
+	if err != nil {
+		return
+	}
+	for _, row := range rows {
+		id, _ := row["$id"].(string)
+		if id != "" && id != keepID && num(row, "memberKeyVersion") == version {
+			_ = s.Docs.Delete("group_member_keys", id)
+		}
+	}
+}
+
 // POST /keys/member
 func (s *Server) handleKeysUpdateMember(w http.ResponseWriter, r *http.Request) {
 	user, ok := s.requireUser(w, r)
@@ -630,6 +649,7 @@ func (s *Server) handleKeysUpdateMember(w http.ResponseWriter, r *http.Request) 
 		}
 	}
 	docID := store.ToDocID("mk" + body.GroupID[:min(10, len(body.GroupID))] + user.ID[:min(10, len(user.ID))] + "v" + itoa(int(memberKeyVersion)))
+	pruneDuplicateMemberKeys(s, body.GroupID, user.ID, memberKeyVersion, docID)
 	if _, err := s.Docs.Create("group_member_keys", docID, map[string]any{
 		"groupId":                   body.GroupID,
 		"ownerUserId":               user.ID,
@@ -827,8 +847,31 @@ func (s *Server) handleKeysUpdateLocation(w http.ResponseWriter, r *http.Request
 				slog.Error("keys/location create dk failed", "doc", docID, "user", k.UserID, "err", err, "updateErr", uerr)
 			}
 		}
+		pruneSupersededDeviceKeys(s, body.GroupID, user.ID, k.UserID, body.Loc.LocationID, deviceKeyVersion, docID)
 	}
 	OK(w, map[string]any{})
+}
+
+// pruneSupersededDeviceKeys deletes older dk versions for the same
+// (group, owner, recipient, location): location payloads only ever
+// use the latest version, and unbounded accumulation pushes the
+// newest copies past clients' 50-row fetch limit.
+func pruneSupersededDeviceKeys(s *Server, groupID, ownerID, recipientID, locationID string, keepVersion float64, keepID string) {
+	rows, err := s.Docs.List("group_device_keys", []store.Query{
+		{Method: "equal", Attribute: "groupId", Values: []any{groupID}},
+		{Method: "equal", Attribute: "ownerUserId", Values: []any{ownerID}},
+		{Method: "equal", Attribute: "memberUserId", Values: []any{recipientID}},
+		{Method: "equal", Attribute: "locationId", Values: []any{locationID}},
+	})
+	if err != nil {
+		return
+	}
+	for _, row := range rows {
+		id, _ := row["$id"].(string)
+		if id != "" && id != keepID && num(row, "deviceKeyVersion") < keepVersion {
+			_ = s.Docs.Delete("group_device_keys", id)
+		}
+	}
 }
 
 // POST /keys/space
