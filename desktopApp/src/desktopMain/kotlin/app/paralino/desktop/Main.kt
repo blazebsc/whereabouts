@@ -513,7 +513,19 @@ fun main() {
     }
 
     application {
-        Window(onCloseRequest = ::exitApplication, title = "Paralino") {
+        // Phone-proportioned default size (overridable for tiling WMs
+        // that resize windows anyway): the common screens are laid out
+        // for ~400dp width, so a maximized desktop window stretches
+        // them away from the Android look.
+        val windowState = androidx.compose.ui.window.rememberWindowState(
+            width = 400.dp,
+            height = 850.dp,
+        )
+        Window(
+            onCloseRequest = ::exitApplication,
+            title = "Paralino",
+            state = windowState,
+        ) {
             // MapLibre desktop renders via an AWT presentation host tied
             // to this window (upstream demo pattern).
             val mapHost = org.maplibre.compose.desktop.rememberAwtComposeMapPresentationHost(window)
