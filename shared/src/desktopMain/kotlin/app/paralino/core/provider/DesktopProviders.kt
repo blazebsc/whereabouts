@@ -104,6 +104,11 @@ class DeviceApiProviderDesktop(
     private fun File.readTextOrNull(): String? = runCatching { readText() }.getOrNull()
 }
 
+@org.freedesktop.dbus.annotations.DBusInterfaceName("org.freedesktop.NetworkManager.Settings.Connection")
+internal interface NmSettingsConnection : org.freedesktop.dbus.interfaces.DBusInterface {
+    fun GetSettings(): Map<String, Map<String, org.freedesktop.dbus.types.Variant<*>>>
+}
+
 class ConnectionStatusProviderDesktop(appBuildConfig: AppBuildConfig) :
     IConnectionStatusProvider(appBuildConfig) {
 
@@ -116,9 +121,129 @@ class ConnectionStatusProviderDesktop(appBuildConfig: AppBuildConfig) :
         }.getOrDefault(false)
     }
 
-    override suspend fun isNetworkAvailable(): Boolean = true
-    override suspend fun getNetworkType(): NetworkType? = null
-    override suspend fun getSignalStrength(): Int? = null
+    // NetworkManager over the system bus (the desktop twin of
+    // Android's ConnectivityManager/WiFiManager): active connection
+    // type, connected AP (SSID/BSSID/strength) for Wi-Fi. Ethernet
+    // reports null type/signal exactly like Android. Cached 15s —
+    // status is sampled on every location upload.
+    private data class Snapshot(
+        val type: NetworkType?,
+        val signalLevel: Int?,
+        val wifi: ConnectedWifi?,
+        val available: Boolean,
+    )
+
+    private val nmConnection by lazy {
+        org.freedesktop.dbus.connections.impl.DBusConnectionBuilder.forSystemBus()
+            .withShared(false).build()
+    }
+
+    @Volatile
+    private var cached: Snapshot? = null
+
+    @Volatile
+    private var cachedAtMs: Long = 0
+
+    private fun snapshot(): Snapshot {
+        val now = System.currentTimeMillis()
+        cached?.takeIf { now - cachedAtMs < 15_000 }?.let { return it }
+        val fresh = fetchSnapshot()
+        cached = fresh
+        cachedAtMs = now
+        return fresh
+    }
+
+    private data class WifiChoice(
+        val ssid: String?,
+        val bssid: String?,
+        val strength: Int?,
+        val acPath: String,
+    )
+
+    private fun fetchSnapshot(): Snapshot = runCatching {
+        val manager = nmProps("/org/freedesktop/NetworkManager", "org.freedesktop.NetworkManager")
+        val connectivity = manager["Connectivity"].asInt()
+        var wifiChoice: WifiChoice? = null
+        var sawAny = false
+        var sawEthernet = false
+        for (acPath in manager["ActiveConnections"].asPathList()) {
+            val ac = nmProps(acPath, "org.freedesktop.NetworkManager.Connection.Active")
+            val type = ac["Type"].asString() ?: continue
+            sawAny = true
+            when (type) {
+                "802-11-wireless" -> {
+                    val apPath = ac["SpecificObject"].asPath() ?: continue
+                    val ap = nmProps(apPath, "org.freedesktop.NetworkManager.AccessPoint")
+                    val ssid = (ap["Ssid"]?.value as? ByteArray)
+                        ?.let { runCatching { String(it, Charsets.UTF_8) }.getOrNull() }
+                        ?.takeIf { it.isNotBlank() }
+                    wifiChoice = WifiChoice(
+                        ssid = ssid,
+                        bssid = ap["Bssid"].asString(),
+                        strength = ap["Strength"].asInt(),
+                        acPath = acPath,
+                    )
+                    break
+                }
+
+                "802-3-ethernet" -> sawEthernet = true
+            }
+        }
+        val available = connectivity == null || connectivity >= 2 || sawAny
+        if (wifiChoice != null) {
+            val metered = runCatching {
+                val connPath = nmProps(wifiChoice.acPath, "org.freedesktop.NetworkManager.Connection.Active")["Connection"].asPath()
+                val settings = nmConnection.getRemoteObject(
+                    NM_NAME, connPath, NmSettingsConnection::class.java,
+                )
+                val connMap = settings.GetSettings()["connection"]
+                ((connMap?.get("metered")?.value as? Number)?.toInt() == 1)
+            }.getOrDefault(false)
+            Snapshot(
+                type = NetworkType.WIFI,
+                signalLevel = wifiChoice.strength?.let { (it * 4 / 100).coerceIn(0, 4) },
+                wifi = ConnectedWifi(
+                    bssid = wifiChoice.bssid ?: "",
+                    ssid = wifiChoice.ssid,
+                    isMetered = metered,
+                ),
+                available = available,
+            )
+        } else {
+            // Ethernet (or other): type/signal null exactly like Android
+            Snapshot(type = null, signalLevel = null, wifi = null, available = available || sawEthernet)
+        }
+    }.getOrElse {
+        // NM absent (e.g. networkd-only): keep prior stub behavior
+        Snapshot(type = null, signalLevel = null, wifi = null, available = true)
+    }
+
+    private fun nmProps(path: String, iface: String): Map<String, org.freedesktop.dbus.types.Variant<*>> =
+        nmConnection.getRemoteObject(
+            NM_NAME, path, org.freedesktop.dbus.interfaces.Properties::class.java,
+        ).GetAll(iface)
+
+    private fun org.freedesktop.dbus.types.Variant<*>?.asInt(): Int? =
+        (this?.value as? Number)?.toInt()
+
+    private fun org.freedesktop.dbus.types.Variant<*>?.asString(): String? =
+        this?.value as? String
+
+    private fun org.freedesktop.dbus.types.Variant<*>?.asPath(): String? =
+        (this?.value as? org.freedesktop.dbus.DBusPath)?.path
+
+    private fun org.freedesktop.dbus.types.Variant<*>?.asPathList(): List<String> =
+        (this?.value as? List<*>)?.mapNotNull { (it as? org.freedesktop.dbus.DBusPath)?.path }
+            ?: emptyList()
+
+    private companion object {
+        const val NM_NAME = "org.freedesktop.NetworkManager"
+    }
+
+    override suspend fun isNetworkAvailable(): Boolean = snapshot().available
+    override suspend fun getNetworkType(): NetworkType? = snapshot().type
+    override suspend fun getSignalStrength(): Int? = snapshot().signalLevel
+    override suspend fun getConnectedWifi(): ConnectedWifi? = snapshot().wifi
 }
 
 class LocationStatusProviderDesktop : ILocationStatusProvider() {
