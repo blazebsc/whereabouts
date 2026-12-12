@@ -83,6 +83,7 @@ import app.paralino.core.presentation.settings.generic.NotificationsGroupingView
 import app.paralino.core.presentation.settings.generic.PersonalSpaceFeatureSettingsViewModel
 import app.paralino.core.presentation.settings.generic.PlaceSearchSettingsViewModel
 import app.paralino.core.presentation.settings.generic.maps.MapInteractionsViewModel
+import app.paralino.core.presentation.settings.generic.maps.MapsProviderViewModel
 import app.paralino.core.presentation.settings.location.LocationSettingsViewModel
 import app.paralino.core.presentation.settings.passwordchange.ChangePasswordViewModel
 import app.paralino.core.presentation.settings.userdevices.UserDevicesViewModel
@@ -306,6 +307,7 @@ object KoinDesktop {
             factory { MeasurementSystemViewModel(get(), get()) }
             factory { NotificationsGroupingViewModel(get()) }
             factory { MapInteractionsViewModel(get()) }
+            factory { MapsProviderViewModel(get(), get(), get(), get(), get(), get()) }
             factory { DefaultNavigationAppViewModel(get()) }
             factory { PlaceSearchSettingsViewModel(get(), get()) }
             factory { PersonalSpaceFeatureSettingsViewModel(get()) }

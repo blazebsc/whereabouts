@@ -28,6 +28,7 @@ import app.paralino.core.models.AppHost
 import app.paralino.core.models.ApiServerConfig
 import app.paralino.core.provider.KoinDesktop
 import app.paralino.core.presentation.login.LoginScreenEvent
+import app.paralino.core.models.base.asGroupOrSpaceId
 import app.paralino.core.presentation.login.LoginScreenUiEvent
 import app.paralino.core.presentation.login.LoginScreenUiType
 import app.paralino.core.presentation.login.LoginViewModel
@@ -79,14 +80,70 @@ object DesktopKoin : KoinComponent {
     ): app.paralino.core.presentation.privacyzones.create.CreatePrivacyZoneViewModel =
         get { parametersOf(groupId, zoneId, editStep, lat, lng) }
 
-    fun memberInviteVM(groupId: String?): app.paralino.core.presentation.groups.add_member.MemberInviteViewModel =
-        get { parametersOf(groupId, null as String?, false) }
+    fun memberInviteVM(
+        groupId: String?,
+        code: String? = null,
+        isOnboarding: Boolean = false,
+    ): app.paralino.core.presentation.groups.add_member.MemberInviteViewModel =
+        get { parametersOf(groupId, code, isOnboarding) }
 
     val preRefreshUseCase: app.paralino.core.domain.group.GroupPreRefreshUseCase get() = get()
     suspend fun preRefresh(groupId: String) = preRefreshUseCase.refreshGroupWithMembers(groupId)
     val memberDeviceKeyRotation: app.paralino.core.domain.crypto.group.IMemberDeviceKeyRotation get() = get()
     val memberCryptoKeyRotation: app.paralino.core.domain.crypto.group.IMemberCryptoKeyRotation get() = get()
     val cryptoKEKRepo: app.paralino.core.domain.crypto.group.CryptoKEKLocalRepository get() = get()
+    fun groupDetailVM(groupId: String): app.paralino.core.presentation.groups.detail.GroupDetailViewModel =
+        get { parametersOf(groupId) }
+    fun groupSettingsVM(groupId: String): app.paralino.core.presentation.groups.settings.GroupSettingsViewModel =
+        get { parametersOf(groupId) }
+    fun batteryNotificationsVM(groupId: String): app.paralino.core.presentation.groups.settings.BatteryNotificationsViewModel =
+        get { parametersOf(groupId) }
+    fun placesVM(groupId: String, isOnboarding: Boolean): app.paralino.core.presentation.places.list.PlacesViewModel =
+        get { parametersOf(groupId, isOnboarding) }
+    fun placeDetailVM(groupId: String, placeId: String): app.paralino.core.presentation.places.detail.PlaceDetailViewModel =
+        get { parametersOf(groupId, placeId) }
+    fun privacyZonesVM(groupId: String, isOnboarding: Boolean): app.paralino.core.presentation.privacyzones.list.PrivacyZonesViewModel =
+        get { parametersOf(groupId, isOnboarding) }
+    fun privacyZoneDetailVM(groupId: String, zoneId: String): app.paralino.core.presentation.privacyzones.detail.PrivacyZoneDetailViewModel =
+        get { parametersOf(groupId, zoneId) }
+    fun sharingStartVM(
+        groupId: String?,
+        presentation: app.paralino.core.presentation.share.SharingStartPresentationType,
+    ): app.paralino.core.presentation.share.SharingStartViewModel =
+        get { parametersOf(groupId, presentation) }
+    fun groupJoinWelcomeVM(groupId: String): app.paralino.core.presentation.onboarding.GroupJoinWelcomeViewModel =
+        get { parametersOf(groupId) }
+    fun locationHistoryDeleteVM(groupId: String): app.paralino.core.presentation.history.LocationHistoryDeleteViewModel =
+        get { parametersOf(groupId) }
+    fun rawDataVM(type: app.paralino.core.models.settings.RawPresentationDataType): app.paralino.core.presentation.rawdata.RawDataPresentationViewModel =
+        get { parametersOf(type) }
+    fun placeSensitivityVM(groupId: String, placeId: String): app.paralino.core.presentation.places.detail.PlaceSensitivityViewModel =
+        get { parametersOf(groupId, placeId) }
+    fun placeImprovementsVM(groupId: String, placeId: String): app.paralino.core.presentation.places.detail.PlaceImprovementsViewModel =
+        get { parametersOf(groupId, placeId) }
+    fun falseLocationsVM(groupId: String, placeId: String): app.paralino.core.presentation.places.detail.FalseLocationsViewModel =
+        get { parametersOf(groupId, placeId) }
+    fun wifiNetworksVM(placeId: String?): app.paralino.core.presentation.places.detail.WifiNetworksViewModel =
+        get { parametersOf(placeId) }
+    val settingsVM: app.paralino.core.presentation.settings.SettingsViewModel get() = get()
+    val appSettingsVM: app.paralino.core.presentation.settings.generic.AppSettingsViewModel get() = get()
+    val generalInfoVM: app.paralino.core.presentation.settings.general.GeneralInfoViewModel get() = get()
+    val locationSettingsVM: app.paralino.core.presentation.settings.location.LocationSettingsViewModel get() = get()
+    val appStatusVM: app.paralino.core.presentation.settings.status.AppStatusViewModel get() = get()
+    val appStatusDebugVM: app.paralino.core.presentation.settings.appstatus.AppStatusDebugViewModel get() = get()
+    val blocklistVM: app.paralino.core.presentation.settings.blocklist.BlocklistViewModel get() = get()
+    val userDevicesVM: app.paralino.core.presentation.settings.userdevices.UserDevicesViewModel get() = get()
+    val changePasswordVM: app.paralino.core.presentation.settings.passwordchange.ChangePasswordViewModel get() = get()
+    val convertAccountVM: app.paralino.core.presentation.settings.convertaccount.ConvertAccountViewModel get() = get()
+    val personalSpaceVM: app.paralino.core.presentation.personal_space.PersonalSpaceViewModel get() = get()
+    val personalSpaceSettingsVM: app.paralino.core.presentation.personal_space.settings.PersonalSpaceSettingsViewModel get() = get()
+    val appThemeVM: app.paralino.core.presentation.settings.generic.AppThemeViewModel get() = get()
+    val measurementSystemVM: app.paralino.core.presentation.settings.generic.MeasurementSystemViewModel get() = get()
+    val notificationsGroupingVM: app.paralino.core.presentation.settings.generic.NotificationsGroupingViewModel get() = get()
+    val mapInteractionsVM: app.paralino.core.presentation.settings.generic.maps.MapInteractionsViewModel get() = get()
+    val placeSearchSettingsVM: app.paralino.core.presentation.settings.generic.PlaceSearchSettingsViewModel get() = get()
+    val personalSpaceFeatureSettingsVM: app.paralino.core.presentation.settings.generic.PersonalSpaceFeatureSettingsViewModel get() = get()
+    val mapsProviderVM: app.paralino.core.presentation.settings.generic.maps.MapsProviderViewModel get() = get()
     val refreshEverything: app.paralino.core.domain.user.RefreshEverythingUseCase get() = get()
     val mainVM: app.paralino.core.presentation.main.MainViewModel get() = get()
     val appPrefs: app.paralino.core.db.AppPrefs get() = get()
@@ -406,6 +463,43 @@ fun main() {
             }
         }
     }
+}
+
+suspend fun startDesktopSharing(groupId: String) {
+    val contract = app.paralino.core.models.location.LocationSharingContract(
+        groupOrSpaceId = groupId.asGroupOrSpaceId(),
+        endTimeUTCPreference = app.paralino.core.models.location.LocationSharingContract.forDuration(
+            app.paralino.core.utils.SharingDurationPreset.premiumPresets.last(),
+        ),
+        endTimeUTCOverride = null,
+        shareBattery = true,
+        shareSpeed = true,
+        shareElevation = true,
+        shareNetwork = true,
+        shareDeviceStatus = true,
+        approximateLocationInMeters = null,
+        saveToHistory = true,
+        isNotifyOthersOn = false,
+        isRealtimeUpdatesOn = true,
+        sharingDurationPreset = app.paralino.core.utils.SharingDurationPreset.premiumPresets.last(),
+        isEnabled = true,
+    )
+    DesktopKoin.registerDevice.registerDevice(
+        groupId = contract.groupOrSpaceId,
+        deviceName = null,
+        contract = contract,
+        notifyOthers = false,
+        isRetry = false,
+    )
+    app.paralino.core.provider.KoinDesktop.Instances.locationSharingManager.startSharing(contract)
+    val perf = DesktopKoin.locationPerformanceManager
+    perf.resetTimestamps()
+    perf.locationBoostRequested(
+        performanceType = app.paralino.core.models.location.LocationPerformanceType.HIGH,
+        groupId = contract.groupOrSpaceId,
+        from = "desktop sharing started",
+    )
+    println("DESKTOP sharing started for group $groupId")
 }
 
 private fun runDriveSignup(): Boolean = kotlinx.coroutines.runBlocking {

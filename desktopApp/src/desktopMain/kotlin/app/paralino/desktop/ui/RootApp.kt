@@ -42,7 +42,6 @@ import app.paralino.core.ui.components.dialogs.LoadingDialog
 import app.paralino.core.ui.components.dialogs.Show
 import app.paralino.core.ui.onboarding.welcome.WelcomeOnboardingContent
 import app.paralino.core.ui.onboarding.welcome.WelcomeOnboardingScreenCore
-import app.paralino.desktop.DesktopHome
 import app.paralino.desktop.DesktopKoin
 import app.paralino.desktop.navigation.AppScreen
 import app.paralino.desktop.navigation.DesktopAppState
@@ -289,30 +288,4 @@ private fun androidx.navigation3.runtime.EntryProviderScope<androidx.navigation3
     entry<AppScreen.LoggedOut.PasswordReset> {
         DesktopResetPassword(appState, it.userId, it.secret)
     }
-}
-
-private fun androidx.navigation3.runtime.EntryProviderScope<androidx.navigation3.runtime.NavKey>.desktopHomeEntries(
-    appState: DesktopAppState,
-) {
-    entry<AppScreen.MainHome.MainMap> {
-        app.paralino.desktop.map.MapHomeScreen(
-            appState = appState,
-            groupId = it.groupId,
-            vm = androidx.compose.runtime.remember { DesktopKoin.onboardingVM },
-            onClose = {},
-        )
-    }
-}
-
-private fun androidx.navigation3.runtime.EntryProviderScope<androidx.navigation3.runtime.NavKey>.desktopSettingsEntries(
-    appState: DesktopAppState,
-) {
-    // Filled in the settings stage; kept as an entry scope so the
-    // graph shape matches Android's MainNavHost.
-}
-
-private fun androidx.navigation3.runtime.EntryProviderScope<androidx.navigation3.runtime.NavKey>.desktopCommonEntries(
-    appState: DesktopAppState,
-) {
-    // RawData + shared entries arrive with the settings stage.
 }
