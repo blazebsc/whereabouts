@@ -297,6 +297,15 @@ fun main() {
         }
         kotlin.system.exitProcess(if (ok) 0 else 1)
     }
+    if (System.getenv("PARALINO_DRIVE") == "logout") {
+        val ok = kotlinx.coroutines.runBlocking {
+            runCatching {
+                DesktopKoin.logoutUseCase.fullLogout(logoutLocallyOnError = true)
+            }.onFailure { println("DRIVE-LOGOUT FAILED $it") }.isSuccess
+        }
+        println("DRIVE-LOGOUT result=$ok cachedUser=${DesktopKoin.userRepo.cachedUser}")
+        kotlin.system.exitProcess(if (ok) 0 else 1)
+    }
     if (System.getenv("PARALINO_DRIVE") == "serversetup") {
         val ok = kotlinx.coroutines.runBlocking {
             val url = System.getenv("DRV_URL") ?: "http://127.0.0.1:8100"

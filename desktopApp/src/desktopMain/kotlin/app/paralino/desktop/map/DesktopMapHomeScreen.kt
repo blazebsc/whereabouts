@@ -117,6 +117,31 @@ private fun MapHomeContent(
     val density = LocalDensity.current
     val pickerState = rememberGroupBottomSheetPickerState()
 
+    // Automation hooks (PARALINO_OPEN=picker|history) for GUI
+    // verification without synthetic pointer input.
+    LaunchedEffect(Unit) {
+        if (System.getenv("PARALINO_OPEN") == "picker") {
+            appState.uiScope.launch {
+                pickerState.show(vm.getGroupPickerState(showPersonalSpace = false))
+            }
+        }
+    }
+    var historyHookSent by remember { mutableStateOf(false) }
+    LaunchedEffect(readyState) {
+        if (System.getenv("PARALINO_OPEN") == "history" && !historyHookSent) {
+            val item = readyState?.allMembersOrDevices?.firstOrNull { it.memberState.isCurrentUser }
+                ?: readyState?.allMembersOrDevices?.firstOrNull()
+            if (item != null) {
+                historyHookSent = true
+                vm.onEvent(
+                    MapHomeScreenUiEvent.OnMemberItemEvent(
+                        app.paralino.core.presentation.common.GroupMemberItemEvent.onOpenLocationHistory(item),
+                    ),
+                )
+            }
+        }
+    }
+
     val sheetState = rememberSwipeableSheetState(
         initialValue = BottomSheetPosition.HIDDEN,
         collapsedAnchorBottomPaddingPixels = 0f,

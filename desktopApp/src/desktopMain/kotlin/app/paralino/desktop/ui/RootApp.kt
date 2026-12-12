@@ -210,6 +210,33 @@ private fun DesktopMainAppScreen(
         startScreen = AppScreen.MainHome.MainMap(),
         scaffoldState = scaffoldState,
     )
+    // Automation hook (PARALINO_OPEN=places|groupdetail|sharingstart|
+    // createplace|privacyzones|settings) for GUI verification.
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(1_500)
+        val gid = DesktopKoin.appPrefs.selectedGroupId
+        when (System.getenv("PARALINO_OPEN")) {
+            "places" -> gid?.let { appState.navController.navigate(AppScreen.MainHome.PlacesList(it)) }
+            "groupdetail" -> gid?.let { appState.navController.navigate(AppScreen.MainHome.GroupDetails(it)) }
+            "sharingstart" -> appState.navController.navigate(AppScreen.MainHome.SharingStart(gid))
+            "createplace" -> gid?.let {
+                appState.navController.navigate(AppScreen.MainHome.PlaceCreate(it, null, null))
+            }
+
+            "privacyzones" -> gid?.let {
+                appState.navController.navigate(AppScreen.MainHome.PrivacyZonesList(it))
+            }
+
+            "settings" -> appState.navController.navigate(AppScreen.Settings.SettingsRoot)
+            "account" -> appState.navController.navigate(AppScreen.Settings.ProfileDetails)
+            "appsettings" -> appState.navController.navigate(AppScreen.Settings.AppSettings)
+            "locationsettings" -> appState.navController.navigate(AppScreen.Settings.LocationSettings)
+            "status" -> appState.navController.navigate(AppScreen.Settings.AppStatus)
+            "generalinfo" -> appState.navController.navigate(AppScreen.Settings.GeneralInfo)
+            "personalspace" -> appState.navController.navigate(AppScreen.MainHome.PersonalSpace)
+            "editprofile" -> appState.navController.navigate(AppScreen.Settings.ProfileDetails.EditProfile)
+        }
+    }
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         scaffoldState = appState.scaffoldState,
