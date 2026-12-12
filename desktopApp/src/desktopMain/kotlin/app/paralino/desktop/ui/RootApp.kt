@@ -295,10 +295,12 @@ private fun androidx.navigation3.runtime.EntryProviderScope<androidx.navigation3
     appState: DesktopAppState,
 ) {
     entry<AppScreen.MainHome.MainMap> {
-        DesktopHome(onLoggedOut = {
-            // Session ended: MainViewModel state flips to NO_USER and
-            // RootApp swaps the whole graph back to logged-out.
-        })
+        app.paralino.desktop.map.MapHomeScreen(
+            appState = appState,
+            groupId = it.groupId,
+            vm = androidx.compose.runtime.remember { DesktopKoin.onboardingVM },
+            onClose = {},
+        )
     }
 }
 
