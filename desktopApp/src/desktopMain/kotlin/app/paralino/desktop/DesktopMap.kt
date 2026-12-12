@@ -461,11 +461,72 @@ private fun DesktopMapHome(onLoggedOut: () -> Unit = {}) {
 
                 var cardHeight by remember { mutableStateOf(0.dp) }
 
-                DesktopMap(
+                // Android HomeScreenMapWithElements padding math
+                // (safeDrawing insets are zero on desktop).
+                val sheetProgressTilCollapsed = sheetState.progress(
+                    from = BottomSheetPosition.COLLAPSED,
+                    to = BottomSheetPosition.HALF_EXPANDED,
+                ).coerceIn(0f, 1f)
+                val sheetProgressTilMinimized = sheetState.progress(
+                    from = BottomSheetPosition.COLLAPSED_MINIMISED,
+                    to = BottomSheetPosition.COLLAPSED,
+                ).coerceIn(0f, 1f)
+                val collapsedHeightDp = with(LocalDensity.current) {
+                    sheetState.collapsedInfoHeightPixel.toDp()
+                }
+                val mapContentPadding by remember(
+                    sheetState.currentValue,
+                    readyState?.mapHomeScreenFocusType?.isMemberPlaceOrHistoryFocused,
+                    uiState.canCollapseMapHeader,
+                    historyUiState?.canCollapseMapHeader,
+                    sheetProgressTilCollapsed,
+                    sheetProgressTilMinimized,
+                    cardHeight,
+                ) {
+                    derivedStateOf {
+                        val topPadding =
+                            if (uiState.canCollapseMapHeader || historyUiState?.canCollapseMapHeader == true) {
+                                12.dp
+                            } else {
+                                64.dp
+                            }
+                        val bottomPadding =
+                            if (readyState?.mapHomeScreenFocusType?.isMemberPlaceOrHistoryFocused == true) {
+                                cardHeight.coerceIn(
+                                    minimumValue = 0.dp,
+                                    maximumValue = maxHeight,
+                                )
+                            } else {
+                                val range =
+                                    maxHeight * BottomSheetPosition.HALF_EXPANDED.screenHeightPercent
+                                val padding = if (sheetProgressTilMinimized < 1f) {
+                                    collapsedHeightDp.times(sheetProgressTilMinimized)
+                                } else {
+                                    collapsedHeightDp + (range - collapsedHeightDp).times(
+                                        sheetProgressTilCollapsed,
+                                    )
+                                }
+                                padding.coerceIn(
+                                    minimumValue = 0.dp,
+                                    maximumValue = range,
+                                )
+                            }
+                        PaddingValues(
+                            top = topPadding,
+                            bottom = bottomPadding,
+                            start = 8.dp,
+                            end = 8.dp,
+                        )
+                    }
+                }
+
+                app.paralino.desktop.map.HomeScreenMapLibreMapComposable(
+                    modifier = Modifier,
+                    uiState = uiState,
                     readyState = readyState,
-                    historyActive = historyUiState != null,
-                    sheetVisible = sheetState.currentValue != BottomSheetPosition.HIDDEN,
-                    onEvent = vm::onEvent,
+                    historyUiState = historyUiState,
+                    mapContentPadding = mapContentPadding,
+                    onMainEvent = vm::onEvent,
                     onHistoryEvent = vm::onEvent,
                 )
 
@@ -531,148 +592,3 @@ private fun openInBrowser(lat: Double, lng: Double) {
     }
 }
 
-@Composable
-private fun DesktopMap(
-    readyState: MapHomeScreenState.Ready?,
-    historyActive: Boolean,
-    sheetVisible: Boolean,
-    onEvent: (MapHomeScreenUiEvent) -> Unit,
-    onHistoryEvent: (LocationHistoryUiEvent) -> Unit,
-) {
-    val markers = if (historyActive) emptyList() else readyState?.visibleMarkers.orEmpty()
-    val styleUri = remember(readyState?.isSatelliteModeActive) {
-        val provider = readyState?.androidMapSDKProvider as? MapsSDKProvider.MAPLIBRE
-            ?: MapsSDKProvider.MAPLIBRE.MAPLIBRE_FREE()
-        provider.lightStyleUri(isSatelliteMaps = false)
-    }
-    val baseStyle = if (readyState?.isSatelliteModeActive == true) {
-        BaseStyle.Json(KEYLESS_SATELLITE_STYLE)
-    } else {
-        BaseStyle.Uri(styleUri)
-    }
-
-    val defaultCenter = remember {
-        Position(
-            longitude = System.getenv("PARALINO_LNG")?.toDoubleOrNull() ?: -21.87029427813266,
-            latitude = System.getenv("PARALINO_LAT")?.toDoubleOrNull() ?: 64.18097463676938,
-        )
-    }
-
-    val mapState = rememberMapState(
-        baseStyle = baseStyle,
-        initialCameraPosition = CameraPosition(center = defaultCenter, zoom = 13.0),
-    ) {
-        markers.forEach { marker ->
-            DesktopMarker(marker = marker, onClick = { onEvent(MapHomeScreenUiEvent.OnMarkerClick(it)) })
-        }
-    }
-
-    // ponytail: refit only when group/focus/marker-set changes, not on
-    // every pin move (markers arrive async after first composition).
-    val markerIds = remember(readyState?.visibleMarkers) {
-        readyState?.visibleMarkers?.map { it.markerId }?.toSet()
-    }
-    LaunchedEffect(readyState?.groupOrSpaceId, readyState?.mapHomeScreenFocusType, markerIds, sheetVisible, mapState) {
-        val toFit = markersForFocus(readyState) ?: markers
-        if (toFit.isNotEmpty()) {
-            mapState.animateCameraToBounds(
-                boundingBox = boundsOf(toFit),
-                fit = CameraFit(
-                    fitPadding = PaddingValues(
-                        start = 80.dp,
-                        end = 80.dp,
-                        top = 120.dp,
-                        // ponytail: fixed sheet clearance instead of
-                        // Android's progress-derived content padding.
-                        bottom = if (sheetVisible) 420.dp else 80.dp,
-                    ).toDpPadding(LayoutDirection.Ltr),
-                ),
-                animation = CameraAnimation.Fly { duration = 800.milliseconds },
-            )
-        }
-    }
-
-    MaplibreMap(modifier = Modifier.fillMaxSize(), state = mapState)
-}
-
-private fun markersForFocus(readyState: MapHomeScreenState.Ready?): List<MapPinData>? {
-    val focusedId = readyState?.trackingMarker?.markerId ?: return null
-    return readyState.visibleMarkers.filter { it.markerId == focusedId }.takeIf { it.isNotEmpty() }
-}
-
-private fun boundsOf(markers: List<MapPinData>): BoundingBox {
-    var minLat = Double.POSITIVE_INFINITY
-    var minLng = Double.POSITIVE_INFINITY
-    var maxLat = Double.NEGATIVE_INFINITY
-    var maxLng = Double.NEGATIVE_INFINITY
-    markers.forEach { marker ->
-        val acc = marker.accuracy.toDouble().takeIf { it > 0 } ?: 50.0
-        val dLat = acc / 111_320.0
-        val dLng = acc / (111_320.0 * cos(Math.toRadians(marker.lat)).coerceAtLeast(0.01))
-        minLat = minOf(minLat, marker.lat - dLat)
-        maxLat = maxOf(maxLat, marker.lat + dLat)
-        minLng = minOf(minLng, marker.lng - dLng)
-        maxLng = maxOf(maxLng, marker.lng + dLng)
-    }
-    // Avoid degenerate bounds for a single point.
-    if (maxLat - minLat < 0.001) { minLat -= 0.0005; maxLat += 0.0005 }
-    if (maxLng - minLng < 0.001) { minLng -= 0.0005; maxLng += 0.0005 }
-    return BoundingBox(west = minLng, south = minLat, east = maxLng, north = maxLat)
-}
-
-@Composable
-private fun DesktopMarker(marker: MapPinData, onClick: (MapPinData) -> Unit) {
-    // ponytail: circle pins instead of Android's compose-rendered bitmap icons.
-    val color = when (marker.pinType) {
-        MapPinType.MEMBER -> Color(0xFF1565C0)
-        MapPinType.PLACE -> Color(0xFF2E7D32)
-        MapPinType.PRIVACY_ZONE -> Color(0xFF616161)
-    }.copy(alpha = if (marker.active) 1f else 0.45f)
-
-    if (marker.shouldShowApproximateCircle && marker.accuracy > 0f) {
-        val polygon = remember(marker.lat, marker.lng, marker.accuracy) {
-            accuracyPolygon(LatLng(marker.lat, marker.lng), marker.accuracy.toDouble())
-        }
-        val circleSource = rememberGeoJsonSource(data = remember(polygon) { GeoJsonData.Features(polygon) })
-        FillLayer(
-            id = "accuracy-${marker.markerId}",
-            source = circleSource,
-            color = const(color.copy(alpha = 0.18f)),
-            outlineColor = const(color.copy(alpha = 0.5f)),
-        )
-    }
-
-    val source = rememberGeoJsonSource(
-        data = remember(marker.lat, marker.lng) {
-            GeoJsonData.Features(Point(longitude = marker.lng, latitude = marker.lat))
-        },
-    )
-    CircleLayer(
-        id = "marker-${marker.markerId}",
-        source = source,
-        color = const(color),
-        radius = const(if (marker.focused) 9.dp else 7.dp),
-        strokeColor = const(Color.White),
-        strokeWidth = const(if (marker.focused) 2.dp else 1.dp),
-        onClick = {
-            onClick(marker)
-            org.maplibre.compose.interaction.ClickResult.Consume
-        },
-    )
-}
-
-private fun accuracyPolygon(center: LatLng, radiusMeters: Double, points: Int = 48): Polygon {
-    val ring = mutableListOf<Position>()
-    val cosLat = cos(Math.toRadians(center.lat)).coerceAtLeast(0.01)
-    repeat(points) { index ->
-        val angle = 2 * Math.PI * index / points
-        ring.add(
-            Position(
-                longitude = center.lng + (radiusMeters * cos(angle)) / (111_320.0 * cosLat),
-                latitude = center.lat + (radiusMeters * sin(angle)) / 111_320.0,
-            ),
-        )
-    }
-    ring.add(ring.first())
-    return Polygon(coordinates = listOf(ring))
-}

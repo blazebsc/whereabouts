@@ -134,6 +134,32 @@ func (s *Server) handleMemberUpdate(w http.ResponseWriter, r *http.Request) {
 		Fail(w, http.StatusBadRequest, "validation_error", "Invalid JSON")
 		return
 	}
+	// Batch form (MEMBER_UPDATE function): {data: [{memberId, groupKeyVersion, memberData}]}
+	if rawList, isList := body["data"].([]any); isList {
+		updated := 0
+		for _, item := range rawList {
+			entry, _ := item.(map[string]any)
+			mid := str(entry, "memberId")
+			if mid == "" {
+				continue
+			}
+			updates := map[string]any{}
+			if v, ok := entry["memberData"].(string); ok {
+				updates["resourceData"] = v
+			}
+			if v, ok := entry["groupKeyVersion"].(float64); ok {
+				updates["groupKeyVersion"] = v
+			}
+			if len(updates) == 0 {
+				continue
+			}
+			if _, err := s.Docs.Update("group_members", mid, updates); err == nil {
+				updated++
+			}
+		}
+		OK(w, map[string]any{"updated": updated})
+		return
+	}
 	memberID := str(body, "memberId")
 	if memberID == "" {
 		Fail(w, http.StatusBadRequest, "validation_error", "Missing memberId")
@@ -174,9 +200,24 @@ func (s *Server) handleMemberDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	memberID := str(body, "memberId")
-	if memberID == "" {
-		Fail(w, http.StatusBadRequest, "validation_error", "Missing memberId")
+	groupID := str(body, "groupId")
+	targetUserID := str(body, "userId")
+	if memberID == "" && (groupID == "" || targetUserID == "") {
+		Fail(w, http.StatusBadRequest, "validation_error", "Missing groupId or userId")
 		return
+	}
+	if memberID == "" {
+		// Original memberDelete shape: {groupId, userId} — resolve the member doc.
+		members, _ := s.Docs.List("group_members", []store.Query{
+			{Method: "equal", Attribute: "groupId", Values: []any{groupID}},
+			{Method: "equal", Attribute: "ownerUserId", Values: []any{targetUserID}},
+			{Method: "limit", Values: []any{1}},
+		})
+		if len(members) == 0 {
+			Fail(w, http.StatusNotFound, "not_found", "Member not found")
+			return
+		}
+		memberID, _ = members[0]["$id"].(string)
 	}
 	doc, err := s.Docs.Get("group_members", memberID)
 	if err != nil {
@@ -205,6 +246,14 @@ func (s *Server) handleMemberDelete(w http.ResponseWriter, r *http.Request) {
 	}); err == nil {
 		for _, k := range keys {
 			_ = s.Docs.Delete("group_keys", k["$id"].(string))
+		}
+	}
+	if keys, err := s.Docs.List("group_member_keys", []store.Query{
+		{Method: "equal", Attribute: "groupId", Values: []any{doc["groupId"]}},
+		{Method: "equal", Attribute: "ownerUserId", Values: []any{doc["ownerUserId"]}},
+	}); err == nil {
+		for _, k := range keys {
+			_ = s.Docs.Delete("group_member_keys", k["$id"].(string))
 		}
 	}
 	OK(w, map[string]any{})
