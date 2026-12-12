@@ -1,0 +1,316 @@
+package app.paralino.desktop.ui
+
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.CircularProgressIndicator
+import androidx.compose.material.MaterialTheme
+import androidx.compose.material.Scaffold
+import androidx.compose.material.rememberScaffoldState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.navigation3.runtime.entryProvider
+import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
+import androidx.navigation3.ui.NavDisplay
+import app.paralino.core.app_update.AppUpdateStatus
+import app.paralino.core.domain.user.AppAccountState
+import app.paralino.core.models.Resource
+import app.paralino.core.presentation.common.AlertDialogAction
+import app.paralino.core.presentation.login.LoginScreenState
+import app.paralino.core.presentation.main.MainActivityUiEvent
+import app.paralino.core.presentation.main.MainViewModel
+import app.paralino.core.presentation.onboarding.WelcomeOnboardingViewModel
+import app.paralino.core.resources.moko.*
+import app.paralino.core.ui.CoreUiState
+import app.paralino.core.ui.components.AppSnackbar
+import app.paralino.core.ui.components.MessageDispatcherEffect
+import app.paralino.core.ui.components.dialogs.LoadingDialog
+import app.paralino.core.ui.components.dialogs.Show
+import app.paralino.core.ui.onboarding.welcome.WelcomeOnboardingContent
+import app.paralino.core.ui.onboarding.welcome.WelcomeOnboardingScreenCore
+import app.paralino.desktop.DesktopHome
+import app.paralino.desktop.DesktopKoin
+import app.paralino.desktop.navigation.AppScreen
+import app.paralino.desktop.navigation.DesktopAppState
+import app.paralino.desktop.navigation.rememberDesktopAppState
+import dev.icerock.moko.resources.compose.stringResource
+
+// Desktop twin of Android's RootApp/AppStartScreen/MainAppScreen:
+// same account-state gating, same NavDisplay graph (logged-out
+// entries complete; home entries grow in DesktopNavEntries).
+
+@Composable
+fun DesktopRootApp(serverEnvOverride: Boolean) {
+    val vm: MainViewModel = remember { DesktopKoin.mainVM }
+    val appPrefs = remember { DesktopKoin.appPrefs }
+    val scaffoldState = rememberScaffoldState()
+
+    // Fork first-launch server setup (mirrors Android RootApp): unless
+    // the URL comes from the environment, ask for it before anything
+    // account-related. Saving restarts the process to rewire DI.
+    if (!serverEnvOverride && !appPrefs.hasSelfHostConfig) {
+        ServerSetupScreen(appPrefs = appPrefs, onConfigured = ::restartDesktopApp)
+        return
+    }
+
+    val rootUiScope = androidx.compose.runtime.rememberCoroutineScope()
+    MessageDispatcherEffect(
+        vm,
+        remember(scaffoldState, rootUiScope) { CoreUiState(scaffoldState, rootUiScope) },
+    )
+
+    val uiState by vm.uiState.collectAsState()
+
+    when (val state = uiState.userState) {
+        Resource.NotInitialized -> {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = MaterialTheme.colors.secondary)
+            }
+        }
+
+        is Resource.Ready -> {
+            when (val finalState = state.data) {
+                is AppAccountState.ACCOUNT_RESET -> {
+                    DesktopAppStartScreen(
+                        scaffoldState = scaffoldState,
+                        start = AppScreen.LoggedOut.AccountRecovery,
+                    )
+                }
+
+                is AppAccountState.NO_PROFILE -> {
+                    DesktopAppStartScreen(
+                        scaffoldState = scaffoldState,
+                        start = AppScreen.LoggedOut.ProfileSetup,
+                    )
+                }
+
+                is AppAccountState.EMAIL_VERIFICATION -> {
+                    DesktopAppStartScreen(
+                        scaffoldState = scaffoldState,
+                        start = AppScreen.LoggedOut.EmailVerification,
+                    )
+                }
+
+                is AppAccountState.KEY_EXPIRED -> {
+                    DesktopAppStartScreen(
+                        scaffoldState = scaffoldState,
+                        start = AppScreen.LoggedOut.PasswordConfirmation,
+                    )
+                }
+
+                is AppAccountState.NO_USER -> {
+                    DesktopAppStartScreen(
+                        scaffoldState = scaffoldState,
+                        start = if (finalState.canRecoverGuest) {
+                            AppScreen.LoggedOut.Login()
+                        } else {
+                            AppScreen.LoggedOut.Welcome
+                        },
+                    )
+                }
+
+                is AppAccountState.NO_USER_DATA, AppAccountState.DATA_REFRESH -> {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        CircularProgressIndicator(color = MaterialTheme.colors.primary)
+                    }
+                }
+
+                is AppAccountState.USER_READY -> {
+                    DesktopMainAppScreen(scaffoldState = scaffoldState)
+                }
+            }
+
+            uiState.sessionExpiredDialog?.let { dialog ->
+                dialog.Show {
+                    vm.onEvent(MainActivityUiEvent.DialogAction(AlertDialogAction(dialog, it)))
+                }
+            }
+
+            uiState.appUpdateDialog?.let { dialog ->
+                dialog.Show {
+                    vm.onEvent(MainActivityUiEvent.DialogAction(AlertDialogAction(dialog, it)))
+                }
+            }
+        }
+    }
+
+    when (val finalState = uiState.appUpdateStatus) {
+        AppUpdateStatus.Idle -> {}
+        is AppUpdateStatus.Downloading -> {
+            LoadingDialog(
+                text = listOfNotNull("Downloading...", finalState.mb).joinToString(separator = "\n"),
+                progress = finalState.progress,
+                isCircular = false,
+            )
+        }
+
+        AppUpdateStatus.Installing -> {
+            LoadingDialog(text = "Installing...")
+        }
+    }
+
+    if (uiState.dataRefreshBlockingLoadingShown) {
+        LoadingDialog(
+            text = stringResource(MR.strings.login_step_generic_loading),
+            progress = null,
+        )
+    }
+}
+
+@Composable
+private fun DesktopAppStartScreen(
+    scaffoldState: androidx.compose.material.ScaffoldState,
+    start: AppScreen,
+) {
+    val appState = key(start) { rememberDesktopAppState(startScreen = start, scaffoldState = scaffoldState) }
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        scaffoldState = appState.scaffoldState,
+        snackbarHost = {
+            AppSnackbar(
+                drawingPaddingValues = WindowInsets.navigationBars.asPaddingValues(),
+                snackbarHostState = it,
+            )
+        },
+    ) { innerPadding ->
+        NavDisplay(
+            modifier = Modifier.padding(innerPadding),
+            backStack = appState.navController.backStack,
+            onBack = { appState.navController.popBackStack() },
+            entryDecorators = listOf(rememberSaveableStateHolderNavEntryDecorator()),
+            transitionSpec = { slidePushTransition() },
+            popTransitionSpec = { slidePopTransition() },
+            predictivePopTransitionSpec = { slidePopTransition() },
+            entryProvider = entryProvider { desktopLoggedOutEntries(appState) },
+        )
+    }
+}
+
+@Composable
+private fun DesktopMainAppScreen(
+    scaffoldState: androidx.compose.material.ScaffoldState,
+) {
+    val appState = rememberDesktopAppState(
+        startScreen = AppScreen.MainHome.MainMap(),
+        scaffoldState = scaffoldState,
+    )
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        scaffoldState = appState.scaffoldState,
+        snackbarHost = {
+            AppSnackbar(
+                drawingPaddingValues = WindowInsets.navigationBars.asPaddingValues(),
+                snackbarHostState = it,
+            )
+        },
+    ) { innerPadding ->
+        NavDisplay(
+            modifier = Modifier.padding(innerPadding),
+            backStack = appState.navController.backStack,
+            onBack = { appState.navController.popBackStack() },
+            entryDecorators = listOf(rememberSaveableStateHolderNavEntryDecorator()),
+            transitionSpec = { slidePushTransition() },
+            popTransitionSpec = { slidePopTransition() },
+            predictivePopTransitionSpec = { slidePopTransition() },
+            entryProvider = entryProvider {
+                desktopHomeEntries(appState)
+                desktopSettingsEntries(appState)
+                desktopCommonEntries(appState)
+            },
+        )
+    }
+}
+
+private fun AnimatedContentTransitionScope<*>.slidePushTransition(): ContentTransform =
+    slideIntoContainer(towards = AnimatedContentTransitionScope.SlideDirection.Start) togetherWith
+        slideOutOfContainer(towards = AnimatedContentTransitionScope.SlideDirection.Start, targetOffset = { it / 4 })
+
+private fun AnimatedContentTransitionScope<*>.slidePopTransition(): ContentTransform =
+    slideIntoContainer(towards = AnimatedContentTransitionScope.SlideDirection.Start, initialOffset = { -it / 4 }) togetherWith
+        slideOutOfContainer(towards = AnimatedContentTransitionScope.SlideDirection.End)
+
+private fun androidx.navigation3.runtime.EntryProviderScope<androidx.navigation3.runtime.NavKey>.desktopLoggedOutEntries(
+    appState: DesktopAppState,
+) {
+    entry<AppScreen.LoggedOut.Welcome> {
+        DesktopLoggedOutWelcome(appState)
+    }
+    entry<AppScreen.LoggedOut.WelcomeOnboarding> {
+        val vm: WelcomeOnboardingViewModel = remember { DesktopKoin.welcomeOnboardingVM }
+        val step = rememberSaveable { mutableStateOf(WelcomeOnboardingContent.entries.first()) }
+        WelcomeOnboardingScreenCore(
+            vm = vm,
+            isDemo = false,
+            step = step,
+            onFinish = {
+                appState.navController.navigate(
+                    screen = AppScreen.LoggedOut.Login(app.paralino.core.presentation.login.LoginScreenUiType.SIGNUP),
+                    popUpTo = AppScreen.LoggedOut.WelcomeOnboarding::class,
+                    inclusive = true,
+                )
+            },
+        )
+    }
+    entry<AppScreen.LoggedOut.Login> {
+        DesktopLogin(appState, it.screenUiType ?: LoginScreenState.defaultStartScreen)
+    }
+    entry<AppScreen.LoggedOut.ProfileSetup> {
+        DesktopProfileSetup(appState)
+    }
+    entry<AppScreen.LoggedOut.AccountRecovery> {
+        DesktopRecoverKeys(appState)
+    }
+    entry<AppScreen.LoggedOut.PasswordConfirmation> {
+        DesktopPasswordConfirmation(appState)
+    }
+    entry<AppScreen.LoggedOut.EmailVerification> {
+        DesktopVerifyEmail(appState)
+    }
+    entry<AppScreen.LoggedOut.ChangeEmail> {
+        DesktopLoggedOutChangeEmail(appState)
+    }
+    entry<AppScreen.LoggedOut.PasswordReset> {
+        DesktopResetPassword(appState, it.userId, it.secret)
+    }
+}
+
+private fun androidx.navigation3.runtime.EntryProviderScope<androidx.navigation3.runtime.NavKey>.desktopHomeEntries(
+    appState: DesktopAppState,
+) {
+    entry<AppScreen.MainHome.MainMap> {
+        DesktopHome(onLoggedOut = {
+            // Session ended: MainViewModel state flips to NO_USER and
+            // RootApp swaps the whole graph back to logged-out.
+        })
+    }
+}
+
+private fun androidx.navigation3.runtime.EntryProviderScope<androidx.navigation3.runtime.NavKey>.desktopSettingsEntries(
+    appState: DesktopAppState,
+) {
+    // Filled in the settings stage; kept as an entry scope so the
+    // graph shape matches Android's MainNavHost.
+}
+
+private fun androidx.navigation3.runtime.EntryProviderScope<androidx.navigation3.runtime.NavKey>.desktopCommonEntries(
+    appState: DesktopAppState,
+) {
+    // RawData + shared entries arrive with the settings stage.
+}

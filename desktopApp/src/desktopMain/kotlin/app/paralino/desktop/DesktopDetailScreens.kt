@@ -170,7 +170,7 @@ private fun DetailSettings(onLoggedOut: () -> Unit) {
 }
 
 @Composable
-private fun DetailPersonalCodes() {
+internal fun DetailPersonalCodes() {
     val vm = remember { DesktopKoin.personalCodeVM }
     val state by vm.uiState.collectAsState()
 
@@ -455,7 +455,7 @@ private fun DetailInvite(groupId: String, onDone: () -> Unit) {
 }
 
 @Composable
-private fun DetailSharing(
+internal fun DetailSharing(
     groupId: String,
     isSharing: Boolean,
     locationId: String?,

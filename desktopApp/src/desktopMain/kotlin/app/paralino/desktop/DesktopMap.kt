@@ -112,119 +112,80 @@ private const val KEYLESS_SATELLITE_STYLE = """{
 fun DesktopHome(onLoggedOut: () -> Unit = {}) {
     val onboardingVM = remember { DesktopKoin.onboardingVM }
     val onboardingState by onboardingVM.uiState.collectAsState()
+    val appState = rememberCoreUiState()
     var showCreateGroup by remember { mutableStateOf(false) }
+    var overlay by remember { mutableStateOf<String?>(null) }
+    var overlayGroupId by remember { mutableStateOf<String?>(null) }
+    var notice by remember { mutableStateOf<String?>(null) }
 
     when (val state = onboardingState) {
         is Resource.Ready -> {
-            if (showCreateGroup) {
-                DesktopCreateGroup(onDone = { showCreateGroup = false })
-            } else if (state.data.canDisplayMap) {
-                DesktopMapHome(onLoggedOut = onLoggedOut)
-            } else {
-                DesktopOnboarding(
-                    vm = onboardingVM,
-                    step = state.data.onboardingStep,
-                    personalCode = state.data.personalCode?.code,
-                    onOpenCreateGroup = { showCreateGroup = true },
-                )
+            when {
+                showCreateGroup -> {
+                    DesktopCreateGroup(onDone = { showCreateGroup = false })
+                }
+
+                overlay == "codes" -> {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Button(onClick = { overlay = null }) { Text("Back") }
+                        DetailPersonalCodes()
+                    }
+                }
+
+                overlay == "sharing" -> {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Button(onClick = { overlay = null }) { Text("Back") }
+                        DetailSharing(
+                            groupId = overlayGroupId.orEmpty(),
+                            isSharing = false,
+                            locationId = null,
+                            onDone = { overlay = null },
+                        )
+                    }
+                }
+
+                state.data.canDisplayMap -> {
+                    DesktopMapHome(onLoggedOut = onLoggedOut)
+                }
+
+                else -> {
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        notice?.let {
+                            Text(
+                                it,
+                                modifier = Modifier.padding(16.dp),
+                                style = MaterialTheme.typography.body1,
+                            )
+                        }
+                        // Same common onboarding UI as Android
+                        // (AccountOnboardingScreenCore via its wrapper).
+                        app.paralino.core.ui.onboarding.account.AccountOnboardingScreenCore(
+                            appState = appState,
+                            vm = onboardingVM,
+                            onCreateGroup = { showCreateGroup = true },
+                            openPersonalCodes = { overlay = "codes" },
+                            onSharePersonalCode = { code ->
+                                DesktopKoin.deviceApiProvider.copyToClipboard(code)
+                                notice = "Personal code copied: $code"
+                            },
+                            openSharingScreen = { groupId ->
+                                overlayGroupId = groupId.id
+                                overlay = "sharing"
+                            },
+                            askNotificationPermission = {
+                                notice = "Notifications are enabled on desktop"
+                            },
+                            openGroupJoinWelcome = { groupId ->
+                                notice = "Joined group $groupId"
+                            },
+                        )
+                    }
+                }
             }
         }
 
         else -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             CircularProgressIndicator()
-        }
-    }
-}
-
-@Composable
-private fun DesktopOnboarding(
-    vm: AccountOnboardingViewModel,
-    step: AccountOnboardingContent?,
-    personalCode: String?,
-    onOpenCreateGroup: () -> Unit,
-) {
-    var notice by remember { mutableStateOf<String?>(null) }
-
-    LaunchedEffect(vm) {
-        vm.events.collectLatest { event ->
-            when (event) {
-                is AccountOnboardingScreenEvent.OpenGroupCreate -> onOpenCreateGroup()
-                is AccountOnboardingScreenEvent.SharePersonalCode -> {
-                    DesktopKoin.deviceApiProvider.copyToClipboard(event.code)
-                    notice = "Personal code copied: ${event.code}"
-                }
-
-                is AccountOnboardingScreenEvent.OpenSharingStart ->
-                    notice = "Sharing setup coming soon on desktop"
-
-                is AccountOnboardingScreenEvent.OpenGroupJoinWelcome ->
-                    notice = "Joined group ${event.groupId}"
-
-                AccountOnboardingScreenEvent.OpenPersonalCodes ->
-                    notice = "Personal codes coming soon on desktop"
-
-                AccountOnboardingScreenEvent.AskNotificationPermission ->
-                    notice = "Notifications are enabled on desktop"
-
-                null -> {}
-            }
-        }
-    }
-
-    fun send(event: AccountOnboardingUiEvent) {
-        vm.onEvent(AccountOnboardingScreenUiEvent.OnboardingStep(event))
-    }
-
-    Column(modifier = Modifier.padding(32.dp)) {
-        Text("Welcome to Paralino", style = MaterialTheme.typography.h5)
-        notice?.let { Text(it, modifier = Modifier.padding(vertical = 8.dp)) }
-
-        when (step) {
-            AccountOnboardingContent.GroupOnboardingIntro -> {
-                Text("Share live locations with your group — privately, end-to-end encrypted.")
-                Button(onClick = { send(AccountOnboardingUiEvent.ConfirmOnboarding) }) { Text("Next") }
-            }
-
-            AccountOnboardingContent.GroupChoice -> {
-                Text("Create a group, or join one with a personal code.")
-                Button(onClick = { send(AccountOnboardingUiEvent.SelectCreateGroup) }) { Text("Create group") }
-                Button(onClick = { send(AccountOnboardingUiEvent.SelectJoinGroup) }) { Text("Join with code") }
-                Button(onClick = { send(AccountOnboardingUiEvent.SkipOnboarding) }) { Text("Later") }
-            }
-
-            AccountOnboardingContent.GroupCreate -> {
-                Text("Create your group — you'll be the admin.")
-                Button(onClick = { send(AccountOnboardingUiEvent.ConfirmOnboarding) }) { Text("Continue") }
-                Button(onClick = { send(AccountOnboardingUiEvent.SkipOnboarding) }) { Text("Someone invited me") }
-            }
-
-            is AccountOnboardingContent.ParalinoID -> {
-                Text("Share your personal code so a group admin can invite you.")
-                personalCode?.let { Text("Your code: $it", style = MaterialTheme.typography.h6) }
-                if (step.didShareCode) {
-                    Text("Waiting for an invite…")
-                    if (step.canCloseWaiting) {
-                        Button(onClick = { send(AccountOnboardingUiEvent.ConfirmOnboarding) }) { Text("Explore app") }
-                    }
-                } else {
-                    Button(onClick = { send(AccountOnboardingUiEvent.SharePersonalCode) }) { Text("Copy code") }
-                    Button(onClick = { send(AccountOnboardingUiEvent.ConfirmOnboarding) }) { Text("Next") }
-                }
-                Button(onClick = { send(AccountOnboardingUiEvent.SkipOnboarding) }) { Text("I'm starting a group instead") }
-            }
-
-            AccountOnboardingContent.PushNotifications -> {
-                Text("Get notified about group activity.")
-                Button(onClick = { send(AccountOnboardingUiEvent.ConfirmOnboarding) }) { Text("Next") }
-                Button(onClick = { send(AccountOnboardingUiEvent.SkipOnboarding) }) { Text("Not now") }
-            }
-
-            AccountOnboardingContent.PrivacyZonesIntro -> {
-                Text("Privacy zones hide your location in places you choose.")
-                Button(onClick = { send(AccountOnboardingUiEvent.ConfirmOnboarding) }) { Text("OK") }
-            }
-
-            null -> Text("Loading…")
         }
     }
 }

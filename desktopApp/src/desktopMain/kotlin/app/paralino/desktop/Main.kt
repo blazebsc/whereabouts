@@ -88,6 +88,16 @@ object DesktopKoin : KoinComponent {
     val memberCryptoKeyRotation: app.paralino.core.domain.crypto.group.IMemberCryptoKeyRotation get() = get()
     val cryptoKEKRepo: app.paralino.core.domain.crypto.group.CryptoKEKLocalRepository get() = get()
     val refreshEverything: app.paralino.core.domain.user.RefreshEverythingUseCase get() = get()
+    val mainVM: app.paralino.core.presentation.main.MainViewModel get() = get()
+    val appPrefs: app.paralino.core.db.AppPrefs get() = get()
+    val editProfileVM: app.paralino.core.presentation.settings.editprofile.EditProfileViewModel get() = get()
+    val verifyEmailVM: app.paralino.core.presentation.login.emailverify.VerifyEmailViewModel get() = get()
+    val passwordConfirmationVM: app.paralino.core.presentation.login.password_confirmation.PasswordConfirmationViewModel get() = get()
+    val recoverKeysVM: app.paralino.core.presentation.login.recover.RecoverKeysViewModel get() = get()
+    val changeEmailVM: app.paralino.core.presentation.settings.emailchange.ChangeEmailViewModel get() = get()
+    val welcomeOnboardingVM: app.paralino.core.presentation.onboarding.WelcomeOnboardingViewModel get() = get()
+    fun resetPasswordVM(userId: String, secret: String): app.paralino.core.presentation.login.passwordreset.ResetPasswordViewModel =
+        get { parametersOf(userId, secret) }
 }
 
 fun main() {
@@ -102,13 +112,20 @@ fun main() {
         System.setProperty("java.util.prefs.userRoot", "$dataHome/paralino/prefs")
     }
 
-    // Production default; PARALINO_SERVER_URL overrides (local dev).
-    val serverUrl = System.getenv("PARALINO_SERVER_URL") ?: "https://wb.blake7.eu.org"
+    // Server resolution (mirrors Android fork): env override wins,
+    // then the self-host config saved by the first-run setup screen,
+    // then the production default.
+    val envServerUrl = System.getenv("PARALINO_SERVER_URL")
+    val bootstrapPrefs = app.paralino.core.db.AppPrefs(app.paralino.core.db.AppPrefsProvider())
+    val selfHosted = bootstrapPrefs.hasSelfHostConfig
+    val serverUrl = envServerUrl
+        ?: bootstrapPrefs.selfHostServerUrl.takeIf { selfHosted }
+        ?: "https://wb.blake7.eu.org"
     val buildConfig = AppBuildConfig(
         prodServerConfig = ApiServerConfig(
             serverUrl = serverUrl,
-            projectId = "standalone",
-            publicServerUrl = serverUrl,
+            projectId = bootstrapPrefs.selfHostProjectId.takeIf { selfHosted } ?: "standalone",
+            publicServerUrl = bootstrapPrefs.selfHostPublicUrl.takeIf { selfHosted } ?: serverUrl,
         ),
         devServerConfig = null,
         billingRCApiKey = null,
@@ -140,6 +157,48 @@ fun main() {
     }
     if (System.getenv("PARALINO_DRIVE") == "creategroup") {
         val ok = runDriveCreateGroup()
+        kotlin.system.exitProcess(if (ok) 0 else 1)
+    }
+    if (System.getenv("PARALINO_DRIVE") == "profile") {
+        val ok = kotlinx.coroutines.runBlocking {
+            val name = System.getenv("DRV_NAME") ?: "Fresh One"
+            val vm = DesktopKoin.editProfileVM
+            vm.onNameChange(name)
+            val done = kotlinx.coroutines.CompletableDeferred<Unit>()
+            val job = launch {
+                vm.events.collect { event ->
+                    if (event is app.paralino.core.presentation.settings.editprofile.EditProfileScreenEvent.ProfileUpdated) {
+                        done.complete(Unit)
+                    }
+                }
+            }
+            vm.proceed()
+            try {
+                kotlinx.coroutines.withTimeout(60_000) { done.await() }
+                println("DRIVE-PROFILE OK name=$name")
+                true
+            } catch (e: Exception) {
+                println("DRIVE-PROFILE FAILED state=${vm.uiState} cause=$e")
+                false
+            } finally {
+                job.cancel()
+            }
+        }
+        kotlin.system.exitProcess(if (ok) 0 else 1)
+    }
+    if (System.getenv("PARALINO_DRIVE") == "serversetup") {
+        val ok = kotlinx.coroutines.runBlocking {
+            val url = System.getenv("DRV_URL") ?: "http://127.0.0.1:8100"
+            val prefs = DesktopKoin.appPrefs
+            val status = app.paralino.desktop.ui.connect(url, prefs) {
+                println("DRIVE-SERVERSETUP configured callback")
+            }
+            runCatching {
+                java.util.prefs.Preferences.userRoot().node("paralino.prefs_user").flush()
+            }
+            println("DRIVE-SERVERSETUP status=$status hasConfig=${prefs.hasSelfHostConfig} serverUrl=${prefs.selfHostServerUrl}")
+            prefs.hasSelfHostConfig
+        }
         kotlin.system.exitProcess(if (ok) 0 else 1)
     }
     if (System.getenv("PARALINO_DRIVE") == "code") {
@@ -341,7 +400,7 @@ fun main() {
             org.maplibre.compose.desktop.ProvideMapPresentationHost(host = mapHost) {
                 AppTheme {
                     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colors.background) {
-                        DesktopRoot()
+                        app.paralino.desktop.ui.DesktopRootApp(serverEnvOverride = envServerUrl != null)
                     }
                 }
             }
@@ -450,95 +509,5 @@ private fun runDriveCreateGroup(): Boolean = kotlinx.coroutines.runBlocking {
         false
     } finally {
         groupJob.cancel()
-    }
-}
-
-private sealed interface Screen {
-    data object Welcome : Screen
-    data class Login(val type: LoginScreenUiType) : Screen
-    data object SignedIn : Screen
-}
-
-@Composable
-private fun DesktopRoot() {
-    var screen by remember { mutableStateOf<Screen>(Screen.Welcome) }
-
-    // Restore a persisted session (cookie jar survives restarts) instead
-    // of forcing Welcome -> Login on every launch.
-    LaunchedEffect(Unit) {
-        val restored = kotlinx.coroutines.withTimeoutOrNull(3_000) {
-            DesktopKoin.userRepo.localUser.first {
-                it is app.paralino.core.models.Resource.Ready && it.data?.data != null
-            }
-        }
-        if (restored != null) screen = Screen.SignedIn
-    }
-    when (val current = screen) {
-        Screen.Welcome -> WelcomeScreen(
-            vm = DesktopKoin.loggedOutVM,
-            paddingValues = PaddingValues(16.dp),
-            onLoginClick = { screen = Screen.Login(LoginScreenUiType.LOGIN) },
-            onStartClick = { screen = Screen.Login(LoginScreenUiType.SIGNUP) },
-        )
-
-        is Screen.Login -> DesktopLoginForm(
-            type = current.type,
-            onSuccess = { screen = Screen.SignedIn },
-        )
-
-        Screen.SignedIn -> DesktopHome(onLoggedOut = { screen = Screen.Welcome })
-    }
-}
-
-@Composable
-private fun DesktopLoginForm(type: LoginScreenUiType, onSuccess: () -> Unit) {
-    val vm = remember(type) { DesktopKoin.loginVM(type) }
-    val state by vm.uiState.collectAsState()
-
-    LaunchedEffect(vm) {
-        vm.events.collect { event ->
-            if (event is LoginScreenEvent.UserReady) onSuccess()
-        }
-    }
-
-    Column(modifier = Modifier.padding(24.dp)) {
-        Text(
-            text = if (type == LoginScreenUiType.SIGNUP) "Create account" else "Log in",
-            style = MaterialTheme.typography.h5,
-        )
-        OutlinedTextField(
-            value = state.email,
-            onValueChange = { vm.onEmailChange(it) },
-            label = { Text("Email") },
-            singleLine = true,
-            isError = state.hasEmailError,
-        )
-        OutlinedTextField(
-            value = state.password,
-            onValueChange = { vm.onPasswordChange(it) },
-            label = { Text("Password") },
-            singleLine = true,
-            isError = state.hasPasswordError,
-            visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
-        )
-        if (type == LoginScreenUiType.SIGNUP) {
-            OutlinedTextField(
-                value = state.passwordConfirm,
-                onValueChange = { vm.onPasswordConfirmChange(it) },
-                label = { Text("Confirm password") },
-                singleLine = true,
-                isError = state.hasPasswordConfirmError,
-                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
-            )
-        }
-        if (state.actionLoading) {
-            CircularProgressIndicator()
-        } else {
-            Button(onClick = { vm.onEvent(LoginScreenUiEvent.LoginOrSignup) }) {
-                Text(if (type == LoginScreenUiType.SIGNUP) "Create account" else "Log in")
-            }
-        }
-        state.stepInfo?.let { Text("Status: $it") }
-        state.alertDialog?.let { Text("Dialog: $it") }
     }
 }
