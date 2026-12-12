@@ -35,11 +35,19 @@ data class ConfigData(
      * i.e. if value is 2, clients should use bulk api if actively updating 2 or more locations
      */
     val bulkLocationApiThreshold: Int = 0,
+    /**
+     * Wire-contract version advertised by the server in /config.
+     * 0 = server predates version advertisement (unknown).
+     */
+    val apiVersion: Int = 0,
 ) {
 
     val isEmailEnabled: Boolean get() = AppBuildConfig.instance.isDevMode || emailEnabled
 
     companion object {
+        /** Highest server API version this client understands. */
+        const val SUPPORTED_API_VERSION = 1
+
         fun init(nodes: List<RemoteConfigEntity>): ConfigData {
             val map = nodes.associateBy { it.id }.mapValues { it.value.value }
             return ConfigData(
@@ -71,6 +79,7 @@ data class ConfigData(
                     }
                 } ?: emptyList(),
                 bulkLocationApiThreshold = map.get("bulkLocationApiThreshold")?.toIntOrNull() ?: 0,
+                apiVersion = map.get("apiVersion")?.toIntOrNull() ?: 0,
             )
         }
     }

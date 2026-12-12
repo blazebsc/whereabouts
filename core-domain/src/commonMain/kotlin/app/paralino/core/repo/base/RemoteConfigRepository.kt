@@ -2,6 +2,7 @@ package app.paralino.core.repo.base
 
 import app.paralino.core.db.AppPrefs
 import app.paralino.core.db.MainDatabaseHelper
+import app.paralino.core.logg
 import app.paralino.core.db.main.common.RemoteConfigEntity
 import app.paralino.core.models.base.BillingConfigData
 import app.paralino.core.models.base.ConfigData
@@ -114,6 +115,19 @@ class RemoteConfigRepository(
         }
 
         val newConfig = ConfigData.init(newConfigValues)
+        if (newConfig.apiVersion > ConfigData.SUPPORTED_API_VERSION) {
+            logg.w(
+                "remote_config",
+                "Server API v${newConfig.apiVersion} is newer than supported " +
+                    "v${ConfigData.SUPPORTED_API_VERSION} — update the app if features misbehave",
+            )
+        } else if (newConfig.apiVersion in 1..<ConfigData.SUPPORTED_API_VERSION) {
+            logg.w(
+                "remote_config",
+                "Server API v${newConfig.apiVersion} is older than supported " +
+                    "v${ConfigData.SUPPORTED_API_VERSION} — update the server",
+            )
+        }
         updateCache(newConfig)
 
         database.remoteConfigDao.recreateConfig(newConfigValues)

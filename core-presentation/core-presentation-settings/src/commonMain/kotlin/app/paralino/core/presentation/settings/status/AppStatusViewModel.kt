@@ -96,7 +96,8 @@ class AppStatusViewModel(
                         connection = AppStatusConnectionState(
                             status = deviceStatus.networkStatus.status,
                             networkType = deviceStatus.networkStatus.networkType,
-                            signalStrength = NetworkSignalStrength.fromLevel(signalStrength)
+                            signalStrength = NetworkSignalStrength.fromLevel(signalStrength),
+                            apiVersion = remoteConfigRepository.getCachedConfigOnce().apiVersion
                         )
                     )
                 }

@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"time"
 
 	"golang.org/x/crypto/blake2b"
 
@@ -224,6 +225,10 @@ func (s *Server) requireUserWrap(next func(http.ResponseWriter, *http.Request)) 
 	}
 }
 
+// apiVersion is the wire-contract version advertised in /config.
+// Bump only on breaking contract changes; clients warn on mismatch.
+const apiVersion = 1
+
 func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 	// the app requires a non-blank serverUrl + projectId to save the config;
 	// echo the request origin like the original function does
@@ -239,6 +244,7 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 	OK(w, map[string]any{
 		"serverUrl":                      scheme + "://" + r.Host,
 		"projectId":                      "standalone",
+		"apiVersion":                     apiVersion,
 		"emailEnabled":                   cfg.EmailEnabled,
 		"bulkLocationApiThreshold":       cfg.BulkLocationAPIThreshold,
 		"planGracePeriodFallbackSeconds": cfg.PlanGracePeriodFallbackSecs,
@@ -307,6 +313,12 @@ func (s *Server) handleAPITest(w http.ResponseWriter, r *http.Request) {
 // account identity — for email-privacy accounts that is the opaque
 // sha256(email)@wbd.invalid form.
 func (s *Server) handleLoginDetails(w http.ResponseWriter, r *http.Request) {
+	detailsKey := "login-details|" + clientIP(r)
+	if !authGuard().allow(detailsKey, 20, time.Minute) {
+		Fail(w, http.StatusTooManyRequests, "rate_limited", "Too many attempts, try again later")
+		return
+	}
+	authGuard().recordFailure(detailsKey)
 	identity := parseLoginEmail(r)
 	if identity == "" || !strings.Contains(identity, "@") {
 		Fail(w, http.StatusBadRequest, "validation_error", "Body must be the account email")

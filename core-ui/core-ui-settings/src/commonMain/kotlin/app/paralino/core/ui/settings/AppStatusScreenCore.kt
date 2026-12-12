@@ -268,6 +268,18 @@ private fun AppStatusConnectionTable(
                 )
             }
         }
+        AppStatusTableRow(
+            label = stringResource(MR.strings.setting_status_connection_apiVersion),
+            value = if (connection.apiVersion == 0) "—" else "v${connection.apiVersion}",
+            valueColor = if (
+                connection.apiVersion != 0 &&
+                connection.apiVersion != app.paralino.core.models.base.ConfigData.SUPPORTED_API_VERSION
+            ) {
+                AppColors.redMain
+            } else {
+                Color.Unspecified
+            }
+        )
         if (connection.status.isOnline) {
             AppStatusApiTestRow(
                 apiTest = apiTest,

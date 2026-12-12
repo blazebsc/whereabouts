@@ -29,7 +29,8 @@ data class AppStatusRequirementState(
 data class AppStatusConnectionState(
     val status: ConnectionStatus,
     val networkType: NetworkType?,
-    val signalStrength: NetworkSignalStrength?
+    val signalStrength: NetworkSignalStrength?,
+    val apiVersion: Int = 0
 )
 
 data class AppStatusPushServiceState(

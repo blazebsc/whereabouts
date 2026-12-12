@@ -85,6 +85,12 @@ func (s *Server) handleAccountCreate(w http.ResponseWriter, r *http.Request) {
 		Fail(w, http.StatusBadRequest, "validation_error", "Missing email or password")
 		return
 	}
+	signupKey := "signup|" + clientIP(r)
+	if !authGuard().allow(signupKey, 10, time.Hour) {
+		Fail(w, http.StatusTooManyRequests, "rate_limited", "Too many signup attempts, try again later")
+		return
+	}
+	authGuard().recordFailure(signupKey)
 	if !strings.HasSuffix(body.Email, "@wbd.invalid") && !strings.Contains(body.Email, "@") {
 		Fail(w, http.StatusBadRequest, "validation_error", "Invalid email")
 		return
@@ -131,18 +137,27 @@ func (s *Server) handleAccountLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	guardKey := loginKey(r, body.Email)
+	if !authGuard().allow(guardKey, 5, time.Minute) {
+		Fail(w, http.StatusTooManyRequests, "rate_limited", "Too many failed attempts, try again later")
+		return
+	}
+
 	var id, hash, name, prefs string
 	err := s.DB.QueryRow(
 		`SELECT "$id", "passwordHash", "name", "prefs" FROM "users" WHERE "email" = ?`, body.Email,
 	).Scan(&id, &hash, &name, &prefs)
 	if err != nil {
+		authGuard().recordFailure(guardKey)
 		Fail(w, http.StatusUnauthorized, "invalid_credentials", "Invalid credentials")
 		return
 	}
 	if !VerifyLoginKey(hash, body.Password) {
+		authGuard().recordFailure(guardKey)
 		Fail(w, http.StatusUnauthorized, "invalid_credentials", "Invalid credentials")
 		return
 	}
+	authGuard().recordSuccess(guardKey)
 
 	token, expiry := s.Sessions.Create(id, body.Email)
 	setSessionCookie(w, token, expiry)
