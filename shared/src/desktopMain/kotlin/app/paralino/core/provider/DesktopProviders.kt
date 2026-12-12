@@ -174,12 +174,19 @@ class ConnectionStatusProviderDesktop(appBuildConfig: AppBuildConfig) :
                 "802-11-wireless" -> {
                     val apPath = ac["SpecificObject"].asPath() ?: continue
                     val ap = nmProps(apPath, "org.freedesktop.NetworkManager.AccessPoint")
-                    val ssid = (ap["Ssid"]?.value as? ByteArray)
+                    // 'ay' may surface as ByteArray or List<Byte> depending
+                    // on the dbus-java version — accept both.
+                    val ssidBytes: ByteArray? = when (val v = ap["Ssid"]?.value) {
+                        is ByteArray -> v
+                        is List<*> -> ByteArray(v.size) { i -> (v[i] as? Number)?.toByte() ?: 0 }
+                        else -> null
+                    }
+                    val ssid = ssidBytes
                         ?.let { runCatching { String(it, Charsets.UTF_8) }.getOrNull() }
                         ?.takeIf { it.isNotBlank() }
                     wifiChoice = WifiChoice(
                         ssid = ssid,
-                        bssid = ap["Bssid"].asString(),
+                        bssid = ap["Bssid"].asString() ?: ap["HwAddress"].asString(),
                         strength = ap["Strength"].asInt(),
                         acPath = acPath,
                     )
