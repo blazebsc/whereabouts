@@ -3,6 +3,7 @@ package app.paralino.core.domain.location
 import app.paralino.core.domain.location.history.SavePendingLocationUseCase
 import app.paralino.core.logg
 import app.paralino.core.models.base.GroupOrSpaceId
+import app.paralino.core.models.location.LocationUpdateDataFromDevice
 import app.paralino.core.models.location.MemberDeviceStatus
 import app.paralino.core.models.location.MemberDeviceStatusType
 import app.paralino.core.models.location.MemberGroupIdForUpload
@@ -30,7 +31,7 @@ class MemberDeviceStatusProcessor(
     private val appPrefs: AppPrefs,
 ) : BaseRepository() {
 
-    suspend fun pushDeviceStatus(groupId: GroupOrSpaceId) {
+    suspend fun pushDeviceStatus(groupId: GroupOrSpaceId, location: LocationUpdateDataFromDevice? = null) {
         triggerRemoteMaybe(
             remotePreference = RemotePreference.CACHE(
                 key = "device_status",
@@ -40,7 +41,7 @@ class MemberDeviceStatusProcessor(
             val lastLocation = oneTimeLocationProvider.getLastLocation(IOneTimeLocationProvider.RequestType.CacheOnly)
             val payload = payloadProvider.getLocationPayload(
                 groupId = groupId,
-                data = lastLocation,
+                data = location ?: lastLocation,
                 contract = sharingManager.currentSharingContractForGroup(groupId)
             ).payload
 
