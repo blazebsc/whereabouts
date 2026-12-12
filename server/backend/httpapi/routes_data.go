@@ -1065,7 +1065,9 @@ func (s *Server) handleKeysUpdateGroup(w http.ResponseWriter, r *http.Request) {
 	OK(w, map[string]any{})
 }
 
-// POST /sos (sos.js) — the event rides the realtime channel; the route acks
+// POST /sos (sos.js) — panic button / crash escalation: fan high-importance
+// "sos" push docs out to every other member of the caller's groups (or just
+// groupId when given). Android sends no body.
 func (s *Server) handleSOS(w http.ResponseWriter, r *http.Request) {
 	user, ok := s.requireUser(w, r)
 	if !ok {
@@ -1073,12 +1075,51 @@ func (s *Server) handleSOS(w http.ResponseWriter, r *http.Request) {
 	}
 	var body map[string]any
 	_ = json.NewDecoder(r.Body).Decode(&body)
-	groupID := str(body, "groupId")
-	if groupID == "" {
-		Fail(w, http.StatusBadRequest, "validation_error", "Missing groupId")
+	wanted := str(body, "groupId")
+
+	memberships, _ := s.Docs.List("group_members", []store.Query{
+		{Method: "equal", Attribute: "ownerUserId", Values: []any{user.ID}},
+		{Method: "limit", Values: []any{100}},
+	})
+	groupIDs := []string{}
+	seenGroup := map[string]bool{}
+	for _, m := range memberships {
+		gid := str(m, "groupId")
+		if gid == "" || seenGroup[gid] || (wanted != "" && gid != wanted) {
+			continue
+		}
+		seenGroup[gid] = true
+		groupIDs = append(groupIDs, gid)
+	}
+	if len(groupIDs) == 0 {
+		Fail(w, http.StatusBadRequest, "validation_error", "No groups to alert")
 		return
 	}
-	OK(w, map[string]any{"sent": true, "groupId": groupID, "from": user.ID})
+
+	// one doc per target; content carries the first shared group — the
+	// client's SosNotificationProcessor needs groupId to render/refresh
+	targetGroup := map[string]string{}
+	for _, gid := range groupIDs {
+		for _, uid := range s.groupMembersExcept(gid, user.ID) {
+			if _, ok := targetGroup[uid]; !ok {
+				targetGroup[uid] = gid
+			}
+		}
+	}
+
+	for uid, gid := range targetGroup {
+		content, _ := json.Marshal(map[string]any{
+			"memberUserId": user.ID,
+			"groupId":      gid,
+			"triggerAt":    store.NowUTCString(),
+		})
+		_, _ = s.Docs.Create("push_notifications", store.NewID(), map[string]any{
+			"type": "sos", "importance": "high", "content": string(content),
+			"deviceId": nil, "eventId": nil, "expiresAt": nil,
+			"readUserId": uid,
+		})
+	}
+	OK(w, map[string]any{"alerted": len(targetGroup)})
 }
 
 // ---------- places (places.js) ----------

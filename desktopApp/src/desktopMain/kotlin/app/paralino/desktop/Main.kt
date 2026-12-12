@@ -153,6 +153,9 @@ object DesktopKoin : KoinComponent {
     val recoverKeysVM: app.paralino.core.presentation.login.recover.RecoverKeysViewModel get() = get()
     val changeEmailVM: app.paralino.core.presentation.settings.emailchange.ChangeEmailViewModel get() = get()
     val welcomeOnboardingVM: app.paralino.core.presentation.onboarding.WelcomeOnboardingViewModel get() = get()
+    val functionsApi: app.paralino.core.repo.api.IFunctionsApi get() = get()
+    val pushProviderManager: app.paralino.core.repo.user.IPushProviderManager get() = get()
+    val pushHandler: app.paralino.core.domain.notifications.PushNotificationHandler get() = get()
     fun resetPasswordVM(userId: String, secret: String): app.paralino.core.presentation.login.passwordreset.ResetPasswordViewModel =
         get { parametersOf(userId, secret) }
 }
@@ -459,6 +462,24 @@ fun main() {
         }
         kotlin.system.exitProcess(if (ok) 0 else 1)
     }
+    if (System.getenv("PARALINO_DRIVE") == "sos") {
+        // Same call the map sheet SOS button makes (Android SafetyManager).
+        val ok = kotlinx.coroutines.runBlocking {
+            runCatching {
+                val r = DesktopKoin.functionsApi.runAndWait(app.paralino.core.repo.api.ServerFunction.SOS, null)
+                println("DRIVE-SOS OK response=${r.response} statusCode=${r.statusCode}")
+            }.onFailure { println("DRIVE-SOS FAILED $it") }.isSuccess
+        }
+        kotlin.system.exitProcess(if (ok) 0 else 1)
+    }
+    if (System.getenv("PARALINO_DRIVE") == "pushsync") {
+        val ok = kotlinx.coroutines.runBlocking {
+            val r = DesktopKoin.pushHandler.checkForPushNotifications()
+            println("DRIVE-PUSHSYNC result=$r")
+            r.isSuccess
+        }
+        kotlin.system.exitProcess(if (ok) 0 else 1)
+    }
     if (System.getenv("PARALINO_DRIVE") == "share") {
         val groupId = System.getenv("DRV_GROUP_ID") ?: ""
         val ok = kotlinx.coroutines.runBlocking {
@@ -470,11 +491,24 @@ fun main() {
         kotlin.system.exitProcess(if (ok) 0 else 1)
     }
 
-    // Desktop has no OS location service pushing fixes (Android's
-    // LocationService does): poll the one-time provider and feed the
-    // shared upload engine, which applies the common filtering.
-    // ponytail: fixed 30s feed; tie to LocationPerformanceType when
-    // GeoClue lands.
+    // Desktop has no OS push channel and no location service pushing
+    // fixes (Android's socket service / LocationService do): poll the
+    // shared handlers instead. Push sync mirrors Android's periodic
+    // socket poll; the handler itself is execution-locked + cached.
+    kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO + kotlinx.coroutines.SupervisorJob()).launch {
+        while (true) {
+            runCatching { DesktopKoin.pushProviderManager.syncPushNotifications() }
+                .onFailure { println("DESKTOP push poll failed: $it") }
+            kotlinx.coroutines.delay(60_000)
+        }
+    }
+
+    // Poll the one-time provider and feed the shared upload engine,
+    // which applies the common filtering. Interval derives from the
+    // current performance model exactly like Android's
+    // LocationRequestModels (HIGH types: Android requests 1s fixes and
+    // lets the filter decide; desktop polls at the 3s HighPerformance
+    // config instead of spinning on GeoClue).
     kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO + kotlinx.coroutines.SupervisorJob()).launch {
         // Restored-session launches never hit the mobile login path that
         // triggers a full refresh, and the fallback skips when no
@@ -493,22 +527,45 @@ fun main() {
 
         kotlinx.coroutines.delay(5_000)
         while (true) {
+            var intervalMs = 30_000L
             runCatching {
+                val perfModel = DesktopKoin.locationPerformanceManager.locationPerformanceType.value
+                intervalMs = when (perfModel.current) {
+                    app.paralino.core.models.location.LocationPerformanceType.HIGH,
+                    app.paralino.core.models.location.LocationPerformanceType.HIGHER_FOCUS,
+                    app.paralino.core.models.location.LocationPerformanceType.VERY_HIGH,
+                    app.paralino.core.models.location.LocationPerformanceType.MANUAL_BOOST -> 3_000L
+
+                    app.paralino.core.models.location.LocationPerformanceType.MEDIUM_HIGH -> 10_000L
+
+                    // Android sets updateInterval + minUpdateInterval on the
+                    // provider and gets movement-triggered fixes in between;
+                    // desktop polling at the min interval is the equivalent
+                    // (the common filter drops unchanged fixes).
+                    app.paralino.core.models.location.LocationPerformanceType.BALANCED ->
+                        perfModel.balancedPerformanceSettings.config.minUpdateInterval.inWholeMilliseconds
+
+                    app.paralino.core.models.location.LocationPerformanceType.BATTERY_SAVER ->
+                        perfModel.batterySaverPerformanceSettings.config.minUpdateInterval.inWholeMilliseconds
+
+                    app.paralino.core.models.location.LocationPerformanceType.HIGH_BATTERY_SAVER ->
+                        app.paralino.core.repo.location.LocationPerformanceSettingsType.BatterySaver.Level1.minUpdateInterval.inWholeMilliseconds
+                }
                 val sharing = DesktopKoin.locationSharingManager.isSharingActiveMaybe()
                 val loc = if (sharing) {
                     DesktopKoin.oneTimeLocationProvider.getLastLocation(
                         app.paralino.core.provider.IOneTimeLocationProvider.RequestType.Fetch(
                             timeoutMillis = 15_000,
-                            type = app.paralino.core.models.location.LocationPerformanceType.BALANCED,
+                            type = perfModel.current,
                         ),
                     )
                 } else {
                     null
                 }
-                println("DESKTOP feed sharing=$sharing loc=${loc?.lat},${loc?.lng}")
+                println("DESKTOP feed sharing=$sharing perf=${perfModel.current} intervalMs=$intervalMs loc=${loc?.lat},${loc?.lng}")
                 loc?.let { DesktopKoin.locationUploadEngine.registerNewLocation(it) }
             }.onFailure { println("DESKTOP location feed failed: $it") }
-            kotlinx.coroutines.delay(30_000)
+            kotlinx.coroutines.delay(intervalMs.coerceAtLeast(3_000L))
         }
     }
 

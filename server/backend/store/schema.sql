@@ -171,6 +171,7 @@ CREATE TABLE IF NOT EXISTS "push_notifications" (
   "expiresAt" TEXT,
   "deviceId" TEXT,
   "eventId" TEXT,
+  "readUserId" TEXT,
   "type" TEXT NOT NULL,
   "importance" TEXT NOT NULL,
   "content" TEXT,

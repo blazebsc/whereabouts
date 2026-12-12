@@ -123,7 +123,11 @@ object KoinDesktop {
             single<IConnectionStatusProvider> { ConnectionStatusProviderDesktop(get()) }
             single<ILocationStatusProvider> { LocationStatusProviderDesktop() }
             single<INotificationStatusProvider> { NotificationStatusProviderDesktop() }
-            single<IPushProviderManager> { PushProviderManagerDesktop() }
+            single<IPushProviderManager> {
+                PushProviderManagerDesktop(lazy {
+                    get<app.paralino.core.domain.notifications.PushNotificationHandler>()
+                })
+            }
             single {
                 DeviceApiProviderDesktop(get(), get(), get(), get())
             } bind IDeviceApiProvider::class

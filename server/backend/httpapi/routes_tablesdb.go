@@ -108,6 +108,12 @@ func (s *Server) visibleRows(table, userID string, docs []map[string]any) []map[
 			if groupID != "" && myGroups[groupID] {
 				out = append(out, d)
 			}
+		case "push_notifications":
+			// fan-out docs are scoped to one reader (Appwrite perms in the
+			// original); unscoped legacy docs stay visible to everyone
+			if readUserID, _ := d["readUserId"].(string); readUserID == "" || readUserID == userID {
+				out = append(out, d)
+			}
 		default:
 			// owned tables (personal_*, devices, user_keys, blocked,
 			// push_notifications, privacy_zones, ...) — fall back to the

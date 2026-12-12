@@ -7,6 +7,7 @@ import app.paralino.core.domain.notifications.IInfoMessagesNotificationPresenter
 import app.paralino.core.domain.notifications.IPlaceActivityNotificationPresenter
 import app.paralino.core.domain.notifications.IPushNotificationPresenter
 import app.paralino.core.domain.notifications.ISosNotificationPresenter
+import app.paralino.core.domain.notifications.PushNotificationHandler
 import app.paralino.core.logg
 import app.paralino.core.models.AppBuildConfig
 import app.paralino.core.models.AppFlavor
@@ -26,6 +27,7 @@ import app.paralino.core.utils.extensions.nowUTC
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
@@ -328,8 +330,8 @@ internal class GeoClue2LocationSource {
             lng = lng,
             rawHorizontalAccuracy = accuracy,
             timeUTC = nowUTC().toLocalDateTime(TimeZone.UTC).toString(),
-            speed = null,
-            altitude = null,
+            speed = (all["Speed"]?.value as? Number)?.toFloat()?.takeIf { it >= 0 },
+            altitude = (all["Altitude"]?.value as? Number)?.toFloat()?.takeIf { it.isFinite() },
             provider = LocationProviderType.FUSED,
             isLikelyInaccurate = false,
         )
@@ -503,10 +505,88 @@ class PlatformUrlHandlerDesktop : IPlatformUrlHandler {
     }
 }
 
-class PushProviderManagerDesktop : IPushProviderManager {
+class PushProviderManagerDesktop(
+    // Lazy: the handler is a common-module single that itself depends on
+    // platform presenters; resolve on first sync, after the graph is up.
+    private val pushHandler: Lazy<PushNotificationHandler>,
+) : IPushProviderManager {
+
+    private val scope = kotlinx.coroutines.CoroutineScope(Dispatchers.IO + SupervisorJob())
+
+    // Desktop has no OS push channel (no FCM/APNS/UnifiedPush endpoint to
+    // register), so the token sync Android does is a no-op here.
     override fun syncPushToken() = Unit
-    override fun syncPushNotifications() = Unit
+
+    // Android runs this in a WorkManager worker; desktop just launches it.
+    // Polling caller: Main's periodic loop + RefreshEverythingUseCase.
+    override fun syncPushNotifications() {
+        scope.launch {
+            runCatching { pushHandler.value.checkForPushNotifications() }
+                .onFailure { logg.w("push_notifications", "Desktop push sync failed: ${it.message}") }
+        }
+    }
+
     override suspend fun logout() = Unit
+}
+
+// --- Freedesktop notifications (org.freedesktop.Notifications over the
+// session bus, notify-send fallback) — the desktop twin of Android's
+// NotificationCompat presenters. -------------------------------------------
+
+@org.freedesktop.dbus.annotations.DBusInterfaceName("org.freedesktop.Notifications")
+internal interface FreedesktopNotifications : org.freedesktop.dbus.interfaces.DBusInterface {
+    fun Notify(
+        appName: String,
+        replacesId: org.freedesktop.dbus.types.UInt32,
+        appIcon: String,
+        summary: String,
+        body: String,
+        actions: Array<String>,
+        hints: Map<String, org.freedesktop.dbus.types.Variant<*>>,
+        expireTimeout: Int,
+    ): org.freedesktop.dbus.types.UInt32
+}
+
+internal object DesktopNotifier {
+
+    private val connection by lazy {
+        org.freedesktop.dbus.connections.impl.DBusConnectionBuilder.forSessionBus().withShared(false).build()
+    }
+
+    /** urgency: 0 low, 1 normal, 2 critical. expireTimeoutMs: -1 server default, 0 never. */
+    fun notify(title: String, message: String?, urgency: Int, expireTimeoutMs: Int) {
+        val body = message.orEmpty()
+        try {
+            val iface = connection.getRemoteObject(
+                "org.freedesktop.Notifications",
+                "/org/freedesktop/Notifications",
+                FreedesktopNotifications::class.java,
+            )
+            iface.Notify(
+                "Paralino",
+                org.freedesktop.dbus.types.UInt32(0),
+                "app.paralino.desktop",
+                title,
+                body,
+                emptyArray(),
+                mapOf("urgency" to org.freedesktop.dbus.types.Variant(java.lang.Byte(urgency.toByte()))),
+                expireTimeoutMs,
+            )
+            logg.i("notification", "shown: $title ${message ?: ""}")
+            return
+        } catch (e: Throwable) {
+            logg.w("notification", "D-Bus Notify unavailable (${e.message}), falling back to notify-send")
+        }
+        runCatching {
+            val urgencyArg = when (urgency) {
+                0 -> "low"
+                2 -> "critical"
+                else -> "normal"
+            }
+            ProcessBuilder("notify-send", "-a", "Paralino", "-u", urgencyArg, title, body)
+                .redirectErrorStream(true).start().waitFor()
+        }.onFailure { logg.w("notification", "notify-send failed: ${it.message}") }
+    }
 }
 
 class GeofenceManagerDesktop : IGeofenceManager {
@@ -527,28 +607,30 @@ class GeofenceManagerDesktop : IGeofenceManager {
 class PlaceActivityNotificationPresenterDesktop(inAppLogger: InAppLogger) :
     IPlaceActivityNotificationPresenter(inAppLogger) {
     override fun showPushNotification(payload: Payload) {
-        logg.i("notification", "place activity: ${payload.title} ${payload.message ?: ""}")
+        DesktopNotifier.notify(payload.title, payload.message, urgency = 1, expireTimeoutMs = -1)
     }
 }
 
 class GroupActivityNotificationPresenterDesktop(inAppLogger: InAppLogger) :
     IGroupActivityNotificationPresenter(inAppLogger) {
     override fun showPushNotification(payload: Payload) {
-        logg.i("notification", "group activity: ${payload.title} ${payload.message ?: ""}")
+        DesktopNotifier.notify(payload.title, payload.message, urgency = 1, expireTimeoutMs = -1)
     }
 }
 
 class InfoMessagesNotificationPresenterDesktop(inAppLogger: InAppLogger) :
     IInfoMessagesNotificationPresenter(inAppLogger) {
     override fun showPushNotification(payload: Payload) {
-        logg.i("notification", "info: ${payload.title} ${payload.message ?: ""}")
+        DesktopNotifier.notify(payload.title, payload.message, urgency = 1, expireTimeoutMs = -1)
     }
 }
 
 class SosNotificationPresenterDesktop(inAppLogger: InAppLogger) :
     ISosNotificationPresenter(inAppLogger) {
     override fun showPushNotification(payload: Payload) {
-        logg.w("notification", "SOS: ${payload.title} ${payload.message ?: ""}")
+        // Android: alarm channel, never grouped — desktop twin is a
+        // critical-urgency, never-expiring notification.
+        DesktopNotifier.notify(payload.title, payload.message, urgency = 2, expireTimeoutMs = 0)
     }
 }
 

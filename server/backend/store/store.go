@@ -55,6 +55,13 @@ func Open(path string) (*sql.DB, error) {
 	if failed > 0 {
 		slog.Warn("schema applied with skipped statements", "failed", failed)
 	}
+	// push fan-out scoping: readUserId target (mirrors the Appwrite
+	// read("user:uid") permission the JS functions used). Existing DBs
+	// predate the column; CREATE TABLE IF NOT EXISTS won't add it.
+	if _, err := db.Exec(`ALTER TABLE "push_notifications" ADD COLUMN "readUserId" TEXT`); err != nil &&
+		!strings.Contains(err.Error(), "duplicate column") {
+		slog.Warn("push_notifications readUserId migration skipped", "err", err.Error())
+	}
 	// modernc sqlite: a single writer; keep the pool small and serialized
 	db.SetMaxOpenConns(1)
 	migrateUnmarkedJSON(db)

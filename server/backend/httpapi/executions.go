@@ -45,11 +45,9 @@ func (s *Server) handleFunctionExecution(w http.ResponseWriter, r *http.Request)
 		exec.Path = "/"
 	}
 
-	// build the internal request
-	var bodyReader io.Reader
-	if exec.Body != "" {
-		bodyReader = strings.NewReader(exec.Body)
-	}
+	// build the internal request (never a nil reader: handlers decode
+	// r.Body unguarded, and clients make no-body calls e.g. SOS data=null)
+	var bodyReader io.Reader = strings.NewReader(exec.Body)
 	internalReq, err := http.NewRequest(exec.Method, "http://internal"+exec.Path, bodyReader)
 	if err != nil {
 		Fail(w, http.StatusBadRequest, "validation_error", "Invalid request")

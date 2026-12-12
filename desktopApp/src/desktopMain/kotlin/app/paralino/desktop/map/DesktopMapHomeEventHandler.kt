@@ -13,6 +13,7 @@ import app.paralino.core.presentation.map.MapHomeScreenEvent
 import app.paralino.core.presentation.map.MapHomeScreenState
 import app.paralino.core.presentation.map.MapHomeScreenUiEvent
 import app.paralino.core.presentation.map.MapHomeViewModel
+import app.paralino.core.repo.api.ServerFunction
 import app.paralino.core.ui.components.dialogs.Show
 import app.paralino.core.ui.map.SwipeableSheetState
 import app.paralino.desktop.DesktopKoin
@@ -45,6 +46,7 @@ internal fun DesktopMapHomeEventHandler(
         }
     }
 
+    val scope = rememberCoroutineScope()
     LaunchedEffect(key1 = Unit) {
         vm.events.collectLatest { event ->
             when (event) {
@@ -127,8 +129,15 @@ internal fun DesktopMapHomeEventHandler(
                 }
 
                 MapHomeScreenEvent.TriggerSos -> {
-                    // ponytail: no desktop SOS service; log only.
-                    println("SOS triggered (desktop: no-op)")
+                    // Same call as Android's SafetyManager.escalate: POST /sos
+                    // fans high-importance sos push docs to every group member
+                    // (crash detection/SMS don't exist on desktop — no sensors).
+                    scope.launch {
+                        runCatching {
+                            DesktopKoin.functionsApi.runAndWait(ServerFunction.SOS, null)
+                        }.onFailure { println("SOS failed: $it") }
+                            .onSuccess { println("SOS sent: ${it.response}") }
+                    }
                 }
 
                 is MapHomeScreenEvent.SetCheckIn -> {
