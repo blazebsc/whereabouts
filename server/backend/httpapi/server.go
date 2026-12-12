@@ -159,7 +159,9 @@ func (s *Server) Mux() http.Handler {
 	v1 := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/v1/") {
 			r.URL.Path = strings.TrimPrefix(r.URL.Path, "/v1")
-			mux.ServeHTTP(&bareWriter{ResponseWriter: w}, r)
+			// /login is a function-style route called directly (non-SDK):
+			// the client parses the full {"data": ...} envelope there.
+			mux.ServeHTTP(&bareWriter{ResponseWriter: w, keepEnvelope: r.URL.Path == "/login"}, r)
 			return
 		}
 		mux.ServeHTTP(w, r)
@@ -185,9 +187,13 @@ func (s *Server) Mux() http.Handler {
 // REST shapes the clients parse.
 type bareWriter struct {
 	http.ResponseWriter
+	keepEnvelope bool
 }
 
 func (b *bareWriter) Write(p []byte) (int, error) {
+	if b.keepEnvelope {
+		return b.ResponseWriter.Write(p)
+	}
 	var m map[string]json.RawMessage
 	if err := json.Unmarshal(p, &m); err == nil {
 		if inner, ok := m["data"]; ok && len(m) == 1 {
@@ -316,6 +322,11 @@ func (s *Server) handleLoginDetails(w http.ResponseWriter, r *http.Request) {
 		// never match the stored hash)
 		opaque := opaqueIdentity(identity)
 		_ = s.DB.QueryRow(`SELECT "$id" FROM "users" WHERE "email" = ? LIMIT 1`, opaque).Scan(&userID)
+		if userID == "" {
+			// desktop-derived opaque emails are lowercase hex (platform
+			// hex case differs) — accept both
+			_ = s.DB.QueryRow(`SELECT "$id" FROM "users" WHERE "email" = ? LIMIT 1`, strings.ToLower(opaque)).Scan(&userID)
+		}
 	}
 
 	loginSalt := ""

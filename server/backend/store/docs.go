@@ -357,6 +357,12 @@ func scanRows(rows *sql.Rows, table string) ([]map[string]any, error) {
 					v = n != 0
 				}
 			}
+			// INTEGER columns scan as int64, but handlers uniformly
+			// assert float64 (JSON-decoded shape) — normalize so version
+			// computations over DB rows don't silently collapse to 0/1.
+			if n, ok := v.(int64); ok {
+				v = float64(n)
+			}
 			doc[c] = v
 		}
 		out = append(out, doc)

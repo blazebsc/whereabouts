@@ -40,6 +40,7 @@ import org.koin.core.component.get
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
 import app.paralino.core.models.data
+import app.paralino.core.repo.api.runAndWait
 import org.koin.core.parameter.parametersOf
 
 object DesktopKoin : KoinComponent {
@@ -214,6 +215,10 @@ fun main() {
     // against PARALINO_SERVER_URL with DRV_EMAIL/DRV_PASS credentials.
     if (System.getenv("PARALINO_DRIVE") == "signup") {
         val ok = runDriveSignup()
+        kotlin.system.exitProcess(if (ok) 0 else 1)
+    }
+    if (System.getenv("PARALINO_DRIVE") == "login") {
+        val ok = runDriveLogin()
         kotlin.system.exitProcess(if (ok) 0 else 1)
     }
     if (System.getenv("PARALINO_DRIVE") == "creategroup") {
@@ -474,7 +479,7 @@ fun main() {
             }
             println("DRIVE-MEMBERS group=${group.id} name=${group.name} verified=${group.isGroupVerified}")
             group.members.forEach { m ->
-                println("DRIVE-MEMBERS member user=${m.member.userId} name=${m.member.name} verified=${m.member.isVerified} result=${m.member.verificationResult} locations=${m.locations.size}")
+                println("DRIVE-MEMBERS member user=${m.member.userId} name=${m.member.name} verified=${m.member.isVerified} result=${m.member.verificationResult} locations=${m.locations.size} hasLocation=${m.hasLocation} active=${m.isActive}")
                 println("DRIVE-MEMBERS verification user=${m.member.userId} value=${m.member.verification}")
                 val pk = DesktopKoin.cryptoKEKRepo.getMemberPublicKey(groupId, m.member.userId)
                     as? app.paralino.core.crypto.GroupMemberMainPublicKey.Valid
@@ -496,6 +501,23 @@ fun main() {
                 )
             }
             true
+        }
+        kotlin.system.exitProcess(if (ok) 0 else 1)
+    }
+    if (System.getenv("PARALINO_DRIVE") == "focus") {
+        val ok = kotlinx.coroutines.runBlocking {
+            val payload = app.paralino.core.models.raw.LocationFocusGroupPayload(
+                groupId = System.getenv("DRV_GROUP_ID") ?: "",
+                userId = System.getenv("DRV_USER_ID"),
+                locationId = System.getenv("DRV_LOC_ID"),
+            )
+            runCatching {
+                val r = DesktopKoin.functionsApi.runAndWait(
+                    app.paralino.core.repo.api.ServerFunction.LOCATION_FOCUS_MEMBER,
+                    data = payload,
+                )
+                println("DRIVE-FOCUS OK response=${r.response}")
+            }.onFailure { println("DRIVE-FOCUS FAILED $it") }.isSuccess
         }
         kotlin.system.exitProcess(if (ok) 0 else 1)
     }
@@ -669,6 +691,42 @@ suspend fun startDesktopSharing(groupId: String) {
         from = "desktop sharing started",
     )
     println("DESKTOP sharing started for group $groupId")
+}
+
+private fun runDriveLogin(): Boolean = kotlinx.coroutines.runBlocking {
+    val email = System.getenv("DRV_EMAIL") ?: "desktop@test.dev"
+    val password = System.getenv("DRV_PASS") ?: "TestPass123!"
+
+    DesktopKoin.coreAppManager.onAppStart()
+    val remoteConfig = DesktopKoin.remoteConfig
+    val deadline = System.currentTimeMillis() + 20_000
+    while (System.currentTimeMillis() < deadline) {
+        if (remoteConfig.getCachedConfigOnce().isEmailEnabled) break
+        kotlinx.coroutines.delay(500)
+    }
+
+    val vm = DesktopKoin.loginVM(LoginScreenUiType.LOGIN)
+    vm.onEmailChange(email)
+    vm.onPasswordChange(password)
+    vm.onPasswordConfirmChange(password)
+
+    val ready = kotlinx.coroutines.CompletableDeferred<Unit>()
+    val collectJob = launch {
+        vm.events.collect { event ->
+            if (event is LoginScreenEvent.UserReady) ready.complete(Unit)
+        }
+    }
+    vm.onEvent(LoginScreenUiEvent.LoginOrSignup)
+    try {
+        kotlinx.coroutines.withTimeout(60_000) { ready.await() }
+        println("DRIVE-LOGIN OK email=$email")
+        true
+    } catch (e: Exception) {
+        println("DRIVE-LOGIN FAILED state=${vm.uiState.value} cause=$e")
+        false
+    } finally {
+        collectJob.cancel()
+    }
 }
 
 private fun runDriveSignup(): Boolean = kotlinx.coroutines.runBlocking {

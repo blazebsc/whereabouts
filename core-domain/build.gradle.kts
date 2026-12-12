@@ -56,6 +56,14 @@ kotlin {
             implementation(libs.network.ktor.client.okhttp)
         }
 
+        // BaseFunctionsApi.executeFunction creates a bare Ktor HttpClient
+        // for non-SDK functions (e.g. /login) — desktop needs an engine
+        named("desktopMain") {
+            dependencies {
+                implementation(libs.network.ktor.client.okhttp)
+            }
+        }
+
         iosMain.dependencies {
             implementation(libs.network.ktor.client.darwin)
         }

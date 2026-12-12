@@ -37,11 +37,16 @@ abstract class BaseFunctionsApi(
             }
         }
         // fork: non-SDK calls resolve the public server URL at call time
-        // so a user-entered server config applies without restarts of the enum
+        // so a user-entered server config applies without restarts of the enum.
+        // The Laravel backend mounts everything under /v1 (the SDK path
+        // goes through endpoint which already includes it) — without the
+        // prefix /login 404s on every platform.
         val baseUrl = if (function.useSdk) {
             function.functionId
         } else {
             AppBuildConfig.instance.apiServerConfig.publicServerUrl
+                .trimEnd('/')
+                .let { if (it.endsWith("/v1")) it else "$it/v1" }
         }
         val response = client.request(urlString = baseUrl + function.path) {
             method = HttpMethod.parse(function.method)
