@@ -59,12 +59,12 @@ class GetMemberSenderKeyUseCase(
     ): GroupMemberSenderKey {
         val currentUserId = appPrefs.userId
         val allMemberKeys = local.getGroupDeviceKeys()
-        val keyRaw = allMemberKeys.firstOrNull {
+        val keyRaw = allMemberKeys.filter {
             it.groupId == groupId
                     && it.ownerUserId == memberUserId
                     && it.memberUserId == currentUserId
                     && it.locationId == locationId
-        }
+        }.maxByOrNull { it.deviceKeyVersion }
             ?: let {
                 logg.tag("tag_crypto_key_group_member")
                     .d("member sender key not found for group $groupId & member $memberUserId, key count: ${allMemberKeys.size}")

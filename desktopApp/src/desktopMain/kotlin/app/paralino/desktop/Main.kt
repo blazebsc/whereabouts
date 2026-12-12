@@ -81,6 +81,13 @@ object DesktopKoin : KoinComponent {
 
     fun memberInviteVM(groupId: String?): app.paralino.core.presentation.groups.add_member.MemberInviteViewModel =
         get { parametersOf(groupId, null as String?, false) }
+
+    val preRefreshUseCase: app.paralino.core.domain.group.GroupPreRefreshUseCase get() = get()
+    suspend fun preRefresh(groupId: String) = preRefreshUseCase.refreshGroupWithMembers(groupId)
+    val memberDeviceKeyRotation: app.paralino.core.domain.crypto.group.IMemberDeviceKeyRotation get() = get()
+    val memberCryptoKeyRotation: app.paralino.core.domain.crypto.group.IMemberCryptoKeyRotation get() = get()
+    val cryptoKEKRepo: app.paralino.core.domain.crypto.group.CryptoKEKLocalRepository get() = get()
+    val refreshEverything: app.paralino.core.domain.user.RefreshEverythingUseCase get() = get()
 }
 
 fun main() {
@@ -135,6 +142,92 @@ fun main() {
         val ok = runDriveCreateGroup()
         kotlin.system.exitProcess(if (ok) 0 else 1)
     }
+    if (System.getenv("PARALINO_DRIVE") == "code") {
+        val ok = kotlinx.coroutines.runBlocking {
+            val vm = DesktopKoin.personalCodeVM
+            var code = kotlinx.coroutines.withTimeoutOrNull(20_000) {
+                vm.uiState.first { it.activeCode != null }
+            }?.activeCode?.code
+            if (code == null) {
+                vm.onEvent(app.paralino.core.presentation.paralinoid.PersonalCodeScreenUiEvent.CreateCode)
+                code = kotlinx.coroutines.withTimeoutOrNull(45_000) {
+                    vm.uiState.first { it.activeCode != null }
+                }?.activeCode?.code
+            }
+            println("DRIVE-CODE result=$code state=${vm.uiState.value}")
+            code != null
+        }
+        kotlin.system.exitProcess(if (ok) 0 else 1)
+    }
+    if (System.getenv("PARALINO_DRIVE") == "invite") {
+        val ok = kotlinx.coroutines.runBlocking {
+            val code = System.getenv("DRV_CODE") ?: ""
+            val groupId = System.getenv("DRV_GROUP_ID")?.takeIf { it.isNotBlank() }
+                ?: kotlinx.coroutines.withTimeoutOrNull(20_000) {
+                    DesktopKoin.groupLocalDataSource.allGroupsState.first {
+                        it is app.paralino.core.models.Resource.Ready && !it.data.isNullOrEmpty()
+                    }.data!!.first().id
+                }
+            println("DRIVE-INVITE group=$groupId code=$code")
+            if (groupId == null || code.isBlank()) {
+                println("DRIVE-INVITE FAILED missing group/code")
+                return@runBlocking false
+            }
+            val vm = DesktopKoin.memberInviteVM(groupId)
+            val added = kotlinx.coroutines.CompletableDeferred<Unit>()
+            val job = launch {
+                vm.events.collect { event ->
+                    if (event is app.paralino.core.presentation.groups.add_member.MemberInviteScreenEvent.MemberAdded) {
+                        added.complete(Unit)
+                    }
+                }
+            }
+            vm.codeChanged(code)
+            // First call loads the member by code, second adds them.
+            vm.addOrLoadMember()
+            kotlinx.coroutines.withTimeoutOrNull(20_000) {
+                vm.uiState.first { it.loadedState != null }
+            }
+            vm.addOrLoadMember()
+            try {
+                kotlinx.coroutines.withTimeout(90_000) { added.await() }
+                println("DRIVE-INVITE OK group=$groupId members=${vm.uiState.value.members.size}")
+                true
+            } catch (e: Exception) {
+                println("DRIVE-INVITE FAILED state=${vm.uiState.value} cause=$e")
+                false
+            } finally {
+                job.cancel()
+            }
+        }
+        kotlin.system.exitProcess(if (ok) 0 else 1)
+    }
+    if (System.getenv("PARALINO_DRIVE") == "rotate") {
+        val ok = kotlinx.coroutines.runBlocking {
+            val groupId = System.getenv("DRV_GROUP_ID") ?: ""
+            DesktopKoin.preRefresh(groupId)
+            val group = DesktopKoin.groupLocalDataSource.getGroupWithMembersOnce(groupId)
+            if (group == null) {
+                println("DRIVE-ROTATE FAILED group not found locally")
+                return@runBlocking false
+            }
+            group.members.forEach { m ->
+                val pk = runCatching {
+                    DesktopKoin.cryptoKEKRepo.getMemberPublicKey(groupId, m.member.userId)
+                }
+                println("DRIVE-ROTATE pubkey user=${m.member.userId.take(8)} verified=${m.member.isVerified} -> $pk")
+            }
+            val memberResult = runCatching {
+                DesktopKoin.memberCryptoKeyRotation.rotateMemberKeys(group, force = true)
+            }
+            val deviceResult = runCatching {
+                DesktopKoin.memberDeviceKeyRotation.rotateDeviceKeys(group, force = true)
+            }
+            println("DRIVE-ROTATE member=$memberResult device=$deviceResult")
+            deviceResult.isSuccess
+        }
+        kotlin.system.exitProcess(if (ok) 0 else 1)
+    }
     if (System.getenv("PARALINO_DRIVE") == "loc") {
         val ok = kotlinx.coroutines.runBlocking {
             val loc = DesktopKoin.oneTimeLocationProvider.getLastLocation(
@@ -179,7 +272,9 @@ fun main() {
                 ready.markers.forEach { m ->
                     println("DRIVE-MAPSTATE marker id=${m.markerId} type=${m.pinType} lat=${m.lat} lng=${m.lng} hidden=${m.hidden} active=${m.active} acc=${m.accuracy}")
                 }
-                ready.allMembersOrDevices.forEach { println("DRIVE-MAPSTATE member key=${it.keyId} name=${it.memberState.name}") }
+                ready.allMembersOrDevices.forEach {
+                    println("DRIVE-MAPSTATE member key=${it.keyId} name=${it.memberState.name} verified=${it.memberState.isVerified} locPresent=${it.singleLocation?.locationId} locLat=${it.singleLocation?.lat}")
+                }
             }
             true
         }
@@ -202,6 +297,21 @@ fun main() {
     // ponytail: fixed 30s feed; tie to LocationPerformanceType when
     // GeoClue lands.
     kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO + kotlinx.coroutines.SupervisorJob()).launch {
+        // Restored-session launches never hit the mobile login path that
+        // triggers a full refresh, and the fallback skips when no
+        // refresh timestamp exists yet — groups would never sync for a
+        // fresh/restored profile. Force one refresh on session restore.
+        runCatching {
+            kotlinx.coroutines.withTimeoutOrNull(20_000) {
+                DesktopKoin.userRepo.localUser.first {
+                    it is app.paralino.core.models.Resource.Ready && it.data?.data != null
+                }
+            }
+        }
+        runCatching {
+            DesktopKoin.refreshEverything.refreshEverything(forceGroupRefresh = true)
+        }.onFailure { println("DESKTOP startup refresh failed: $it") }
+
         kotlinx.coroutines.delay(5_000)
         while (true) {
             runCatching {

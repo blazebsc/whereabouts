@@ -144,6 +144,7 @@ interface GroupRelatedKeysDao {
             AND ownerUserId = :ownerUserId 
             AND memberUserId = :memberUserId 
             AND locationId = :locationId
+            ORDER BY deviceKeyVersion DESC
         """
     )
     suspend fun getSpecificGroupDeviceKey(

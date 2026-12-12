@@ -786,7 +786,7 @@ func (s *Server) handleKeysUpdateLocation(w http.ResponseWriter, r *http.Request
 	}
 	existing, _ := s.Docs.List("group_device_keys", []store.Query{
 		{Method: "equal", Attribute: "groupId", Values: []any{body.GroupID}},
-		{Method: "equal", Attribute: "memberUserId", Values: []any{user.ID}},
+		{Method: "equal", Attribute: "ownerUserId", Values: []any{user.ID}},
 	})
 	deviceKeyVersion := 1.0
 	for _, d := range existing {
@@ -802,12 +802,16 @@ func (s *Server) handleKeysUpdateLocation(w http.ResponseWriter, r *http.Request
 		"status":           body.Loc.Status,
 		"locationHistory":  body.Loc.LocationHistory,
 	})
+	slog.Info("keys/location", "group", body.GroupID, "version", deviceKeyVersion, "keys", len(body.Loc.EncryptedSenderKeys))
 	for _, k := range body.Loc.EncryptedSenderKeys {
 		if k.UserID == "" || k.EncryptedSenderKey == "" {
 			continue
 		}
-		docID := store.ToDocID("dk" + body.GroupID[:min(10, len(body.GroupID))] + k.UserID[:min(10, len(k.UserID))] + itoa(int(deviceKeyVersion)))
-		_, _ = s.Docs.Create("group_device_keys", docID, map[string]any{
+		// Include owner in the doc id: recipient+version alone collides
+		// across owners (A's self-copy vs B's copy for A), silently
+		// dropping distribution rows.
+		docID := store.ToDocID("dk" + body.GroupID[:min(8, len(body.GroupID))] + user.ID[:min(8, len(user.ID))] + k.UserID[:min(8, len(k.UserID))] + itoa(int(deviceKeyVersion)))
+		if _, err := s.Docs.Create("group_device_keys", docID, map[string]any{
 			"groupId":            body.GroupID,
 			"memberUserId":       k.UserID,
 			"ownerUserId":        user.ID,
@@ -815,7 +819,14 @@ func (s *Server) handleKeysUpdateLocation(w http.ResponseWriter, r *http.Request
 			"memberKeyVersion":   k.MemberKeyVersion,
 			"deviceKeyVersion":   deviceKeyVersion,
 			"encryptedSenderKey": k.EncryptedSenderKey,
-		})
+		}); err != nil {
+			if _, uerr := s.Docs.Update("group_device_keys", docID, map[string]any{
+				"encryptedSenderKey": k.EncryptedSenderKey,
+				"memberKeyVersion":   k.MemberKeyVersion,
+			}); uerr != nil {
+				slog.Error("keys/location create dk failed", "doc", docID, "user", k.UserID, "err", err, "updateErr", uerr)
+			}
+		}
 	}
 	OK(w, map[string]any{})
 }
