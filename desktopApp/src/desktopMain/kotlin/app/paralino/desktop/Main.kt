@@ -243,6 +243,60 @@ fun main() {
         }
         kotlin.system.exitProcess(if (ok) 0 else 1)
     }
+    if (System.getenv("PARALINO_DRIVE") == "createplace") {
+        val ok = kotlinx.coroutines.runBlocking {
+            val groupId = System.getenv("DRV_GROUP_ID")?.takeIf { it.isNotBlank() }
+                ?: kotlinx.coroutines.withTimeoutOrNull(20_000) {
+                    DesktopKoin.groupLocalDataSource.allGroupsState.first {
+                        it is app.paralino.core.models.Resource.Ready && !it.data.isNullOrEmpty()
+                    }.data!!.first().id
+                }
+            val loc = DesktopKoin.oneTimeLocationProvider.getLastLocation(
+                app.paralino.core.provider.IOneTimeLocationProvider.RequestType.Fetch(
+                    timeoutMillis = 15_000,
+                    type = app.paralino.core.models.location.LocationPerformanceType.BALANCED,
+                ),
+            )
+            println("DRIVE-CREATEPLACE group=$groupId loc=$loc")
+            if (groupId == null || loc == null) return@runBlocking false
+            val vm = DesktopKoin.createPlaceVM(groupId, null, null, loc.lat, loc.lng)
+            kotlinx.coroutines.withTimeoutOrNull(20_000) {
+                vm.uiState.first { it is app.paralino.core.models.Payload.Success }
+            }
+            vm.onEvent(app.paralino.core.presentation.places.create.CreatePlaceScreenUiEvent.OnNameChanged("Home"))
+            vm.onEvent(app.paralino.core.presentation.places.create.CreatePlaceScreenUiEvent.OnRadiusChanged(200))
+            vm.onEvent(
+                app.paralino.core.presentation.places.create.CreatePlaceScreenUiEvent.OnMapTap(loc.lat, loc.lng),
+            )
+            vm.onEvent(
+                app.paralino.core.presentation.places.create.CreatePlaceScreenUiEvent.OnMapPositionChanged(
+                    app.paralino.core.models.location.LatLng(loc.lat, loc.lng),
+                ),
+            )
+            val done = kotlinx.coroutines.CompletableDeferred<Unit>()
+            val job = launch {
+                vm.events.collect { event ->
+                    if (event is app.paralino.core.presentation.places.create.CreatePlaceScreenEvent.PlaceUpdated) {
+                        done.complete(Unit)
+                    }
+                }
+            }
+            vm.onEvent(app.paralino.core.presentation.places.create.CreatePlaceScreenUiEvent.CreatePlace)
+            kotlinx.coroutines.delay(1_000)
+            vm.onEvent(app.paralino.core.presentation.places.create.CreatePlaceScreenUiEvent.CreatePlace)
+            try {
+                kotlinx.coroutines.withTimeout(60_000) { done.await() }
+                println("DRIVE-CREATEPLACE OK")
+                true
+            } catch (e: Exception) {
+                println("DRIVE-CREATEPLACE FAILED state=${vm.uiState.value} cause=$e")
+                false
+            } finally {
+                job.cancel()
+            }
+        }
+        kotlin.system.exitProcess(if (ok) 0 else 1)
+    }
     if (System.getenv("PARALINO_DRIVE") == "serversetup") {
         val ok = kotlinx.coroutines.runBlocking {
             val url = System.getenv("DRV_URL") ?: "http://127.0.0.1:8100"
