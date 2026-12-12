@@ -662,10 +662,35 @@ fun main() {
         // that resize windows anyway): the common screens are laid out
         // for ~400dp width, so a maximized desktop window stretches
         // them away from the Android look.
+        // Persisted geometry (tiling WMs ignore it, floating ones
+        // restore where the user left the window last time).
+        val windowPrefs = remember {
+            java.util.prefs.Preferences.userRoot().node("paralino.window")
+        }
+        val savedX = windowPrefs.getInt("xDp", Int.MIN_VALUE)
+        val savedY = windowPrefs.getInt("yDp", Int.MIN_VALUE)
         val windowState = androidx.compose.ui.window.rememberWindowState(
-            width = 400.dp,
-            height = 850.dp,
+            width = windowPrefs.getInt("widthDp", 400).dp,
+            height = windowPrefs.getInt("heightDp", 850).dp,
+            position = if (savedX != Int.MIN_VALUE && savedY != Int.MIN_VALUE) {
+                androidx.compose.ui.window.WindowPosition.Absolute(savedX.dp, savedY.dp)
+            } else {
+                androidx.compose.ui.window.WindowPosition.PlatformDefault
+            },
         )
+        LaunchedEffect(windowState) {
+            androidx.compose.runtime.snapshotFlow { windowState.size to windowState.position }
+                .collect { (size, position) ->
+                    kotlinx.coroutines.delay(600)
+                    windowPrefs.putInt("widthDp", size.width.value.toInt())
+                    windowPrefs.putInt("heightDp", size.height.value.toInt())
+                    if (position is androidx.compose.ui.window.WindowPosition.Absolute) {
+                        windowPrefs.putInt("xDp", position.x.value.toInt())
+                        windowPrefs.putInt("yDp", position.y.value.toInt())
+                    }
+                    runCatching { windowPrefs.flush() }
+                }
+        }
         Window(
             // ponytail: no hide-to-tray — hide AND show both segfault
             // in X11 with the MapLibre AWT canvas hosted (verified on
@@ -674,6 +699,14 @@ fun main() {
             title = "Paralino",
             state = windowState,
         ) {
+            LaunchedEffect(Unit) {
+                runCatching {
+                    val url = javaClass.getResource("/app_icon.png")
+                    if (url != null) {
+                        window.iconImage = java.awt.Toolkit.getDefaultToolkit().getImage(url)
+                    }
+                }
+            }
             LaunchedEffect(Unit) {
                 app.paralino.core.provider.DesktopNotifier.onAction = {
                     javax.swing.SwingUtilities.invokeLater {
