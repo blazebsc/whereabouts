@@ -667,10 +667,9 @@ fun main() {
             height = 850.dp,
         )
         Window(
-            // ponytail: no hide-to-tray — hiding/iconifying segfaults
-            // in X11 with the MapLibre AWT canvas hosted (verified).
-            // Tray icon raises the window; close exits (sharing stops,
-            // like quitting the Android app via recents).
+            // ponytail: no hide-to-tray — hide AND show both segfault
+            // in X11 with the MapLibre AWT canvas hosted (verified on
+            // niri/XWayland). Tray icon only raises the window.
             onCloseRequest = ::exitApplication,
             title = "Paralino",
             state = windowState,
@@ -686,6 +685,7 @@ fun main() {
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 app.paralino.desktop.ui.DesktopTray.install(
                     onToggle = {
+                        app.paralino.core.logg.i("tray", "toggle requested")
                         javax.swing.SwingUtilities.invokeLater {
                             window.extendedState = java.awt.Frame.NORMAL
                             window.isVisible = true

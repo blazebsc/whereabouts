@@ -46,8 +46,8 @@ object DesktopTray {
             val conn = DBusConnectionBuilder.forSessionBus().withShared(false).build()
             connection = conn
             conn.exportObject(ITEM_PATH, TrayItem())
-            conn.addSigHandler(TraySignals.Activate::class.java) { onToggleRef?.invoke() }
-            conn.addSigHandler(TraySignals.SecondaryActivate::class.java) { onToggleRef?.invoke() }
+            conn.addSigHandler(TrayItemSignals.Activate::class.java) { onToggleRef?.invoke() }
+            conn.addSigHandler(TrayItemSignals.SecondaryActivate::class.java) { onToggleRef?.invoke() }
             val watcher = conn.getRemoteObject(
                 WATCHER_NAME, WATCHER_PATH, StatusNotifierWatcher::class.java,
             )
@@ -116,12 +116,13 @@ object DesktopTray {
         fun RegisterStatusNotifierItem(service: String)
     }
 
-    internal object TraySignals {
-        @DBusInterfaceName("org.kde.StatusNotifierItem")
+    // Signals nested in the annotated interface, mirroring the
+    // GeoClue2 client pattern that dbus-java matches reliably.
+    @DBusInterfaceName("org.kde.StatusNotifierItem")
+    internal interface TrayItemSignals : DBusInterface {
         class Activate(path: String, val x: Int, val y: Int) :
             DBusSignal(path, x, y)
 
-        @DBusInterfaceName("org.kde.StatusNotifierItem")
         class SecondaryActivate(path: String, val x: Int, val y: Int) :
             DBusSignal(path, x, y)
     }
