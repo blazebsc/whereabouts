@@ -547,10 +547,27 @@ internal interface FreedesktopNotifications : org.freedesktop.dbus.interfaces.DB
     ): org.freedesktop.dbus.types.UInt32
 }
 
-internal object DesktopNotifier {
+object DesktopNotifier {
+
+    /** Invoked (on the D-Bus thread) when a notification is clicked. */
+    @Volatile
+    var onAction: (() -> Unit)? = null
+
+    @org.freedesktop.dbus.annotations.DBusInterfaceName("org.freedesktop.Notifications")
+    internal class ActionInvoked(
+        path: String,
+        @org.freedesktop.dbus.annotations.Position(0) val id: org.freedesktop.dbus.types.UInt32,
+        @org.freedesktop.dbus.annotations.Position(1) val actionKey: String,
+    ) : org.freedesktop.dbus.messages.DBusSignal(path, id, actionKey)
 
     private val connection by lazy {
-        org.freedesktop.dbus.connections.impl.DBusConnectionBuilder.forSessionBus().withShared(false).build()
+        org.freedesktop.dbus.connections.impl.DBusConnectionBuilder.forSessionBus().withShared(false).build().also { conn ->
+            runCatching {
+                conn.addSigHandler(ActionInvoked::class.java) { signal ->
+                    if (signal.actionKey == "default") onAction?.invoke()
+                }
+            }
+        }
     }
 
     /** urgency: 0 low, 1 normal, 2 critical. expireTimeoutMs: -1 server default, 0 never. */
@@ -568,7 +585,7 @@ internal object DesktopNotifier {
                 "app.paralino.desktop",
                 title,
                 body,
-                emptyArray(),
+                arrayOf("default", "Open"),
                 mapOf("urgency" to org.freedesktop.dbus.types.Variant(java.lang.Byte(urgency.toByte()))),
                 expireTimeoutMs,
             )

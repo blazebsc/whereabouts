@@ -23,6 +23,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
@@ -180,7 +185,7 @@ private fun DesktopAppStartScreen(
 ) {
     val appState = key(start) { rememberDesktopAppState(startScreen = start, scaffoldState = scaffoldState) }
     Scaffold(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().escBack(appState),
         scaffoldState = appState.scaffoldState,
         snackbarHost = {
             AppSnackbar(
@@ -238,7 +243,7 @@ private fun DesktopMainAppScreen(
         }
     }
     Scaffold(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().escBack(appState),
         scaffoldState = appState.scaffoldState,
         snackbarHost = {
             AppSnackbar(
@@ -261,6 +266,23 @@ private fun DesktopMainAppScreen(
                 desktopCommonEntries(appState)
             },
         )
+    }
+}
+
+// Desktop back key: Android routes system back through the nav graph;
+// on desktop ESC is the equivalent. ponytail: ESC pops even when a
+// bottom sheet is open (sheet gets the same pop instead of just
+// closing) — acceptable for a keyboard shortcut Android reaches via
+// predictive back.
+private fun Modifier.escBack(appState: DesktopAppState): Modifier = onPreviewKeyEvent { event ->
+    if (event.key == androidx.compose.ui.input.key.Key.Escape &&
+        event.type == androidx.compose.ui.input.key.KeyEventType.KeyDown &&
+        appState.navController.backStack.size > 1
+    ) {
+        appState.navController.popBackStack()
+        true
+    } else {
+        false
     }
 }
 

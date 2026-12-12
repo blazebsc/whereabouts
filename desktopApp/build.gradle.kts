@@ -29,6 +29,11 @@ kotlin {
             implementation(libs.lifecycle.viewmodel.navigation3)
             implementation(project.dependencies.platform(libs.okhttp.bom))
             implementation(libs.okhttp)
+            // StatusNotifierItem tray (DesktopTray) — same dbus-java the
+            // shared module's GeoClue/portal clients use (compile-time
+            // here since shared declares it implementation-only).
+            implementation("com.github.hypfvieh:dbus-java-core:5.2.2")
+            implementation("com.github.hypfvieh:dbus-java-transport-native-unixsocket:5.2.2")
             // MapLibre desktop needs its per-platform native runtime on the
             // classpath (FFI .so + LWJGL natives); Compose presents via
             // OpenGL on Linux. Host-based, mirrors upstream's demo app.

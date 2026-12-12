@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Paralino
+Comment=Paralino location sharing (starts at login; sharing resumes if enabled)
+# Flatpak install: use as-is. Source build: replace Exec with e.g.
+#   Exec=env PARALINO_SERVER_URL=https://wb.blake7.eu.org /path/to/paralino/gradlew -p /path/to/paralino :desktopApp:run
+Exec=flatpak run app.paralino.desktop
+Icon=app.paralino.desktop
+Terminal=false
+Categories=Network;Maps;
+X-GNOME-Autostart-enabled=true
+# Install: cp paralino-autostart.desktop ~/.config/autostart/

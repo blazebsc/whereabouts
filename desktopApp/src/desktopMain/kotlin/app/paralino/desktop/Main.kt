@@ -18,6 +18,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
@@ -42,6 +48,10 @@ import kotlinx.coroutines.flow.first
 import app.paralino.core.models.data
 import app.paralino.core.repo.api.runAndWait
 import org.koin.core.parameter.parametersOf
+
+// Held for process lifetime so the single-instance file lock stays taken.
+private var instanceLockChannel: java.nio.channels.FileChannel? = null
+private var instanceLock: java.nio.channels.FileLock? = null
 
 object DesktopKoin : KoinComponent {
     val loggedOutVM: LoggedOutViewModel get() = get()
@@ -172,6 +182,25 @@ fun main() {
         val dataHome = System.getenv("XDG_DATA_HOME")?.takeIf { it.isNotBlank() }
             ?: "${System.getProperty("user.home")}/.local/share"
         System.setProperty("java.util.prefs.userRoot", "$dataHome/paralino/prefs")
+    }
+
+    // Android is singleTask; a second desktop process on the same
+    // profile risks SQLite/prefs contention. Lock lives for the
+    // process lifetime (OS releases it on exit, drives included).
+    run {
+        val dataHome = System.getenv("XDG_DATA_HOME")?.takeIf { it.isNotBlank() }
+            ?: "${System.getProperty("user.home")}/.local/share"
+        val dir = java.io.File(dataHome, "paralino").apply { mkdirs() }
+        val lockFile = java.io.File(dir, "instance.lock")
+        val channel = java.io.RandomAccessFile(lockFile, "rw").channel
+        val lock = channel.tryLock()
+        if (lock == null) {
+            println("Paralino is already running for this profile; exiting.")
+            runCatching { app.paralino.desktop.ui.DesktopTray.signalExistingInstance() }
+            kotlin.system.exitProcess(0)
+        }
+        instanceLockChannel = channel
+        instanceLock = lock
     }
 
     // Server resolution (mirrors Android fork): env override wins,
@@ -638,16 +667,58 @@ fun main() {
             height = 850.dp,
         )
         Window(
+            // ponytail: no hide-to-tray — hiding/iconifying segfaults
+            // in X11 with the MapLibre AWT canvas hosted (verified).
+            // Tray icon raises the window; close exits (sharing stops,
+            // like quitting the Android app via recents).
             onCloseRequest = ::exitApplication,
             title = "Paralino",
             state = windowState,
         ) {
+            LaunchedEffect(Unit) {
+                app.paralino.core.provider.DesktopNotifier.onAction = {
+                    javax.swing.SwingUtilities.invokeLater {
+                        window.extendedState = java.awt.Frame.NORMAL
+                        window.isVisible = true
+                        window.toFront()
+                    }
+                }
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                app.paralino.desktop.ui.DesktopTray.install(
+                    onToggle = {
+                        javax.swing.SwingUtilities.invokeLater {
+                            window.extendedState = java.awt.Frame.NORMAL
+                            window.isVisible = true
+                            window.toFront()
+                        }
+                    },
+                    onQuit = {
+                        javax.swing.SwingUtilities.invokeLater { exitApplication() }
+                    },
+                )
+                }
+            }
             // MapLibre desktop renders via an AWT presentation host tied
             // to this window (upstream demo pattern).
             val mapHost = org.maplibre.compose.desktop.rememberAwtComposeMapPresentationHost(window)
             org.maplibre.compose.desktop.ProvideMapPresentationHost(host = mapHost) {
                 AppTheme {
-                    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colors.background) {
+                    Surface(
+                        modifier = Modifier.fillMaxSize().onPreviewKeyEvent { event ->
+                            // With hide-to-tray there is no menu Quit;
+                            // Ctrl+Q is the explicit exit (tray hosts
+                            // without dbusmenu just toggle visibility).
+                            if (event.key == Key.Q && event.isCtrlPressed &&
+                                event.type == KeyEventType.KeyDown
+                            ) {
+                                exitApplication()
+                                true
+                            } else {
+                                false
+                            }
+                        },
+                        color = MaterialTheme.colors.background,
+                    ) {
                         app.paralino.desktop.ui.DesktopRootApp(serverEnvOverride = envServerUrl != null)
                     }
                 }
