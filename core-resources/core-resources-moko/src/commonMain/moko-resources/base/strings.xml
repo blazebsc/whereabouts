@@ -467,7 +467,7 @@
     <string name="setting_mapsProvider_googleMaps_title">Google Maps</string>
     <string name="setting_mapsProvider_googleMaps_info">Default Google Maps SDK with street and satellite maps.</string>
     <string name="setting_mapsProvider_mapLibre_title">MapLibre</string>
-    <string name="setting_mapsProvider_mapLibre_info">MapLibre SDK with OpenFreeMap street maps, premium MapTiler street and satellite maps or your own custom map styles.</string>
+    <string name="setting_mapsProvider_mapLibre_info">MapLibre SDK with OpenFreeMap street maps and keyless satellite imagery. Server-provided MapTiler tokens unlock premium styles, or use your own custom map styles.</string>
     <string name="setting_mapsProvider_mapLibreFree_warning_title">No satellite maps</string>
     <string name="setting_mapsProvider_mapLibreFree_warning_message">Satellite maps are not configured. Please configure them in map settings.</string>
     <string name="setting_mapsProvider_style_light_title">Light mode street map style</string>

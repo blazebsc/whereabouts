@@ -800,11 +800,10 @@ class AppPrefs(
             darkStyle = MapStyle.darkStyleFromKey(darkStyleKey)
                 .takeIf { canUsePremium || !it.isPremium }
                 ?: MapStyle.Dark.OPEN_FREE_MAP_DARK,
-            satelliteStyle = when {
-                storedSatelliteStyle == null -> if (hasPremiumMapStyles) MapStyle.Satellite.MAPTILER_HYBRID else MapStyle.Satellite.OFF
-                storedSatelliteStyle.isPremium && !hasPremiumMapStyles -> MapStyle.Satellite.OFF
-                else -> storedSatelliteStyle
-            },
+            // fork: satellite was always available (keyless ESRI fallback in
+            // MapsSDKProvider when no MapTiler token), so default to HYBRID
+            // instead of upstream's premium-gated OFF
+            satelliteStyle = storedSatelliteStyle ?: MapStyle.Satellite.MAPTILER_HYBRID,
             customLightStyleUrl = mapCustomLightStyleUrl,
             customDarkStyleUrl = mapCustomDarkStyleUrl,
             customSatelliteStyleUrl = mapCustomSatelliteStyleUrl,

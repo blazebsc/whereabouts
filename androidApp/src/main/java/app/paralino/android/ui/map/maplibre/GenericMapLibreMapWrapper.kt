@@ -70,23 +70,6 @@ import org.maplibre.compose.style.BaseStyle
 import org.maplibre.compose.util.MaplibreComposable
 import org.maplibre.spatialk.geojson.Position
 
-/** Keyless satellite: ESRI World Imagery raster, no API key needed. */
-private const val KEYLESS_SATELLITE_STYLE = """{
-  "version": 8,
-  "name": "Whereabouts Satellite",
-  "sources": {
-    "esri-imagery": {
-      "type": "raster",
-      "tiles": ["https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"],
-      "tileSize": 256,
-      "attribution": "Imagery © Esri, Maxar, Earthstar Geographics"
-    }
-  },
-  "layers": [
-    { "id": "esri-imagery", "type": "raster", "source": "esri-imagery" }
-  ]
-}"""
-
 @Composable
 fun rememberMapLibreMapState(
     mapsSDKProvider: MapsSDKProvider?,

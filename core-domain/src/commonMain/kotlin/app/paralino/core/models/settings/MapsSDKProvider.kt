@@ -38,8 +38,11 @@ sealed interface MapsSDKProvider {
         override val description = MR.strings.setting_mapsProvider_mapLibre_info
 
         private val satelliteUri: String? = when (satelliteStyle) {
+            // without a MapTiler token fall back to keyless ESRI imagery
+            // (raster tile URL — wrappers turn it into a raster source)
             MapStyle.Satellite.MAPTILER_HYBRID -> mapTilerSatelliteToken.takeIf { it.isNotBlank() }
                 ?.let { "https://api.maptiler.com/maps/hybrid-v4/style.json?key=$it" }
+                ?: ESRI_SATELLITE_TILES
 
             MapStyle.Satellite.CUSTOM -> validUrlOrNull(customSatelliteStyleUrl)
             MapStyle.Satellite.OFF -> null
@@ -86,6 +89,8 @@ sealed interface MapsSDKProvider {
 
         companion object {
             const val KEY = "maplibre"
+            const val ESRI_SATELLITE_TILES =
+                "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
 
             fun validUrlOrNull(url: String): String? {
                 val trimmed = url.trim()

@@ -47,6 +47,11 @@ import app.paralino.desktop.map.GenericMapLoadingStatePlaceholder
 import app.paralino.core.models.location.LatLng
 import app.paralino.core.models.settings.MapsSDKProvider
 import kotlinx.coroutines.flow.first
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.addJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.putJsonObject
 import org.maplibre.compose.camera.CameraMoveReason
 import org.maplibre.compose.interaction.ClickResult
 import org.maplibre.compose.interaction.MapInteractions
@@ -65,23 +70,6 @@ import org.maplibre.compose.style.BaseStyle
 import org.maplibre.compose.util.MaplibreComposable
 import org.maplibre.spatialk.geojson.Position
 
-/** Keyless satellite: ESRI World Imagery raster, no API key needed. */
-private const val KEYLESS_SATELLITE_STYLE = """{
-  "version": 8,
-  "name": "Whereabouts Satellite",
-  "sources": {
-    "esri-imagery": {
-      "type": "raster",
-      "tiles": ["https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"],
-      "tileSize": 256,
-      "attribution": "Imagery © Esri, Maxar, Earthstar Geographics"
-    }
-  },
-  "layers": [
-    { "id": "esri-imagery", "type": "raster", "source": "esri-imagery" }
-  ]
-}"""
-
 @Composable
 fun rememberMapLibreMapState(
     mapsSDKProvider: MapsSDKProvider?,
@@ -91,23 +79,43 @@ fun rememberMapLibreMapState(
 ): MapState {
     val mapProvider = remember(mapsSDKProvider) {
         (mapsSDKProvider as? MapsSDKProvider.MAPLIBRE)
-            ?: MapsSDKProvider.MAPLIBRE.MAPLIBRE_FREE()
+            ?: MapsSDKProvider.MAPLIBRE()
     }
 
-    val hasTilerSatellite = (mapProvider as? MapsSDKProvider.MAPLIBRE.MAPLIBRE_PREMIUM)
-        ?.mapTilerSatelliteToken?.isNotBlank() == true
-
-    val mapStyle = when {
-        // satellite with a MapTiler token: hybrid style from MapTiler
-        isSatelliteMode && hasTilerSatellite ->
-            BaseStyle.Uri(mapProvider.lightStyleUri(isSatelliteMaps = true))
-        // satellite without a token: keyless ESRI imagery
-        isSatelliteMode -> BaseStyle.Json(KEYLESS_SATELLITE_STYLE)
-        isSystemInDarkTheme -> BaseStyle.Uri(mapProvider.darkStyleUri(isSatelliteMaps = false))
-        else -> BaseStyle.Uri(mapProvider.lightStyleUri(isSatelliteMaps = false))
+    val styleUrl = if (isSystemInDarkTheme) {
+        mapProvider.darkStyleUri(isSatelliteMaps = isSatelliteMode)
+    } else {
+        mapProvider.lightStyleUri(isSatelliteMaps = isSatelliteMode)
     }
+
+    val mapStyle = remember(styleUrl) { baseStyleFromUrl(styleUrl) }
 
     return rememberMapState(baseStyle = mapStyle, content = content)
+}
+
+private fun baseStyleFromUrl(url: String): BaseStyle {
+    if (!MapsSDKProvider.MAPLIBRE.isRasterTileUrl(url)) {
+        return BaseStyle.Uri(url)
+    }
+
+    return BaseStyle.Json {
+        put("version", 8)
+        putJsonObject("sources") {
+            putJsonObject("custom-raster") {
+                put("type", "raster")
+                putJsonArray("tiles") { add(url) }
+                put("tileSize", 256)
+                put("maxzoom", 19)
+            }
+        }
+        putJsonArray("layers") {
+            addJsonObject {
+                put("id", "custom-raster")
+                put("type", "raster")
+                put("source", "custom-raster")
+            }
+        }
+    }
 }
 
 @Composable

@@ -179,7 +179,8 @@ class MapsProviderViewModel(
                                 selectedStyle = currentOption.satelliteStyle,
                                 isCustomSelected = currentOption.satelliteStyle == MapStyle.Satellite.CUSTOM,
                                 customUrl = currentOption.customSatelliteStyleUrl,
-                                canUsePremium = userRepository.userPlans.value.highestValidPlanConfig.hasPremiumMapStyles
+                                // fork: hybrid falls back to keyless ESRI without a token, so not premium-gated
+                                canUsePremium = true
                             )
                             if (currentOption.hasSatelliteMaps) {
                                 add(
