@@ -1705,6 +1705,7 @@ private fun DesktopAppSettings(appState: DesktopAppState) {
             onMapSourceSettingsClick = {
                 appState.navController.navigate(AppScreen.Settings.MapsProvider)
             },
+            onSystemNotificationSettingsClick = {},
         )
     }
 }
