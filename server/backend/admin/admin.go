@@ -19,6 +19,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -31,7 +32,72 @@ import (
 	"app/store"
 )
 
-const sessionCookie = "a_session_standalone"
+// sessionCookie is distinct from the app's user-session cookie so the two
+// cookie jars can never be confused or leak across scopes.
+const sessionCookie = "a_session_admin"
+
+// loginLimiter throttles admin-token guessing per client IP (in-memory;
+// resets on restart, which is fine for a single-process self-host panel).
+type loginLimiter struct {
+	mu   sync.Mutex
+	hits map[string]*loginAttempt
+}
+
+type loginAttempt struct {
+	count int
+	start time.Time
+}
+
+const (
+	adminLoginMaxAttempts = 10
+	adminLoginWindow      = 15 * time.Minute
+)
+
+var adminLoginGuard = &loginLimiter{hits: map[string]*loginAttempt{}}
+
+func (l *loginLimiter) pruneLocked(now time.Time) {
+	for k, h := range l.hits {
+		if now.Sub(h.start) > adminLoginWindow {
+			delete(l.hits, k)
+		}
+	}
+}
+
+func (l *loginLimiter) allow(key string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	now := time.Now()
+	l.pruneLocked(now)
+	h, ok := l.hits[key]
+	return !ok || h.count < adminLoginMaxAttempts
+}
+
+func (l *loginLimiter) fail(key string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	now := time.Now()
+	l.pruneLocked(now)
+	h, ok := l.hits[key]
+	if !ok {
+		l.hits[key] = &loginAttempt{count: 1, start: now}
+		return
+	}
+	h.count++
+}
+
+func (l *loginLimiter) reset(key string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	delete(l.hits, key)
+}
+
+func adminClientIP(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
+}
 
 // Admin wires the panel: DB, token, live config, request log.
 type Admin struct {
@@ -221,12 +287,19 @@ func (a *Admin) login(w http.ResponseWriter, r *http.Request) {
 		Token string `json:"token"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&body)
+	ip := adminClientIP(r)
+	if !adminLoginGuard.allow(ip) {
+		jsonError(w, http.StatusTooManyRequests, "too many attempts, try again later")
+		return
+	}
 	if subtle.ConstantTimeCompare([]byte(body.Token), []byte(a.Token)) != 1 {
-		// damp brute-force guessing of the shared token
+		adminLoginGuard.fail(ip)
+		// damp brute-force guessing of the shared token on top of the limiter
 		time.Sleep(300 * time.Millisecond)
 		jsonError(w, http.StatusUnauthorized, "wrong token")
 		return
 	}
+	adminLoginGuard.reset(ip)
 	token, _, err := a.createSession()
 	if err != nil {
 		jsonError(w, http.StatusInternalServerError, "session create failed")

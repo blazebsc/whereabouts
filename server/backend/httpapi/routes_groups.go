@@ -126,7 +126,7 @@ func (s *Server) handleAccountChangeEmail(w http.ResponseWriter, r *http.Request
 	_, _ = s.DB.Exec(`UPDATE "sessions" SET "email" = ? WHERE "userId" = ?`, body.Email, userID)
 	var name, prefs string
 	_ = s.DB.QueryRow(`SELECT "name", "prefs" FROM "users" WHERE "$id" = ?`, userID).Scan(&name, &prefs)
-	OK(w, userJSON(userID, body.Email, name, prefs))
+	OK(w, s.userJSON(userID, body.Email, name, prefs))
 }
 
 // POST /user/reset (accountReset.js) — persists next-version keys, removes old

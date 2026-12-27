@@ -74,54 +74,65 @@ func (s *Server) handleMemberCreate(w http.ResponseWriter, r *http.Request) {
 		"paralinoId":       body["paralinoId"],
 		"locationIds":      []any{},
 	}
-	memberDoc, err := s.Docs.Create("group_members", store.NewID(), member)
-	if err != nil {
+	var memberDoc map[string]any
+	txErr := s.Docs.Transaction(func(tx *store.Tx) error {
+		doc, err := tx.Create("group_members", store.NewID(), member)
+		if err != nil {
+			return err
+		}
+		memberDoc = doc
+		// 2. group key re-encrypted for the invitee
+		if keys, ok := body["groupKeys"].([]any); ok {
+			for _, k := range keys {
+				kk, ok := k.(map[string]any)
+				if !ok || str(kk, "encryptedGroupKey") == "" {
+					continue
+				}
+				kv := map[string]any{
+					"groupId":           groupID,
+					"memberUserId":      userToAdd,
+					"ownerUserId":       user.ID,
+					"groupKeyVersion":   kk["version"],
+					"memberKeyVersion":  memberKeyVersion,
+					"encryptedGroupKey": kk["encryptedGroupKey"],
+				}
+				keyVersion := int(num(kk, "version"))
+				if _, err := tx.Create("group_keys", store.ToDocID("k"+trunc(groupID, 10)+trunc(userToAdd, 10)+"v"+itoa(keyVersion)), kv); err != nil && err != store.ErrDuplicate {
+					return err
+				}
+			}
+		}
+		// 3. invitee's public key material
+		mk := map[string]any{
+			"groupId":                   groupID,
+			"ownerUserId":               userToAdd,
+			"memberKeyVersion":          memberKeyVersion,
+			"signedMembershipPublicKey": body["memberSignedPublicKey"],
+			"signedMemberKxPublicKey":   body["memberSignedPublicKey"],
+			"ownerIdentityKey":          body["memberIdentityKey"],
+		}
+		if _, err := tx.Create("group_member_keys", store.ToDocID("mk"+trunc(groupID, 10)+trunc(userToAdd, 10)+"v"+itoa(int(memberKeyVersion))), mk); err != nil && err != store.ErrDuplicate {
+			return err
+		}
+		// 4. settings doc — id == member doc id
+		settings := map[string]any{
+			"ownerUserId":                   userToAdd,
+			"groupId":                       groupID,
+			"memberIntegrity":               body["groupOwnerIntegrity"],
+			"groupIntegrity":                body["groupOwnerIntegrity"],
+			"memberIntegrityUserKeyVersion": memberKeyVersion,
+			"groupIntegrityUserKeyVersion":  memberKeyVersion,
+			"batteryAlertSettings":          nil,
+		}
+		if _, err := tx.Create("group_settings", doc["$id"].(string), settings); err != nil {
+			return err
+		}
+		return nil
+	})
+	if txErr != nil {
 		Fail(w, http.StatusInternalServerError, "general_error", "Failed to create member doc")
 		return
 	}
-
-	// 2. group key re-encrypted for the invitee
-	if keys, ok := body["groupKeys"].([]any); ok {
-		for _, k := range keys {
-			kk, ok := k.(map[string]any)
-			if !ok || str(kk, "encryptedGroupKey") == "" {
-				continue
-			}
-			kv := map[string]any{
-				"groupId":           groupID,
-				"memberUserId":      userToAdd,
-				"ownerUserId":       user.ID,
-				"groupKeyVersion":   kk["version"],
-				"memberKeyVersion":  memberKeyVersion,
-				"encryptedGroupKey": kk["encryptedGroupKey"],
-			}
-			keyVersion := int(num(kk, "version"))
-			_, _ = s.Docs.Create("group_keys", store.ToDocID("k"+trunc(groupID, 10)+trunc(userToAdd, 10)+"v"+itoa(keyVersion)), kv)
-		}
-	}
-
-	// 3. invitee's public key material
-	mk := map[string]any{
-		"groupId":                   groupID,
-		"ownerUserId":               userToAdd,
-		"memberKeyVersion":          memberKeyVersion,
-		"signedMembershipPublicKey": body["memberSignedPublicKey"],
-		"signedMemberKxPublicKey":   body["memberSignedPublicKey"],
-		"ownerIdentityKey":          body["memberIdentityKey"],
-	}
-	_, _ = s.Docs.Create("group_member_keys", store.ToDocID("mk"+trunc(groupID, 10)+trunc(userToAdd, 10)+"v"+itoa(int(memberKeyVersion))), mk)
-
-	// 4. settings doc — id == member doc id
-	settings := map[string]any{
-		"ownerUserId":                   userToAdd,
-		"groupId":                       groupID,
-		"memberIntegrity":               body["groupOwnerIntegrity"],
-		"groupIntegrity":                body["groupOwnerIntegrity"],
-		"memberIntegrityUserKeyVersion": memberKeyVersion,
-		"groupIntegrityUserKeyVersion":  memberKeyVersion,
-		"batteryAlertSettings":          nil,
-	}
-	_, _ = s.Docs.Create("group_settings", memberDoc["$id"].(string), settings)
 
 	OK(w, memberDoc)
 }
@@ -249,24 +260,13 @@ func (s *Server) handleMemberDelete(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	// cascade: member keys, settings, device keys
-	_ = s.Docs.Delete("group_members", memberID)
-	_ = s.Docs.Delete("group_settings", memberID)
-	if keys, err := s.Docs.List("group_keys", []store.Query{
-		{Method: "equal", Attribute: "groupId", Values: []any{doc["groupId"]}},
-		{Method: "equal", Attribute: "memberUserId", Values: []any{doc["ownerUserId"]}},
-	}); err == nil {
-		for _, k := range keys {
-			_ = s.Docs.Delete("group_keys", k["$id"].(string))
-		}
-	}
-	if keys, err := s.Docs.List("group_member_keys", []store.Query{
-		{Method: "equal", Attribute: "groupId", Values: []any{doc["groupId"]}},
-		{Method: "equal", Attribute: "ownerUserId", Values: []any{doc["ownerUserId"]}},
-	}); err == nil {
-		for _, k := range keys {
-			_ = s.Docs.Delete("group_member_keys", k["$id"].(string))
-		}
+	// cascade: everything the member owns or was granted in this group
+	err = s.Docs.Transaction(func(tx *store.Tx) error {
+		return removeGroupMemberRows(tx, str(doc, "groupId"), str(doc, "ownerUserId"), memberID)
+	})
+	if err != nil {
+		Fail(w, http.StatusInternalServerError, "general_error", "Failed to remove member")
+		return
 	}
 	OK(w, map[string]any{})
 }
@@ -391,7 +391,7 @@ func (s *Server) handleLocationCreateGroup(w http.ResponseWriter, r *http.Reques
 			"deviceKeyVersion":   deviceKeyVersion,
 			"encryptedSenderKey": encSender,
 		})
-		pruneSupersededDeviceKeys(s, groupID, user.ID, kUserID, locationID, deviceKeyVersion, dkID)
+		_ = pruneSupersededDeviceKeys(s.Docs, groupID, user.ID, kUserID, locationID, deviceKeyVersion, dkID)
 	}
 
 	OK(w, map[string]any{"locationId": locationID, "deviceKeyVersion": deviceKeyVersion})

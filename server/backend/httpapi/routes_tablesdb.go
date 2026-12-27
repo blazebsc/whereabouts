@@ -140,7 +140,9 @@ func (s *Server) visibleRows(table, userID string, docs []map[string]any) []map[
 		default:
 			// owned tables (personal_*, devices, user_keys, blocked,
 			// privacy_zones, location_focus, ...): owner column, else
-			// group column; rows matching neither are never visible
+			// group column; rows matching neither are never visible.
+			// privacy_zones are per-creator by design (the client queries
+			// them with ownerUserId = me and encrypts them with the user key).
 			if owner != "" {
 				if owner == userID {
 					out = append(out, d)

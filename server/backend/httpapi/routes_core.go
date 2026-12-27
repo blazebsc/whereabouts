@@ -21,7 +21,8 @@ type User struct {
 	Name  string
 }
 
-// requireUser resolves the session (cookie or bearer) and returns the user.
+// requireUser resolves the session (cookie or bearer, via resolveSession) and
+// returns the user.
 func (s *Server) requireUser(w http.ResponseWriter, r *http.Request) (User, bool) {
 	if userID, ok := s.requireSession(w, r); ok {
 		var email string
@@ -33,19 +34,6 @@ func (s *Server) requireUser(w http.ResponseWriter, r *http.Request) (User, bool
 		}
 		return User{ID: userID, Email: email}, true
 	}
-	// legacy: bearer token in the session store
-	if token := BearerToken(r); token != "" {
-		if rec, ok := s.Sessions.Resolve(token); ok {
-			var email string
-			err := s.DB.QueryRow(`SELECT "email" FROM "users" WHERE "$id" = ?`, rec.UserID).Scan(&email)
-			if err != nil {
-				Fail(w, http.StatusUnauthorized, "general_unauthorized_scope", "No valid session")
-				return User{}, false
-			}
-			return User{ID: rec.UserID, Email: rec.Email}, true
-		}
-	}
-	Fail(w, http.StatusUnauthorized, "general_unauthorized_scope", "No valid session")
 	return User{}, false
 }
 
@@ -203,12 +191,6 @@ func (s *Server) handleGroupCreate(w http.ResponseWriter, r *http.Request) {
 		"planExpiresAt":    nil,
 		"groupPlans":       []any{},
 	}
-	if _, err := s.Docs.Create("groups", store.ToDocID("g"+groupID), group); err != nil {
-		slog.Error("group create failed", "err", err)
-		Fail(w, http.StatusInternalServerError, "general_error", "Failed to create group")
-		return
-	}
-
 	// 2. the creator as first member (settings doc id MUST equal member id)
 	member := map[string]any{
 		"ownerUserId":      user.ID,
@@ -220,8 +202,6 @@ func (s *Server) handleGroupCreate(w http.ResponseWriter, r *http.Request) {
 		"paralinoId":       body["paralinoId"],
 		"locationIds":      []any{},
 	}
-	_, _ = s.Docs.Create("group_members", memberID, member)
-
 	// 3. per-member settings
 	settings := map[string]any{
 		"ownerUserId":                   user.ID,
@@ -232,8 +212,6 @@ func (s *Server) handleGroupCreate(w http.ResponseWriter, r *http.Request) {
 		"groupIntegrityUserKeyVersion":  userKeyVersion,
 		"batteryAlertSettings":          nil,
 	}
-	_, _ = s.Docs.Create("group_settings", memberID, settings)
-
 	// 4. the group key encrypted for the creator
 	groupKey := map[string]any{
 		"groupId":           groupDocID,
@@ -243,8 +221,6 @@ func (s *Server) handleGroupCreate(w http.ResponseWriter, r *http.Request) {
 		"memberKeyVersion":  userKeyVersion,
 		"encryptedGroupKey": body["encryptedGroupKey"],
 	}
-	_, _ = s.Docs.Create("group_keys", store.ToDocID("k"+groupID+trunc(user.ID, 12)), groupKey)
-
 	// 5. the creator's signed public key material
 	memberKey := map[string]any{
 		"groupId":                   groupDocID,
@@ -260,21 +236,46 @@ func (s *Server) handleGroupCreate(w http.ResponseWriter, r *http.Request) {
 	// clients picking between the duplicates could get a stale
 	// pubkey after rotations.
 	mkDocID := store.ToDocID("mk" + trunc(groupID, 10) + trunc(user.ID, 10) + "v" + itoa(int(userKeyVersion)))
-	_, _ = s.Docs.Create("group_member_keys", mkDocID, memberKey)
-	pruneDuplicateMemberKeys(s, groupDocID, user.ID, userKeyVersion, mkDocID)
-
 	// 6. the creator's encrypted keypair — two lookup slots
 	enc := body["encryptedUserKeys"]
-	for _, pkv := range unique([]int{0, int(userKeyVersion)}) {
-		pk := map[string]any{
-			"ownerUserId":             user.ID,
-			"encryptedUserKeys":       enc,
-			"groupId":                 groupDocID,
-			"personalGroupKeyVersion": pkv,
-			"userKeyVersion":          userKeyVersion,
-			"isArchived":              false,
+	txErr := s.Docs.Transaction(func(tx *store.Tx) error {
+		if _, err := tx.Create("groups", groupDocID, group); err != nil {
+			return err
 		}
-		_, _ = s.Docs.Create("personal_group_keys", store.ToDocID("pk"+groupID+"v"+itoa(pkv)+trunc(user.ID, 10)), pk)
+		if _, err := tx.Create("group_members", memberID, member); err != nil {
+			return err
+		}
+		if _, err := tx.Create("group_settings", memberID, settings); err != nil {
+			return err
+		}
+		if _, err := tx.Create("group_keys", store.ToDocID("k"+groupID+trunc(user.ID, 12)), groupKey); err != nil {
+			return err
+		}
+		if _, err := tx.Create("group_member_keys", mkDocID, memberKey); err != nil {
+			return err
+		}
+		if err := pruneDuplicateMemberKeys(tx, groupDocID, user.ID, userKeyVersion, mkDocID); err != nil {
+			return err
+		}
+		for _, pkv := range unique([]int{0, int(userKeyVersion)}) {
+			pk := map[string]any{
+				"ownerUserId":             user.ID,
+				"encryptedUserKeys":       enc,
+				"groupId":                 groupDocID,
+				"personalGroupKeyVersion": pkv,
+				"userKeyVersion":          userKeyVersion,
+				"isArchived":              false,
+			}
+			if _, err := tx.Create("personal_group_keys", store.ToDocID("pk"+groupID+"v"+itoa(pkv)+trunc(user.ID, 10)), pk); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if txErr != nil {
+		slog.Error("group create failed", "err", txErr)
+		Fail(w, http.StatusInternalServerError, "general_error", "Failed to create group")
+		return
 	}
 
 	// the contract returns the DOCUMENT id (toDocId("g"+uuid)) — the client

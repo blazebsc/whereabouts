@@ -26,7 +26,14 @@ const sessionCookie = "a_session_standalone"
 
 func nowUTC() string { return time.Now().UTC().Format("2006-01-02T15:04:05.000Z") }
 
-func userJSON(id, email, name, prefs string) map[string]any {
+func (s *Server) userJSON(id, email, name, prefs string) map[string]any {
+	registration := nowUTC()
+	if s != nil && s.DB != nil {
+		var created string
+		if err := s.DB.QueryRow(`SELECT "$createdAt" FROM "users" WHERE "$id" = ?`, id).Scan(&created); err == nil && created != "" {
+			registration = created
+		}
+	}
 	return map[string]any{
 		"$id":               id,
 		"email":             email,
@@ -34,7 +41,7 @@ func userJSON(id, email, name, prefs string) map[string]any {
 		"emailVerification": false,
 		"prefs":             json.RawMessage(prefs),
 		"labels":            []any{},
-		"registration":      nowUTC(),
+		"registration":      registration,
 	}
 }
 
@@ -123,7 +130,7 @@ func (s *Server) handleAccountCreate(w http.ResponseWriter, r *http.Request) {
 	// auto-login: issue the session immediately (create + session flow)
 	token, expiry := s.Sessions.Create(userID, body.Email)
 	setSessionCookie(w, token, expiry)
-	OK(w, userJSON(userID, body.Email, body.Name, "{}"))
+	OK(w, s.userJSON(userID, body.Email, body.Name, "{}"))
 }
 
 // POST /account/sessions/email — login. Body: {email, password (= loginKey)}
@@ -142,6 +149,13 @@ func (s *Server) handleAccountLogin(w http.ResponseWriter, r *http.Request) {
 		Fail(w, http.StatusTooManyRequests, "rate_limited", "Too many failed attempts, try again later")
 		return
 	}
+	// per-account throttle across IPs so rotating source addresses doesn't
+	// bypass the per-(IP,email) window
+	emailKey := "login-email|" + strings.ToLower(body.Email)
+	if !authGuard().allow(emailKey, 25, 15*time.Minute) {
+		Fail(w, http.StatusTooManyRequests, "rate_limited", "Too many failed attempts, try again later")
+		return
+	}
 
 	var id, hash, name, prefs string
 	err := s.DB.QueryRow(
@@ -149,15 +163,18 @@ func (s *Server) handleAccountLogin(w http.ResponseWriter, r *http.Request) {
 	).Scan(&id, &hash, &name, &prefs)
 	if err != nil {
 		authGuard().recordFailure(guardKey)
+		authGuard().recordFailure(emailKey)
 		Fail(w, http.StatusUnauthorized, "invalid_credentials", "Invalid credentials")
 		return
 	}
 	if !VerifyLoginKey(hash, body.Password) {
 		authGuard().recordFailure(guardKey)
+		authGuard().recordFailure(emailKey)
 		Fail(w, http.StatusUnauthorized, "invalid_credentials", "Invalid credentials")
 		return
 	}
 	authGuard().recordSuccess(guardKey)
+	authGuard().recordSuccess(emailKey)
 
 	token, expiry := s.Sessions.Create(id, body.Email)
 	setSessionCookie(w, token, expiry)
@@ -216,7 +233,7 @@ func (s *Server) handleAccountGet(w http.ResponseWriter, r *http.Request) {
 		Fail(w, http.StatusUnauthorized, "general_unauthorized_scope", "User not found")
 		return
 	}
-	u := userJSON(userID, email, name, prefs)
+	u := s.userJSON(userID, email, name, prefs)
 	// attach the keys doc if present — the app reads userKeyVersion etc.
 	if keys, err := s.Docs.List("user_keys", []store.Query{
 		{Method: "equal", Attribute: "ownerUserId", Values: []any{userID}},
@@ -253,7 +270,13 @@ func (s *Server) handleAccountSessionsList(w http.ResponseWriter, r *http.Reques
 		if perr != nil {
 			continue
 		}
-		sessions = append(sessions, sessionJSONCurrent(sessionIDFor(token), userID, token, expiry, token == currentToken))
+		// only the session making the request gets its secret back — other
+		// sessions' tokens must not be exposed to a possibly stolen session
+		secret := ""
+		if token == currentToken {
+			secret = token
+		}
+		sessions = append(sessions, sessionJSONCurrent(sessionIDFor(token), userID, secret, expiry, token == currentToken))
 	}
 	OK(w, map[string]any{"total": len(sessions), "sessions": sessions})
 }
@@ -360,7 +383,9 @@ func (s *Server) handleAccountPrefs(w http.ResponseWriter, r *http.Request) {
 		Fail(w, http.StatusInternalServerError, "general_error", "Failed to update prefs")
 		return
 	}
-	OK(w, userJSON(userID, "", "", string(out)))
+	var email, name string
+	_ = s.DB.QueryRow(`SELECT "email", "name" FROM "users" WHERE "$id" = ?`, userID).Scan(&email, &name)
+	OK(w, s.userJSON(userID, email, name, string(out)))
 }
 
 // PATCH /account/password — credential change (loginKey rotation).
@@ -398,11 +423,21 @@ func (s *Server) handleAccountPassword(w http.ResponseWriter, r *http.Request) {
 	}
 	var email, name, prefs string
 	_ = s.DB.QueryRow(`SELECT "email", "name", "prefs" FROM "users" WHERE "$id" = ?`, userID).Scan(&email, &name, &prefs)
-	OK(w, userJSON(userID, email, name, prefs))
+	OK(w, s.userJSON(userID, email, name, prefs))
 }
 
-// stubs — recovery/verification need SMTP; return the ok shape so the client
-// flow completes (the fork has no SMTP by design).
+// handleRecoveryUnavailable — this standalone backend stores only opaque
+// sha256(email)@wbd.invalid identities (email-privacy accounts) and has no
+// SMTP, so password recovery by email is impossible; /config advertises
+// passwordResetEnabled=false so clients hide the flow. A 404 is also ignored
+// by older clients' initResetPassword.
+func (s *Server) handleRecoveryUnavailable(w http.ResponseWriter, r *http.Request) {
+	Fail(w, http.StatusNotFound, "not_found", "Password recovery is not available on this server")
+}
+
+// handleStubOK — email verification has no SMTP either; internal @wbd.invalid
+// identities can't verify (clients hide the prompt for them), but legacy
+// accounts with real addresses get the ok shape so the flow completes.
 func (s *Server) handleStubOK(w http.ResponseWriter, r *http.Request) {
 	OK(w, map[string]any{})
 }

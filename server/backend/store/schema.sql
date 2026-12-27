@@ -346,6 +346,7 @@ CREATE INDEX IF NOT EXISTS "idx_group_members_owner" ON "group_members" (ownerUs
 CREATE INDEX IF NOT EXISTS "idx_group_keys_group" ON "group_keys" (groupId, memberUserId);
 CREATE INDEX IF NOT EXISTS "idx_group_member_keys_group" ON "group_member_keys" (groupId, ownerUserId);
 CREATE INDEX IF NOT EXISTS "idx_group_device_keys" ON "group_device_keys" (groupId, memberUserId, locationId);
+CREATE INDEX IF NOT EXISTS "idx_group_device_keys_owner" ON "group_device_keys" (groupId, ownerUserId, memberUserId);
 CREATE INDEX IF NOT EXISTS "idx_group_history" ON "group_history" (groupId, dateIdentifier);
 CREATE INDEX IF NOT EXISTS "idx_group_history_owner" ON "group_history" (ownerUserId, dateIdentifier);
 CREATE INDEX IF NOT EXISTS "idx_group_history_keys" ON "group_history_keys" (groupId);
@@ -355,12 +356,14 @@ CREATE INDEX IF NOT EXISTS "idx_personal_history_keys" ON "personal_history_keys
 CREATE INDEX IF NOT EXISTS "idx_personal_ids" ON "personal_ids" (ownerUserId, keyId);
 CREATE INDEX IF NOT EXISTS "idx_personal_id_keys" ON "personal_id_keys" (ownerUserId, keyId);
 CREATE INDEX IF NOT EXISTS "idx_locations" ON "locations" (groupId, deviceId);
+CREATE INDEX IF NOT EXISTS "idx_locations_owner" ON "locations" (ownerUserId);
 CREATE INDEX IF NOT EXISTS "idx_places" ON "places" (ownerUserId, placeId);
 CREATE INDEX IF NOT EXISTS "idx_places_device" ON "places" (deviceId);
 CREATE INDEX IF NOT EXISTS "idx_places_settings" ON "places_settings" (placeId);
 CREATE INDEX IF NOT EXISTS "idx_personal_locations" ON "personal_locations" (ownerUserId);
 CREATE INDEX IF NOT EXISTS "idx_privacy_zones" ON "privacy_zones" (ownerUserId);
 CREATE INDEX IF NOT EXISTS "idx_push_notifications" ON "push_notifications" (deviceId);
+CREATE INDEX IF NOT EXISTS "idx_push_notifications_read" ON "push_notifications" (readUserId, type);
 CREATE INDEX IF NOT EXISTS "idx_timed_shares_expiry" ON "timed_shares" (expiresAt);
 
 -- sessions (standalone server — bearer/cookie tokens, survive restarts)

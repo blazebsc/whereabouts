@@ -54,8 +54,8 @@ func (s *Server) routeTable() map[string]http.HandlerFunc {
 		"POST /user/reset":                 s.requireUserWrap(s.handleAccountReset),
 		"DELETE /user":                     s.requireUserWrap(s.handleAccountDelete),
 		"DELETE /user/devices":             s.requireUserWrap(s.handleUserDeviceDelete),
-		"POST /account/recovery":           s.handleStubOK,
-		"PUT /account/recovery":            s.handleStubOK,
+		"POST /account/recovery":           s.handleRecoveryUnavailable,
+		"PUT /account/recovery":            s.handleRecoveryUnavailable,
 		"POST /account/verification":       s.handleStubOK,
 		"PUT /account/verification":        s.handleStubOK,
 		"POST /keys/user":                  s.requireUserWrap(s.handleKeysUpdateUser),
@@ -248,6 +248,7 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 		"projectId":                      "standalone",
 		"apiVersion":                     apiVersion,
 		"emailEnabled":                   cfg.EmailEnabled,
+		"passwordResetEnabled":           false,
 		"bulkLocationApiThreshold":       cfg.BulkLocationAPIThreshold,
 		"planGracePeriodFallbackSeconds": cfg.PlanGracePeriodFallbackSecs,
 		"defaultPremiumPlan":             cfg.DefaultPremiumPlan,
@@ -255,8 +256,10 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// plans returns every plan the panel configures (the default plan included
+// first-class), so multi-plan admin configs are actually delivered to clients.
 func (s *Server) plans() []map[string]any {
-	p := admin.PlanConfig{
+	defaultPlan := admin.PlanConfig{
 		PlanType: "free", GroupsLimit: 999999, MembersLimit: 999999,
 		DevicesLimit: 999999, PlacesLimit: 999999, PrivacyZonesLimit: 999999,
 		PersonalPlacesLimit: 999999, HistoryDaysLimit: -1,
@@ -265,39 +268,54 @@ func (s *Server) plans() []map[string]any {
 		HasOngoingRealtime: true, HasBestLocationPerformance: true,
 		HasSharingAlerts: true, HasLowBatteryAlerts: true, HasPersonalSpace: true,
 	}
+	plans := []admin.PlanConfig{defaultPlan}
+	defaultName := "free"
 	if s.Admin != nil && s.Admin.Config != nil {
-		if cfg := s.Admin.Config.Get(); len(cfg.Plans) > 0 {
-			p = cfg.Plans[0]
+		cfg := s.Admin.Config.Get()
+		if len(cfg.Plans) > 0 {
+			plans = cfg.Plans
+		}
+		if cfg.DefaultPremiumPlan != "" {
+			defaultName = cfg.DefaultPremiumPlan
 		}
 	}
-	return []map[string]any{{
-		"planType":                   p.PlanType,
-		"groupsLimit":                p.GroupsLimit,
-		"membersLimit":               p.MembersLimit,
-		"devicesLimit":               p.DevicesLimit,
-		"placesLimit":                p.PlacesLimit,
-		"privacyZonesLimit":          p.PrivacyZonesLimit,
-		"personalPlacesLimit":        p.PersonalPlacesLimit,
-		"historyDaysLimit":           p.HistoryDaysLimit,
-		"personalHistoryDaysLimit":   p.PersonalHistoryDaysLimit,
-		"paralinoIdsLimit":           p.ParalinoIdsLimit,
-		"personalDevicesLimit":       p.PersonalDevicesLimit,
-		"hasLocationRequests":        p.HasLocationRequests,
-		"hasOngoingRealtime":         p.HasOngoingRealtime,
-		"hasBestLocationPerformance": p.HasBestLocationPerformance,
-		"hasPremiumMapStyles":        false,
-		"hasPremiumSatelliteMaps":    false,
-		"hasSharingAlerts":           p.HasSharingAlerts,
-		"hasLowBatteryAlerts":        p.HasLowBatteryAlerts,
-		"hasPersonalSpace":           p.HasPersonalSpace,
-		"isPaid":                     false,
-		"isPremium":                  false,
-		"isActive":                   true,
-		"productIds":                 []string{p.PlanType},
-		"productPlanIds":             []string{p.PlanType},
-		"planName":                   "Self-Hosted",
-		"planOrder":                  3000,
-	}}
+	out := make([]map[string]any, 0, len(plans))
+	for i, p := range plans {
+		isDefault := p.PlanType == defaultName
+		planName := "Self-Hosted"
+		if !isDefault {
+			planName = p.PlanType
+		}
+		out = append(out, map[string]any{
+			"planType":                   p.PlanType,
+			"groupsLimit":                p.GroupsLimit,
+			"membersLimit":               p.MembersLimit,
+			"devicesLimit":               p.DevicesLimit,
+			"placesLimit":                p.PlacesLimit,
+			"privacyZonesLimit":          p.PrivacyZonesLimit,
+			"personalPlacesLimit":        p.PersonalPlacesLimit,
+			"historyDaysLimit":           p.HistoryDaysLimit,
+			"personalHistoryDaysLimit":   p.PersonalHistoryDaysLimit,
+			"paralinoIdsLimit":           p.ParalinoIdsLimit,
+			"personalDevicesLimit":       p.PersonalDevicesLimit,
+			"hasLocationRequests":        p.HasLocationRequests,
+			"hasOngoingRealtime":         p.HasOngoingRealtime,
+			"hasBestLocationPerformance": p.HasBestLocationPerformance,
+			"hasPremiumMapStyles":        false,
+			"hasPremiumSatelliteMaps":    false,
+			"hasSharingAlerts":           p.HasSharingAlerts,
+			"hasLowBatteryAlerts":        p.HasLowBatteryAlerts,
+			"hasPersonalSpace":           p.HasPersonalSpace,
+			"isPaid":                     !isDefault,
+			"isPremium":                  !isDefault,
+			"isActive":                   true,
+			"productIds":                 []string{p.PlanType},
+			"productPlanIds":             []string{p.PlanType},
+			"planName":                   planName,
+			"planOrder":                  (i + 1) * 1000,
+		})
+	}
+	return out
 }
 
 // handleAPITest mirrors apiTest.js: an authenticated liveness+echo probe.

@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -85,6 +86,65 @@ func TestAdminSessionLifecycle(t *testing.T) {
 	}
 }
 
+func TestLoginLimiterBlocksAfterMaxAttempts(t *testing.T) {
+	l := &loginLimiter{hits: map[string]*loginAttempt{}}
+	ip := "203.0.113.9"
+	for i := 0; i < adminLoginMaxAttempts; i++ {
+		if !l.allow(ip) {
+			t.Fatalf("blocked early at attempt %d", i)
+		}
+		l.fail(ip)
+	}
+	if l.allow(ip) {
+		t.Fatal("expected block after max attempts")
+	}
+	l.reset(ip)
+	if !l.allow(ip) {
+		t.Fatal("reset should allow again")
+	}
+}
+
+func TestAdminLoginCookieNameAndRateLimit(t *testing.T) {
+	adminLoginGuard = &loginLimiter{hits: map[string]*loginAttempt{}}
+	a := testAdmin(t)
+	mux := a.Mux()
+
+	post := func(ip, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest("POST", "/admin/login", strings.NewReader(body))
+		req.RemoteAddr = ip + ":40000"
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		return rec
+	}
+	// wrong token: 401 each time, then 429 after the limit
+	for i := 0; i < adminLoginMaxAttempts; i++ {
+		if rec := post("198.51.100.7", `{"token":"wrong"}`); rec.Code != http.StatusUnauthorized {
+			t.Fatalf("attempt %d code=%d want 401", i, rec.Code)
+		}
+	}
+	if rec := post("198.51.100.7", `{"token":"`+a.Token+`"}`); rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("after limit code=%d want 429", rec.Code)
+	}
+
+	// fresh IP with the right token: succeeds, cookie has the admin-only name
+	rec := post("198.51.100.8", `{"token":"`+a.Token+`"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("valid login code=%d want 200", rec.Code)
+	}
+	found := false
+	for _, c := range rec.Result().Cookies() {
+		if c.Name == "a_session_admin" && c.Value != "" {
+			found = true
+		}
+		if c.Name == "a_session_standalone" {
+			t.Fatal("admin login set the user session cookie name")
+		}
+	}
+	if !found {
+		t.Fatalf("expected a_session_admin cookie, got %v", rec.Result().Cookies())
+	}
+}
+
 func TestRequestLogRing(t *testing.T) {
 	l := NewRequestLog(3)
 	for _, s := range []string{"a", "b", "c", "d", "e"} {
@@ -107,12 +167,6 @@ func TestConfigValidation(t *testing.T) {
 	base := a.Config.Get()
 
 	bad := base
-	bad.HistoryUploadJitter = 101
-	if err := a.Config.Save(a.DB, bad); err == nil {
-		t.Error("jitter 101: expected validation error")
-	}
-
-	bad = base
 	bad.DefaultPremiumPlan = "nonexistent"
 	if err := a.Config.Save(a.DB, bad); err == nil {
 		t.Error("unknown defaultPremiumPlan: expected validation error")
@@ -126,11 +180,11 @@ func TestConfigValidation(t *testing.T) {
 	}
 
 	good := base
-	good.HistoryUploadJitter = 42
+	good.MaxShareHours = 48
 	if err := a.Config.Save(a.DB, good); err != nil {
 		t.Errorf("valid config rejected: %v", err)
 	}
-	if got := LoadConfig(a.DB).Get().HistoryUploadJitter; got != 42 {
-		t.Errorf("persisted jitter = %d, want 42", got)
+	if got := LoadConfig(a.DB).Get().MaxShareHours; got != 48 {
+		t.Errorf("persisted maxShareHours = %d, want 48", got)
 	}
 }

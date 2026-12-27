@@ -36,31 +36,39 @@ func Open(path string) (*sql.DB, error) {
 		script.WriteString(line)
 		script.WriteString("\n")
 	}
-	var applied, failed int
+	var failedStmts []string
 	for _, stmt := range strings.Split(script.String(), ";") {
 		stmt = strings.TrimSpace(stmt)
 		if stmt == "" {
 			continue
 		}
 		if _, err := db.Exec(stmt); err != nil {
-			// tolerate per-statement failures (a stale index on a legacy
-			// table) — the app re-syncs its data from the server anyway
-			failed++
-			slog.Warn("schema statement skipped", "err", err.Error(), "stmt", stmt[:min(len(stmt), 120)])
-			continue
+			// keep the erroring statement and retry after the legacy column
+			// migrations below (an index on a column added to schema.sql
+			// after an old DB was created fails on the first pass)
+			failedStmts = append(failedStmts, stmt)
 		}
-		applied++
 	}
-	_ = applied
-	if failed > 0 {
-		slog.Warn("schema applied with skipped statements", "failed", failed)
+	// legacy columns added after the initial schema (CREATE TABLE IF NOT
+	// EXISTS does not alter existing tables)
+	for _, spec := range []struct{ table, col, typ string }{
+		{"push_notifications", "readUserId", "TEXT"},
+	} {
+		if _, err := db.Exec(`ALTER TABLE "` + spec.table + `" ADD COLUMN "` + spec.col + `" ` + spec.typ); err != nil &&
+			!strings.Contains(err.Error(), "duplicate column") {
+			slog.Warn("legacy column migration skipped", "table", spec.table, "col", spec.col, "err", err.Error())
+		}
 	}
-	// push fan-out scoping: readUserId target (mirrors the Appwrite
-	// read("user:uid") permission the JS functions used). Existing DBs
-	// predate the column; CREATE TABLE IF NOT EXISTS won't add it.
-	if _, err := db.Exec(`ALTER TABLE "push_notifications" ADD COLUMN "readUserId" TEXT`); err != nil &&
-		!strings.Contains(err.Error(), "duplicate column") {
-		slog.Warn("push_notifications readUserId migration skipped", "err", err.Error())
+	for _, stmt := range failedStmts {
+		if _, err := db.Exec(stmt); err != nil {
+			_ = db.Close()
+			return nil, fmt.Errorf("apply schema statement failed: %w (stmt: %s)", err, stmt[:min(len(stmt), 160)])
+		}
+	}
+	// schema version bookkeeping (PRAGMA user_version survives restarts and
+	// lets future code branch on the DB layout)
+	if _, err := db.Exec(fmt.Sprintf("PRAGMA user_version = %d", SchemaVersion)); err != nil {
+		slog.Warn("set schema version failed", "err", err.Error())
 	}
 	// modernc sqlite: a single writer; keep the pool small and serialized
 	db.SetMaxOpenConns(1)
@@ -68,6 +76,10 @@ func Open(path string) (*sql.DB, error) {
 	migrateGroupKeyVersions(db)
 	return db, nil
 }
+
+// SchemaVersion is stored in PRAGMA user_version after Open applies schema.sql.
+// 1: original schema; 2: readUserId + derived doc-id fixes' indexes.
+const SchemaVersion = 2
 
 // migrateGroupKeyVersions — groups created with groupKeyVersion 0 (an older
 // binary wrote the client's userKeyVersion instead of the contract's

@@ -49,6 +49,7 @@ class LoginViewModel constructor(
     private val _uiState = MutableStateFlow(
         LoginScreenState(
             canUseEmail = remoteConfigRepository.getCachedConfigOnce().isEmailEnabled,
+            canResetPassword = remoteConfigRepository.getCachedConfigOnce().isPasswordResetEnabled,
             uiType = initialUiType,
             alertDialog = if (appPrefs.hasGuestAccount()) {
                 MainAlertDialog.GuestAccountRecover
@@ -72,6 +73,7 @@ class LoginViewModel constructor(
                 _uiState.update {
                     it.copy(
                         canUseEmail = config.isEmailEnabled,
+                        canResetPassword = config.isPasswordResetEnabled,
                         uiType = if (!config.isEmailEnabled) LoginScreenUiType.SIGNUP else it.uiType
                     )
                 }
@@ -423,6 +425,10 @@ class LoginViewModel constructor(
         if (type == _uiState.value.uiType)
             return
 
+        if (type == LoginScreenUiType.FORGOT_PASSWORD && !_uiState.value.canResetPassword) {
+            return
+        }
+
         if (type != LoginScreenUiType.SIGNUP && !_uiState.value.canUseEmail) {
             if (!appPrefs.hasGuestAccount()) {
                 _uiState.update {
@@ -461,6 +467,8 @@ class LoginViewModel constructor(
 
     fun toggleForgotPassword() {
         if (_uiState.value.actionLoading)
+            return
+        if (!_uiState.value.canResetPassword)
             return
 
         resetValidationState()

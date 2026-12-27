@@ -12,6 +12,7 @@ data class LoginScreenState constructor(
     val hasPasswordError: Boolean = false,
     val hasPasswordConfirmError: Boolean = false,
     val canUseEmail: Boolean = false,
+    val canResetPassword: Boolean = true,
     val uiType: LoginScreenUiType,
     val actionLoading: Boolean = false,
     val stepInfo: SignUpStepInfo? = null,

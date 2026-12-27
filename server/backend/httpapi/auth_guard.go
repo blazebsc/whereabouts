@@ -76,6 +76,14 @@ func (g *loginGuard) recordFailure(key string) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	now := time.Now()
+	// keep the map bounded: sweep windows that can no longer block anything
+	if len(g.hits) > 256 {
+		for k, h := range g.hits {
+			if now.Sub(h.start) > 24*time.Hour {
+				delete(g.hits, k)
+			}
+		}
+	}
 	h, ok := g.hits[key]
 	if !ok || now.Sub(h.start) > time.Minute {
 		g.hits[key] = &hitWindow{count: 1, start: now}

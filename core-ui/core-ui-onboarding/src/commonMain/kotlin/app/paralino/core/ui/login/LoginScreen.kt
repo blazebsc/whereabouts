@@ -290,7 +290,7 @@ fun LoginScreenCore(
                     }
 
                     AnimatedVisibility(
-                        visible = uiState.uiType == LoginScreenUiType.LOGIN,
+                        visible = uiState.uiType == LoginScreenUiType.LOGIN && uiState.canResetPassword,
                         modifier = Modifier.align(Alignment.End)
                     ) {
                         Text(

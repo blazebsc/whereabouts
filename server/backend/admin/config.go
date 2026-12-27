@@ -42,7 +42,6 @@ type Settings struct {
 	PhotonURL                   string       `json:"photonURL"`
 	MapTilerToken               string       `json:"mapTilerToken"`
 	MaxShareHours               int          `json:"maxShareHours"`
-	HistoryUploadJitter         int          `json:"historyUploadJitter"`
 	BulkLocationAPIThreshold    int          `json:"bulkLocationApiThreshold"`
 	PlanGracePeriodFallbackSecs int          `json:"planGracePeriodFallbackSeconds"`
 	DefaultPremiumPlan          string       `json:"defaultPremiumPlan"`
@@ -60,7 +59,6 @@ func defaults() Settings {
 		PhotonURL:                   "https://photon.komoot.io",
 		MapTilerToken:               "",
 		MaxShareHours:               72,
-		HistoryUploadJitter:         20,
 		BulkLocationAPIThreshold:    3,
 		PlanGracePeriodFallbackSecs: 43200,
 		DefaultPremiumPlan:          "free",
@@ -116,9 +114,6 @@ func LoadConfig(db *sql.DB) *ConfigStore {
 			if s.MaxShareHours > 0 {
 				c.val.MaxShareHours = s.MaxShareHours
 			}
-			if s.HistoryUploadJitter >= 0 {
-				c.val.HistoryUploadJitter = s.HistoryUploadJitter
-			}
 			if s.BulkLocationAPIThreshold > 0 {
 				c.val.BulkLocationAPIThreshold = s.BulkLocationAPIThreshold
 			}
@@ -162,9 +157,6 @@ func (c *ConfigStore) Save(db *sql.DB, s Settings) error {
 	}
 	if s.RequestLogLines < 10 || s.RequestLogLines > 10000 {
 		return errBadConfig("requestLogLines must be 10..10000")
-	}
-	if s.HistoryUploadJitter < 0 || s.HistoryUploadJitter > 100 {
-		return errBadConfig("historyUploadJitter must be 0..100")
 	}
 	if s.DefaultPremiumPlan == "" {
 		return errBadConfig("defaultPremiumPlan is required")

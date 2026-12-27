@@ -157,7 +157,7 @@ export default defineConfig(({ command }) => {
 
         build: {
             // Build straight into the Go-embedded static dir
-            outDir: resolve(__dirname, '../internal/admin/static'),
+            outDir: resolve(__dirname, '../admin/static'),
             emptyOutDir: true,
             rollupOptions: {
                 input: getHtmlPages(),

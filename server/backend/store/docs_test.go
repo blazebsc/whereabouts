@@ -1,9 +1,51 @@
 package store
 
 import (
+	"errors"
 	"path/filepath"
 	"testing"
 )
+
+func TestTransactionRollbackAndSchemaVersion(t *testing.T) {
+	db, err := Open(filepath.Join(t.TempDir(), "tx.db"))
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer db.Close()
+
+	var version int
+	if err := db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
+		t.Fatalf("user_version: %v", err)
+	}
+	if version != SchemaVersion {
+		t.Fatalf("user_version=%d want %d", version, SchemaVersion)
+	}
+
+	ds := NewDocStore(db)
+	row := map[string]any{"groupId": "g1", "deviceId": "d1", "groupKeyVersion": 1, "deviceKeyVersion": 1}
+	boom := errors.New("boom")
+	if err := ds.Transaction(func(tx *Tx) error {
+		if _, err := tx.Create("locations", "tx-loc-rollback", row); err != nil {
+			return err
+		}
+		return boom
+	}); err != boom {
+		t.Fatalf("transaction err=%v want boom", err)
+	}
+	if _, err := ds.Get("locations", "tx-loc-rollback"); err == nil {
+		t.Fatal("row from rolled-back transaction is visible")
+	}
+
+	if err := ds.Transaction(func(tx *Tx) error {
+		_, err := tx.Create("locations", "tx-loc-commit", row)
+		return err
+	}); err != nil {
+		t.Fatalf("commit transaction: %v", err)
+	}
+	if _, err := ds.Get("locations", "tx-loc-commit"); err != nil {
+		t.Fatalf("committed row missing: %v", err)
+	}
+}
 
 func TestListOrLimitAndEmptyValues(t *testing.T) {
 	db, err := Open(filepath.Join(t.TempDir(), "docs.db"))

@@ -64,9 +64,14 @@ func NewDocRegistry() *DocRegistry {
 	return &DocRegistry{columns: map[string]map[string]string{}}
 }
 
+type sqlQuerier interface {
+	Exec(query string, args ...any) (sql.Result, error)
+	Query(query string, args ...any) (*sql.Rows, error)
+}
+
 // Register caches a table's columns (from PRAGMA table_info at boot, or on
 // first use). Unknown tables get registered as empty and learned lazily.
-func (r *DocRegistry) Register(db *sql.DB, table string) error {
+func (r *DocRegistry) Register(db sqlQuerier, table string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if _, ok := r.columns[table]; ok {
@@ -141,17 +146,83 @@ func (d *DocStore) ensureTable(table string) error {
 var ErrDuplicate = fmt.Errorf("document already exists")
 
 func (d *DocStore) Create(table, docID string, data map[string]any) (map[string]any, error) {
-	if err := d.ensureTable(table); err != nil {
+	return docCreate(d.DB, d.Registry, table, docID, data)
+}
+
+func (d *DocStore) Get(table, docID string) (map[string]any, error) {
+	return docGet(d.DB, d.Registry, table, docID)
+}
+
+func (d *DocStore) List(table string, queries []Query) ([]map[string]any, error) {
+	return docList(d.DB, d.Registry, table, queries)
+}
+
+func (d *DocStore) Update(table, docID string, data map[string]any) (map[string]any, error) {
+	return docUpdate(d.DB, d.Registry, table, docID, data)
+}
+
+func (d *DocStore) Delete(table, docID string) error {
+	return docDelete(d.DB, table, docID)
+}
+
+// Transaction runs fn inside one SQLite transaction. Doc operations on the
+// Tx run on the transaction; any error returned by fn rolls everything back.
+func (d *DocStore) Transaction(fn func(tx *Tx) error) error {
+	sqlTx, err := d.DB.Begin()
+	if err != nil {
+		return err
+	}
+	t := &Tx{tx: sqlTx, reg: d.Registry}
+	if err := fn(t); err != nil {
+		_ = sqlTx.Rollback()
+		return err
+	}
+	return sqlTx.Commit()
+}
+
+// Tx is the transactional view of DocStore handed to Transaction callbacks.
+type Tx struct {
+	tx  *sql.Tx
+	reg *DocRegistry
+}
+
+func (t *Tx) Create(table, docID string, data map[string]any) (map[string]any, error) {
+	return docCreate(t.tx, t.reg, table, docID, data)
+}
+
+func (t *Tx) Get(table, docID string) (map[string]any, error) {
+	return docGet(t.tx, t.reg, table, docID)
+}
+
+func (t *Tx) List(table string, queries []Query) ([]map[string]any, error) {
+	return docList(t.tx, t.reg, table, queries)
+}
+
+func (t *Tx) Update(table, docID string, data map[string]any) (map[string]any, error) {
+	return docUpdate(t.tx, t.reg, table, docID, data)
+}
+
+func (t *Tx) Delete(table, docID string) error {
+	return docDelete(t.tx, table, docID)
+}
+
+// Exec runs a raw SQL statement inside the transaction.
+func (t *Tx) Exec(query string, args ...any) (sql.Result, error) {
+	return t.tx.Exec(query, args...)
+}
+
+func docCreate(ex sqlQuerier, reg *DocRegistry, table, docID string, data map[string]any) (map[string]any, error) {
+	if err := reg.Register(ex, table); err != nil {
 		return nil, err
 	}
 	if docID == "" {
 		docID = NewID()
 	}
-	cols, vals, err := d.Registry.FilterData(table, data)
+	cols, vals, err := reg.FilterData(table, data)
 	if err != nil {
 		return nil, err
 	}
-	if rc, _ := d.Registry.Columns(table); len(rc) == 0 {
+	if rc, _ := reg.Columns(table); len(rc) == 0 {
 		slog.Error("registry empty for table", "table", table)
 	}
 	cols = append(cols, "$id", "$createdAt", "$updatedAt")
@@ -162,22 +233,22 @@ func (d *DocStore) Create(table, docID string, data map[string]any) (map[string]
 		ph[i] = "?"
 	}
 	q := `INSERT INTO "` + table + `" (` + quoteCols(cols) + `) VALUES (` + strings.Join(ph, ",") + `)`
-	if _, err := d.DB.Exec(q, vals...); err != nil {
+	if _, err := ex.Exec(q, vals...); err != nil {
 		if strings.Contains(err.Error(), "UNIQUE constraint") {
 			return nil, ErrDuplicate
 		}
 		return nil, fmt.Errorf("insert into %s (cols=%v): %w", table, cols, err)
 	}
-	return d.Get(table, docID)
+	return docGet(ex, reg, table, docID)
 }
 
 var ErrNotFound = fmt.Errorf("document not found")
 
-func (d *DocStore) Get(table, docID string) (map[string]any, error) {
-	if err := d.ensureTable(table); err != nil {
+func docGet(ex sqlQuerier, reg *DocRegistry, table, docID string) (map[string]any, error) {
+	if err := reg.Register(ex, table); err != nil {
 		return nil, err
 	}
-	rows, err := d.DB.Query(`SELECT * FROM "`+table+`" WHERE "$id" = ?`, docID)
+	rows, err := ex.Query(`SELECT * FROM "`+table+`" WHERE "$id" = ?`, docID)
 	if err != nil {
 		return nil, err
 	}
@@ -192,21 +263,20 @@ func (d *DocStore) Get(table, docID string) (map[string]any, error) {
 	return docs[0], nil
 }
 
-// List runs the query list (WHERE + ORDER + LIMIT) against a table.
-func (d *DocStore) List(table string, queries []Query) ([]map[string]any, error) {
-	if err := d.ensureTable(table); err != nil {
+func docList(ex sqlQuerier, reg *DocRegistry, table string, queries []Query) ([]map[string]any, error) {
+	if err := reg.Register(ex, table); err != nil {
 		return nil, err
 	}
-	_, ok := d.Registry.Columns(table)
+	_, ok := reg.Columns(table)
 	if !ok {
 		return nil, fmt.Errorf("unknown table %q", table)
 	}
-	where, args, order, limit := buildWhere(table, queries, d.Registry)
+	where, args, order, limit := buildWhere(table, queries, reg)
 	q := `SELECT * FROM "` + table + `"` + where + order
 	if limit > 0 {
 		q += fmt.Sprintf(" LIMIT %d", limit)
 	}
-	rows, err := d.DB.Query(q, args...)
+	rows, err := ex.Query(q, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -214,16 +284,16 @@ func (d *DocStore) List(table string, queries []Query) ([]map[string]any, error)
 	return scanRows(rows, table)
 }
 
-func (d *DocStore) Update(table, docID string, data map[string]any) (map[string]any, error) {
-	if err := d.ensureTable(table); err != nil {
+func docUpdate(ex sqlQuerier, reg *DocRegistry, table, docID string, data map[string]any) (map[string]any, error) {
+	if err := reg.Register(ex, table); err != nil {
 		return nil, err
 	}
-	cols, vals, err := d.Registry.FilterData(table, data)
+	cols, vals, err := reg.FilterData(table, data)
 	if err != nil {
 		return nil, err
 	}
 	if len(cols) == 0 {
-		return d.Get(table, docID)
+		return docGet(ex, reg, table, docID)
 	}
 	sets := make([]string, len(cols))
 	for i, c := range cols {
@@ -233,14 +303,14 @@ func (d *DocStore) Update(table, docID string, data map[string]any) (map[string]
 	vals = append(vals, timeNowUTC())
 	vals = append(vals, docID)
 	q := `UPDATE "` + table + `" SET ` + strings.Join(sets, ", ") + `, "$updatedAt" = ? WHERE "$id" = ?`
-	if _, err := d.DB.Exec(q, vals...); err != nil {
+	if _, err := ex.Exec(q, vals...); err != nil {
 		return nil, err
 	}
-	return d.Get(table, docID)
+	return docGet(ex, reg, table, docID)
 }
 
-func (d *DocStore) Delete(table, docID string) error {
-	_, err := d.DB.Exec(`DELETE FROM "`+table+`" WHERE "$id" = ?`, docID)
+func docDelete(ex sqlQuerier, table, docID string) error {
+	_, err := ex.Exec(`DELETE FROM "`+table+`" WHERE "$id" = ?`, docID)
 	return err
 }
 
