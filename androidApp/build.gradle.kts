@@ -229,7 +229,8 @@ android {
                 "sr",  // Serbian
                 "sv",  // Swedish
                 "tr",  // Turkish
-                "uk"   // Ukrainian
+                "uk",  // Ukrainian
+                "zh",  // Simplified Chinese
             )
         )
     }
