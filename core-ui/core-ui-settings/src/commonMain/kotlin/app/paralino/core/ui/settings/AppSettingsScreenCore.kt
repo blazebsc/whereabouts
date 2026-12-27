@@ -11,7 +11,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import app.paralino.core.presentation.settings.SettingsActionItemType
 import app.paralino.core.resources.moko.*
 import app.paralino.core.presentation.settings.generic.AppSettingsViewModel
 import app.paralino.core.ui.CoreUiState

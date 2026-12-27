@@ -40,7 +40,7 @@ object Emojis {
         "emoji_u1f43b_200d_2744" to MR.images.emoji_u1f43b_200d_2744,
         "emoji_u1f43b" to MR.images.emoji_u1f43b,
         "emoji_u1f43c" to MR.images.emoji_u1f43c,
-        cat to MR.images.emoji_u1f431,
+        "emoji_u1f431" to MR.images.emoji_u1f431,
         cow to MR.images.emoji_u1f42e,
         goat to MR.images.emoji_u1f410,
         "emoji_u1f9a2" to MR.images.emoji_u1f9a2,
