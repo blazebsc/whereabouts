@@ -102,8 +102,7 @@ struct GroupDetailScreen: View {
 }
 
 struct GroupDetailScreen_Previews: PreviewProvider {
-    @State static var path: [NavigationGraph] = [.home(.groupDetail(groupId: ""))]
     static var previews: some View {
-        GroupDetailScreen(path: $path, appState: GroupDetailScreen.createState(groupId: ""))
+        GroupDetailScreen(path: .constant([.home(.groupDetail(groupId: ""))]), appState: GroupDetailScreen.createState(groupId: ""))
     }
 }

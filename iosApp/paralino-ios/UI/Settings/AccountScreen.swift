@@ -63,8 +63,7 @@ struct AccountScreen: View {
 }
 
 struct AccountScreen_Previews: PreviewProvider {
-    @State static var path: [NavigationGraph] = [.settings(.account)]
     static var previews: some View {
-        AccountScreen(path: $path)
+        AccountScreen(path: .constant([.settings(.account)]))
     }
 }

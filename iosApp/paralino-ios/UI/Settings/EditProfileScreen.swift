@@ -37,8 +37,7 @@ struct EditProfileScreen: View {
 }
 
 struct EditProfileScreen_Previews: PreviewProvider {
-    @State static var path: [NavigationGraph] = [.settings(.editProfile)]
     static var previews: some View {
-        EditProfileScreen(path: $path)
+        EditProfileScreen(path: .constant([.settings(.editProfile)]))
     }
 }

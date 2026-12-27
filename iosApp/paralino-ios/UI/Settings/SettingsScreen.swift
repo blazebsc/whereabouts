@@ -70,8 +70,7 @@ struct SettingsScreen: View {
 }
 
 struct SettingsScreen_Previews: PreviewProvider {
-    @State static var path: [NavigationGraph] = [.settings(.settings)]
     static var previews: some View {
-        SettingsScreen(path: $path)
+        SettingsScreen(path: .constant([.settings(.settings)]))
     }
 }

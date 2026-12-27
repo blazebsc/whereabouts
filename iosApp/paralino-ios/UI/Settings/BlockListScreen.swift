@@ -28,8 +28,7 @@ struct BlockListScreen: View {
 }
 
 struct BlockListScreen_Previews: PreviewProvider {
-    @State static var path: [NavigationGraph] = [.settings(.blocklist)]
     static var previews: some View {
-        BlockListScreen(path: $path)
+        BlockListScreen(path: .constant([.settings(.blocklist)]))
     }
 }

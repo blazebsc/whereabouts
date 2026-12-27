@@ -45,8 +45,7 @@ struct GroupCreateScreen: View {
 }
 
 struct GroupCreateScreen_Previews: PreviewProvider {
-    @State static var path: [NavigationGraph] = [.home(.groupCreate(groupId: nil))]
     static var previews: some View {
-        GroupCreateScreen(path: $path, appState: GroupCreateScreen.createState(groupId: nil))
+        GroupCreateScreen(path: .constant([.home(.groupCreate(groupId: nil))]), appState: GroupCreateScreen.createState(groupId: nil))
     }
 }
