@@ -16,6 +16,7 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.os.SystemClock
 import android.telephony.SmsManager
 import app.paralino.android.tracking.LocationInitHandler
 import app.paralino.core.db.AppPrefs
@@ -79,10 +80,13 @@ class SafetyManager(
         }
     }
 
-    // ring buffer: last 8 s of (x, y, z) at ~50 Hz = 400 samples
+    // ring buffer: last 8 s of (x, y, z) at ~50 Hz = 400 samples.
+    // Throttled to ~50 Hz regardless of the sensor's delivery rate so an
+    // 100 Hz accelerometer does not shrink the 8 s window to 4 s.
     private val windowBuffer = Array(400) { FloatArray(3) }
     private var bufferPos = 0
     private var bufferFilled = 0
+    private var lastWindowSampleNs = 0L
 
     private var lastLat = Double.NaN
     private var lastLng = Double.NaN
@@ -107,7 +111,10 @@ class SafetyManager(
                 lastLng = loc.lng
                 lastSpeed = speed
                 detector.onSpeedSample(speed)
-                detector.onLocationSample(speed, loc.lat, loc.lng, System.currentTimeMillis())
+                // crash detector timestamps must share the sensor event time
+                // base (CLOCK_BOOTTIME / elapsedRealtime) — epoch millis here
+                // made every post-impact location sample look days old
+                detector.onLocationSample(speed, loc.lat, loc.lng, SystemClock.elapsedRealtime())
             }
         }
     }
@@ -120,12 +127,16 @@ class SafetyManager(
             Sensor.TYPE_ACCELEROMETER -> {
                 val x = event.values[0]; val y = event.values[1]; val z = event.values[2]
                 val magnitude = sqrt(x * x + y * y + z * z)
-                windowBuffer[bufferPos][0] = x
-                windowBuffer[bufferPos][1] = y
-                windowBuffer[bufferPos][2] = z
-                bufferPos = (bufferPos + 1) % windowBuffer.size
-                if (bufferFilled < windowBuffer.size) bufferFilled++
-                detector.onAccelerometerSample(magnitude, event.timestamp / 1_000_000)
+                val eventNs = event.timestamp
+                if (lastWindowSampleNs == 0L || eventNs - lastWindowSampleNs >= WINDOW_SAMPLE_INTERVAL_NS) {
+                    lastWindowSampleNs = eventNs
+                    windowBuffer[bufferPos][0] = x
+                    windowBuffer[bufferPos][1] = y
+                    windowBuffer[bufferPos][2] = z
+                    bufferPos = (bufferPos + 1) % windowBuffer.size
+                    if (bufferFilled < windowBuffer.size) bufferFilled++
+                }
+                detector.onAccelerometerSample(magnitude, eventNs / 1_000_000)
                 recordingWriter?.let { w ->
                     w.write("$ts,$x,$y,$z,$lastGyroX,$lastGyroY,$lastGyroZ,$lastPressure,$lastSpeed,$lastLat,$lastLng")
                     w.newLine()
@@ -153,11 +164,19 @@ class SafetyManager(
     private fun onSuspectedCrash() {
         if (_countdownState.value != null) return
 
-        // model confirmation: score the 8 s sensor window
+        // model confirmation: score the 8 s sensor window. If the ring is not
+        // full yet, pad the leading slots by repeating the oldest real sample
+        // instead of zeros (zero acceleration reads as free-fall to the model).
         val window = Array(400) { FloatArray(3) }
-        for (i in 0 until bufferFilled) {
-            val src = (bufferPos - bufferFilled + i + windowBuffer.size) % windowBuffer.size
-            window[i] = windowBuffer[src]
+        if (bufferFilled > 0) {
+            val oldestIdx = (bufferPos - bufferFilled + windowBuffer.size) % windowBuffer.size
+            val pad = 400 - bufferFilled
+            for (i in 0 until 400) {
+                val src = if (i < pad) oldestIdx else {
+                    (bufferPos - bufferFilled + (i - pad) + windowBuffer.size) % windowBuffer.size
+                }
+                window[i] = windowBuffer[src]
+            }
         }
         if (bufferFilled >= 200) { // only trust the model with a full window
             val score = classifier.score(window)
@@ -365,5 +384,8 @@ class SafetyManager(
         const val COUNTDOWN_CHANNEL_ID = "sos_countdown_channel"
         const val COUNTDOWN_NOTIFICATION_ID = 4242
         const val RECORDING_NOTIFICATION_ID = 4243
+        // 18 ms threshold keeps ~50 Hz from jittery 20 ms samples and halves
+        // 100 Hz sensor streams to ~50 Hz.
+        private const val WINDOW_SAMPLE_INTERVAL_NS = 18_000_000L
     }
 }

@@ -19,6 +19,7 @@ class CrashModelClassifier(context: Context, modelPath: String? = null) {
 
     private val weights: FloatArray
     private val layerInfo: Map<String, LayerSpec>
+    private val tensors: Map<String, FloatArray>
 
     data class LayerSpec(val offset: Int, val count: Int, val shape: List<Int>)
 
@@ -54,10 +55,28 @@ class CrashModelClassifier(context: Context, modelPath: String? = null) {
                 }
             }
         }
+        // reject truncated/mismatched or non-finite model files up front instead
+        // of throwing mid-incident or producing NaN scores
+        val expectedCount = layerInfo.values.sumOf { it.count }
+        if (weights.size != expectedCount) {
+            throw IllegalStateException("Model has ${weights.size} weights, spec expects $expectedCount")
+        }
+        if (weights.any { it.isNaN() || it.isInfinite() }) {
+            throw IllegalStateException("Model contains non-finite weights")
+        }
+        // slice each tensor once; score() runs during a crash countdown
+        tensors = layerInfo.mapValues { (_, s) -> weights.copyOfRange(s.offset, s.offset + s.count) }
+        for (key in listOf(
+            "conv.0.weight", "conv.0.bias", "conv.3.weight", "conv.3.bias",
+            "head.1.weight", "head.1.bias", "head.4.weight", "head.4.bias"
+        )) {
+            if (key !in tensors) throw IllegalStateException("Model spec missing $key")
+        }
     }
 
     /** Returns crash probability [0, 1] for a (400, 3) window of accel samples. */
     fun score(window: Array<FloatArray>): Float {
+        require(window.size == 400 && window.all { it.size >= 3 }) { "Expected a (400, 3) accelerometer window" }
         // window is (400, 3) row-oriented → transpose to (3, 400) channels-first
         val input = FloatArray(3 * 400)
         for (i in 0 until 400) {
@@ -90,10 +109,8 @@ class CrashModelClassifier(context: Context, modelPath: String? = null) {
     }
 
     private fun getWeights(prefix: String): Pair<FloatArray, FloatArray> {
-        val wSpec = layerInfo["$prefix.weight"] ?: return Pair(FloatArray(0), FloatArray(0))
-        val w = weights.copyOfRange(wSpec.offset, wSpec.offset + wSpec.count)
-        val bSpec = layerInfo["$prefix.bias"]
-        val b = if (bSpec != null) weights.copyOfRange(bSpec.offset, bSpec.offset + bSpec.count) else FloatArray(wSpec.shape[0])
+        val w = tensors["$prefix.weight"] ?: return Pair(FloatArray(0), FloatArray(0))
+        val b = tensors["$prefix.bias"] ?: return Pair(w, FloatArray(0))
         return Pair(w, b)
     }
 
@@ -140,8 +157,11 @@ class CrashModelClassifier(context: Context, modelPath: String? = null) {
         val out = FloatArray(channels * outLen)
         for (ch in 0 until channels) {
             for (oi in 0 until outLen) {
+                // PyTorch adaptive_avg_pool1d: start=floor(i*in/out),
+                // end=ceil((i+1)*in/out). Using floor for end shifted 7 of 8
+                // bins (25→8) and fed the model misaligned features.
                 val start = oi * inLen / outLen
-                val end = max(start + 1, (oi + 1) * inLen / outLen)
+                val end = max(start + 1, ((oi + 1) * inLen + outLen - 1) / outLen)
                 var sum = 0f
                 for (i in start until end) sum += input[ch * inLen + i]
                 out[ch * outLen + oi] = sum / (end - start)

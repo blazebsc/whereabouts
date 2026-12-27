@@ -49,17 +49,49 @@ object CrashModelUpdater {
      * Returns null on success or a human-readable error.
      */
     fun downloadAndInstall(context: Context, url: String): String? {
+        // weights come over the network: require HTTPS so a MITM cannot
+        // substitute a tampered model on a self-hosted deployment
+        val parsed = try { URL(url) } catch (e: Exception) { null }
+        if (parsed == null || !parsed.protocol.equals("https", ignoreCase = true)) {
+            return "Model URL must use HTTPS"
+        }
+        val expected = expectedBytes(context)
         val tmp = File(context.filesDir, UPDATE_FILE + TMP_SUFFIX)
         try {
-            val connection = URL(url).openConnection() as HttpURLConnection
+            val connection = parsed.openConnection() as HttpURLConnection
             connection.connectTimeout = 15_000
             connection.readTimeout = 30_000
             connection.connect()
             if (connection.responseCode !in 200..299) {
+                connection.disconnect()
                 return "Download failed: HTTP ${connection.responseCode}"
             }
-            connection.inputStream.use { input ->
-                tmp.outputStream().use { output -> input.copyTo(output) }
+            if (connection.contentLengthLong > expected.toLong()) {
+                connection.disconnect()
+                return "Incompatible model: expected $expected bytes, got ${connection.contentLengthLong}"
+            }
+            // stream with a hard cap so a hostile server cannot fill storage
+            var tooLarge = false
+            tmp.outputStream().use { output ->
+                connection.inputStream.use { input ->
+                    val buf = ByteArray(8192)
+                    var total = 0L
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        total += n
+                        if (total > expected.toLong()) {
+                            tooLarge = true
+                            break
+                        }
+                        output.write(buf, 0, n)
+                    }
+                }
+            }
+            connection.disconnect()
+            if (tooLarge) {
+                tmp.delete()
+                return "Incompatible model: expected $expected bytes, got more"
             }
         } catch (e: Exception) {
             tmp.delete()
@@ -67,7 +99,6 @@ object CrashModelUpdater {
         }
 
         // architecture compatibility: byte size must match the bundled spec
-        val expected = expectedBytes(context)
         if (tmp.length() != expected.toLong()) {
             tmp.delete()
             return "Incompatible model: expected $expected bytes, got ${tmp.length()}"

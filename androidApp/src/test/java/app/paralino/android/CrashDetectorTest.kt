@@ -128,6 +128,51 @@ class CrashDetectorTest {
         assertEquals(0, escalatedCount)
     }
 
+    /** GPS dies at impact (damaged phone/tunnel): accelerometer stillness escalates. */
+    @Test
+    fun realCrashWithGpsLoss_escalatesViaAccelerometerStillness() {
+        driveAt(14f, 35)
+        assertTrue(detector.isArmed)
+        accel(4.2f) // impact while moving
+        var i = 0
+        while (!detector.hasEscalated && i < 200) {
+            tick(50)
+            accel(1.0f) // phone at rest after collision; no GPS samples arrive
+            i++
+        }
+        assertTrue(detector.hasEscalated)
+        assertTrue(escalatedCount > 0)
+    }
+
+    /** GPS keeps updating at speed after a pothole/bump: never escalates. */
+    @Test
+    fun potholeWithGpsStillDriving_doesNotEscalate() {
+        driveAt(14f, 35)
+        accel(4.2f)
+        repeat(20) {
+            tick(500)
+            accel(1.0f)
+            detector.onLocationSample(14f, 51.0 + it * 0.0002, 5.0, now)
+        }
+        assertFalse(detector.hasEscalated)
+        assertEquals(0, escalatedCount)
+    }
+
+    /** Impact with GPS loss but car still moving/vibrating: rejected. */
+    @Test
+    fun gpsLossButVehicleStillVibrating_doesNotEscalate() {
+        driveAt(14f, 35)
+        accel(4.2f)
+        var i = 0
+        while (i < 160) {
+            tick(50)
+            accel(if (i % 2 == 0) 0.6f else 1.6f) // road/engine motion
+            i++
+        }
+        assertFalse(detector.hasEscalated)
+        assertEquals(0, escalatedCount)
+    }
+
     private fun assertEquals(expected: Int, actual: Int) =
         org.junit.Assert.assertEquals(expected, actual)
 }

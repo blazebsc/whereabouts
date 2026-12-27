@@ -43,7 +43,15 @@ data class FunctionExecutionRaw constructor(
 
     val responseData: JsonElement?
         get() {
-            return BaseRemoteModule.formatter.parseToJsonElement(response).jsonObject.get("data")
+            // Direct non-SDK calls (e.g. GET /v1/config) return the bare JSON
+            // object; function executions wrap it in {"data": ...}. Accept
+            // both so RemoteConfigRepository reads passwordResetEnabled etc.
+            return try {
+                val obj = BaseRemoteModule.formatter.parseToJsonElement(response).jsonObject
+                obj["data"] ?: obj
+            } catch (e: Exception) {
+                null
+            }
         }
 
     val responseDataMap: Map<String, Any>?

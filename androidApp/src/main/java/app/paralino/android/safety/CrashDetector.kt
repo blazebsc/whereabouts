@@ -51,8 +51,16 @@ class CrashDetector(
     /** Pressure samples (Pa) across the confirm window — altitude swing rejects (coaster hills). */
     private var pressureAtImpact = Float.NaN
 
+    /** Latest GPS timestamp (same clock domain as accelerometer samples). */
+    private var lastLocationAt = 0L
+
+    /** Start of the current quiet-accelerometer run while an impact is pending. */
+    private var accelStillSince = 0L
+
     /** GPS speed + position sample. Drives arming, delta-v and stillness. */
     fun onLocationSample(speedMps: Float, lat: Double, lng: Double, timeMs: Long) {
+        lastLocationAt = timeMs
+        lastSpeed = speedMps
         if (escalated) return
 
         // faster than highway — not driving (plane, train); disarm
@@ -159,7 +167,28 @@ class CrashDetector(
      * [onLocationSample] then confirms or rejects it.
      */
     fun onAccelerometerSample(magnitude: Float, timeMs: Long) {
-        if (escalated || !armed || impactAt != 0L) return
+        if (escalated) return
+
+        if (impactAt != 0L) {
+            // GPS-loss fallback: a crash often kills the fix (damaged phone,
+            // tunnel, dead GPS). If no location sample arrived after the
+            // impact and the accelerometer settles at rest, escalate once the
+            // stillness has lasted long enough.
+            if (kotlin.math.abs(magnitude - GRAVITY) > ACCEL_STILL_BAND_G * GRAVITY) {
+                accelStillSince = 0L
+            } else if (accelStillSince == 0L) {
+                accelStillSince = timeMs
+            }
+            if (lastLocationAt <= impactAt &&
+                timeMs - impactAt >= ACCEL_FALLBACK_AFTER_MS &&
+                accelStillSince != 0L && timeMs - accelStillSince >= ACCEL_STILL_MS) {
+                escalated = true
+                onSuspectedCrash()
+            }
+            return
+        }
+
+        if (!armed) return
 
         if (magnitude >= IMPACT_G * GRAVITY || magnitude <= FREEFALL_G * GRAVITY) {
             impactAt = timeMs
@@ -167,6 +196,7 @@ class CrashDetector(
             impactLat = Double.NaN
             impactLng = Double.NaN
             pressureAtImpact = Float.NaN
+            accelStillSince = 0L
         }
     }
 
@@ -199,6 +229,7 @@ class CrashDetector(
         speedBeforeImpact = 0f
         pressureAtImpact = Float.NaN
         rotationActiveAt = 0L
+        accelStillSince = 0L
     }
 
     private fun distanceMeters(lat1: Double, lng1: Double, lat2: Double, lng2: Double): Float {
@@ -230,6 +261,12 @@ class CrashDetector(
         // stillness
         const val STILLNESS_WINDOW_MS = 6_000L
         const val STILLNESS_DRIFT_M = 25f
+
+        // GPS-loss fallback: impact confirmed by accelerometer stillness when
+        // no location fix arrives after the impact
+        const val ACCEL_STILL_BAND_G = 0.2f    // | |a| - 1g | below this = quiet
+        const val ACCEL_FALLBACK_AFTER_MS = 4_000L
+        const val ACCEL_STILL_MS = 2_500L
 
         // anti-coaster discriminators
         const val ROTATION_RAD_PER_S = 1.0f   // sustained |ω| above this = spinning
