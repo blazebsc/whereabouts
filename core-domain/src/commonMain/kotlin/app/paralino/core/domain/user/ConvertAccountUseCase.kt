@@ -48,7 +48,8 @@ class ConvertAccountUseCase constructor(
                     userRepo.updateUserEmailAndPassword(
                         newEmail = internalEmail,
                         oldPassword = oldLoginKey,
-                        newPassword = newLoginKey
+                        newPassword = newLoginKey,
+                        keepSessions = false
                     )
                 } catch (e: Exception) {
                     val updatedUser = userRepo.refreshUserIfAvailable()

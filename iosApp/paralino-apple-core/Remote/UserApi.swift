@@ -14,9 +14,9 @@ class UserApi: IUserApiIOS {
         self.remoteModule = remoteModule
     }
 
-    func changePassword(newPassword: String, oldPassword: String?) async throws -> Payload<UserMeRaw> {
+    func changePassword(newPassword: String, oldPassword: String?, keepSessions: Bool) async throws -> Payload<UserMeRaw> {
         return await remoteModule.execute { module in
-            var body: [String: Any] = ["password": newPassword, "oldPassword": oldPassword ?? NSNull()]
+            let body: [String: Any] = ["password": newPassword, "oldPassword": oldPassword ?? NSNull(), "keepSessions": keepSessions]
             return try await module.requestJson(
                 method: "PATCH",
                 path: "/account/password",

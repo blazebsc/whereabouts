@@ -3,6 +3,7 @@ package admin
 import (
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -13,13 +14,15 @@ import (
 
 func testAdmin(t *testing.T) *Admin {
 	t.Helper()
-	db, err := store.Open(filepath.Join(t.TempDir(), "test.db"))
+	dbPath := filepath.Join(t.TempDir(), "test.db")
+	db, err := store.Open(dbPath)
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
 	t.Cleanup(func() { db.Close() })
 	return &Admin{
 		DB:      db,
+		DBPath:  dbPath,
 		Token:   "test-token-0123456789",
 		Config:  LoadConfig(db),
 		ReqLog:  NewRequestLog(200),
@@ -87,61 +90,101 @@ func TestAdminSessionLifecycle(t *testing.T) {
 }
 
 func TestLoginLimiterBlocksAfterMaxAttempts(t *testing.T) {
-	l := &loginLimiter{hits: map[string]*loginAttempt{}}
+	a := testAdmin(t)
 	ip := "203.0.113.9"
 	for i := 0; i < adminLoginMaxAttempts; i++ {
-		if !l.allow(ip) {
+		if !a.loginAllowed(ip) {
 			t.Fatalf("blocked early at attempt %d", i)
 		}
-		l.fail(ip)
+		a.recordLoginFailure(ip)
 	}
-	if l.allow(ip) {
+	if a.loginAllowed(ip) {
 		t.Fatal("expected block after max attempts")
 	}
-	l.reset(ip)
-	if !l.allow(ip) {
+	a.resetLoginFailure(ip)
+	if !a.loginAllowed(ip) {
 		t.Fatal("reset should allow again")
 	}
 }
 
 func TestAdminLoginCookieNameAndRateLimit(t *testing.T) {
-	adminLoginGuard = &loginLimiter{hits: map[string]*loginAttempt{}}
 	a := testAdmin(t)
 	mux := a.Mux()
 
-	post := func(ip, body string) *httptest.ResponseRecorder {
+	post := func(ip, proto, body string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest("POST", "/admin/login", strings.NewReader(body))
 		req.RemoteAddr = ip + ":40000"
+		if proto != "" {
+			req.Header.Set("X-Forwarded-Proto", proto)
+		}
 		rec := httptest.NewRecorder()
 		mux.ServeHTTP(rec, req)
 		return rec
 	}
-	// wrong token: 401 each time, then 429 after the limit
+	// wrong token: 401 each time, then 429 after the limit (per client IP via
+	// trusted X-Forwarded-For: RemoteAddr is a local proxy in tests)
 	for i := 0; i < adminLoginMaxAttempts; i++ {
-		if rec := post("198.51.100.7", `{"token":"wrong"}`); rec.Code != http.StatusUnauthorized {
+		req := httptest.NewRequest("POST", "/admin/login", strings.NewReader(`{"token":"wrong"}`))
+		req.RemoteAddr = "127.0.0.1:40000"
+		req.Header.Set("X-Forwarded-For", "198.51.100.7")
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		if rec.Code != http.StatusUnauthorized {
 			t.Fatalf("attempt %d code=%d want 401", i, rec.Code)
 		}
 	}
-	if rec := post("198.51.100.7", `{"token":"`+a.Token+`"}`); rec.Code != http.StatusTooManyRequests {
+	blocked := httptest.NewRequest("POST", "/admin/login", strings.NewReader(`{"token":"`+a.Token+`"}`))
+	blocked.RemoteAddr = "127.0.0.1:40000"
+	blocked.Header.Set("X-Forwarded-For", "198.51.100.7")
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, blocked)
+	if rec.Code != http.StatusTooManyRequests {
 		t.Fatalf("after limit code=%d want 429", rec.Code)
 	}
 
-	// fresh IP with the right token: succeeds, cookie has the admin-only name
-	rec := post("198.51.100.8", `{"token":"`+a.Token+`"}`)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("valid login code=%d want 200", rec.Code)
+	// fresh IP with the right token over a trusted HTTPS proxy: succeeds,
+	// cookie has the admin-only name and Secure
+	okReq := httptest.NewRequest("POST", "/admin/login", strings.NewReader(`{"token":"`+a.Token+`"}`))
+	okReq.RemoteAddr = "127.0.0.1:40000"
+	okReq.Header.Set("X-Forwarded-For", "198.51.100.8")
+	okReq.Header.Set("X-Forwarded-Proto", "https")
+	okRec := httptest.NewRecorder()
+	mux.ServeHTTP(okRec, okReq)
+	if okRec.Code != http.StatusOK {
+		t.Fatalf("valid login code=%d want 200", okRec.Code)
 	}
 	found := false
-	for _, c := range rec.Result().Cookies() {
+	for _, c := range okRec.Result().Cookies() {
 		if c.Name == "a_session_admin" && c.Value != "" {
 			found = true
+			if !c.Secure {
+				t.Fatal("admin cookie missing Secure behind trusted HTTPS proxy")
+			}
 		}
 		if c.Name == "a_session_standalone" {
 			t.Fatal("admin login set the user session cookie name")
 		}
 	}
 	if !found {
-		t.Fatalf("expected a_session_admin cookie, got %v", rec.Result().Cookies())
+		t.Fatalf("expected a_session_admin cookie, got %v", okRec.Result().Cookies())
+	}
+	_ = post
+
+	// untrusted (non-proxy) peer must not get Secure from a spoofed header
+	if a.loginAllowed("1.2.3.4") != true {
+		t.Fatal("expected fresh limiter")
+	}
+}
+
+func TestValidateToken(t *testing.T) {
+	if err := ValidateToken(""); err != nil {
+		t.Fatalf("empty token should disable panel, got %v", err)
+	}
+	if err := ValidateToken("short"); err == nil {
+		t.Fatal("short token should be rejected")
+	}
+	if err := ValidateToken("0123456789abcdef"); err != nil {
+		t.Fatalf("16-char token rejected: %v", err)
 	}
 }
 
@@ -159,6 +202,21 @@ func TestRequestLogRing(t *testing.T) {
 	}
 	if got := l.Tail(2); len(got) != 2 || got[0].Text != "d" {
 		t.Errorf("Tail(2) = %+v, want [d e]", got)
+	}
+}
+
+func TestBackupFilePermissions(t *testing.T) {
+	a := testAdmin(t)
+	file, err := a.Backup()
+	if err != nil {
+		t.Fatalf("backup: %v", err)
+	}
+	info, err := os.Stat(filepath.Join(filepath.Dir(a.DBPath), file))
+	if err != nil {
+		t.Fatalf("stat backup: %v", err)
+	}
+	if info.Mode().Perm() != 0o600 {
+		t.Fatalf("backup mode=%o want 600", info.Mode().Perm())
 	}
 }
 

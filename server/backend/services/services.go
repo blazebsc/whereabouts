@@ -45,10 +45,17 @@ func New(env *config.Env, app *laravel.App) Services {
 	logger := slog.Default()
 	cfg := admin.LoadConfig(db)
 	reqLog := admin.NewRequestLog(cfg.Get().RequestLogLines)
+	adminToken := env.String("ADMIN_TOKEN", "")
+	if err := admin.ValidateToken(adminToken); err != nil {
+		// refuse weak tokens: disable the admin panel rather than crashing
+		// the whole service at boot
+		logger.Error("admin panel disabled: invalid ADMIN_TOKEN", "err", err)
+		adminToken = ""
+	}
 	panel := &admin.Admin{
 		DB:      db,
 		DBPath:  dbPath,
-		Token:   env.String("ADMIN_TOKEN", ""),
+		Token:   adminToken,
 		Config:  cfg,
 		ReqLog:  reqLog,
 		Log:     logger,
@@ -70,6 +77,7 @@ func New(env *config.Env, app *laravel.App) Services {
 		MapTilerToken: env.String("MAPTILER_TOKEN", ""),
 		Admin:         panel,
 		ReqLog:        reqLog,
+		AuthGuard:     httpapi.NewLoginGuard(db),
 	}
 
 	return Services{

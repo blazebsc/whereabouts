@@ -69,11 +69,13 @@ func sessionJSONCurrent(id, userID, secret string, expiry time.Time, current boo
 	}
 }
 
-func sessionIDFor(token string) string {
-	if len(token) > 12 {
-		return "sess-" + token[:12]
+// sessionIDFor derives the public session id from the stored credential hash
+// (the table holds only sha256 hashes since schema v3).
+func sessionIDFor(tokenHashValue string) string {
+	if len(tokenHashValue) > 12 {
+		return "sess-" + tokenHashValue[:12]
 	}
-	return token
+	return tokenHashValue
 }
 
 // POST /account — create user. Body: {userId?, email, password (= loginKey), name}
@@ -93,11 +95,11 @@ func (s *Server) handleAccountCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	signupKey := "signup|" + clientIP(r)
-	if !authGuard().allow(signupKey, 10, time.Hour) {
+	if !s.AuthGuard.Allow(signupKey, 10, time.Hour) {
 		Fail(w, http.StatusTooManyRequests, "rate_limited", "Too many signup attempts, try again later")
 		return
 	}
-	authGuard().recordFailure(signupKey)
+	s.AuthGuard.RecordFailure(signupKey, time.Hour)
 	if !strings.HasSuffix(body.Email, "@wbd.invalid") && !strings.Contains(body.Email, "@") {
 		Fail(w, http.StatusBadRequest, "validation_error", "Invalid email")
 		return
@@ -129,7 +131,7 @@ func (s *Server) handleAccountCreate(w http.ResponseWriter, r *http.Request) {
 
 	// auto-login: issue the session immediately (create + session flow)
 	token, expiry := s.Sessions.Create(userID, body.Email)
-	setSessionCookie(w, token, expiry)
+	setSessionCookie(w, r, token, expiry)
 	OK(w, s.userJSON(userID, body.Email, body.Name, "{}"))
 }
 
@@ -145,14 +147,14 @@ func (s *Server) handleAccountLogin(w http.ResponseWriter, r *http.Request) {
 	}
 
 	guardKey := loginKey(r, body.Email)
-	if !authGuard().allow(guardKey, 5, time.Minute) {
+	if !s.AuthGuard.Allow(guardKey, 5, time.Minute) {
 		Fail(w, http.StatusTooManyRequests, "rate_limited", "Too many failed attempts, try again later")
 		return
 	}
 	// per-account throttle across IPs so rotating source addresses doesn't
 	// bypass the per-(IP,email) window
 	emailKey := "login-email|" + strings.ToLower(body.Email)
-	if !authGuard().allow(emailKey, 25, 15*time.Minute) {
+	if !s.AuthGuard.Allow(emailKey, 25, 15*time.Minute) {
 		Fail(w, http.StatusTooManyRequests, "rate_limited", "Too many failed attempts, try again later")
 		return
 	}
@@ -162,32 +164,35 @@ func (s *Server) handleAccountLogin(w http.ResponseWriter, r *http.Request) {
 		`SELECT "$id", "passwordHash", "name", "prefs" FROM "users" WHERE "email" = ?`, body.Email,
 	).Scan(&id, &hash, &name, &prefs)
 	if err != nil {
-		authGuard().recordFailure(guardKey)
-		authGuard().recordFailure(emailKey)
+		s.AuthGuard.RecordFailure(guardKey, time.Minute)
+		s.AuthGuard.RecordFailure(emailKey, 15*time.Minute)
 		Fail(w, http.StatusUnauthorized, "invalid_credentials", "Invalid credentials")
 		return
 	}
 	if !VerifyLoginKey(hash, body.Password) {
-		authGuard().recordFailure(guardKey)
-		authGuard().recordFailure(emailKey)
+		s.AuthGuard.RecordFailure(guardKey, time.Minute)
+		s.AuthGuard.RecordFailure(emailKey, 15*time.Minute)
 		Fail(w, http.StatusUnauthorized, "invalid_credentials", "Invalid credentials")
 		return
 	}
-	authGuard().recordSuccess(guardKey)
-	authGuard().recordSuccess(emailKey)
+	s.AuthGuard.RecordSuccess(guardKey)
+	s.AuthGuard.RecordSuccess(emailKey)
 
 	token, expiry := s.Sessions.Create(id, body.Email)
-	setSessionCookie(w, token, expiry)
-	OK(w, sessionJSON("sess-"+token[:12], id, token, expiry))
+	setSessionCookie(w, r, token, expiry)
+	OK(w, sessionJSON(sessionIDFor(tokenHash(token)), id, token, expiry))
 }
 
 // setSessionCookie — the client's cookie jar replays this on every call.
-func setSessionCookie(w http.ResponseWriter, token string, expiry time.Time) {
+// Secure is set whenever the request arrived over HTTPS (directly or via a
+// trusted TLS-terminating reverse proxy).
+func setSessionCookie(w http.ResponseWriter, r *http.Request, token string, expiry time.Time) {
 	http.SetCookie(w, &http.Cookie{
 		Name:     sessionCookie,
 		Value:    token,
 		Path:     "/",
 		HttpOnly: true,
+		Secure:   isHTTPSRequest(r),
 		SameSite: http.SameSiteLaxMode,
 		Expires:  expiry,
 	})
@@ -254,6 +259,7 @@ func (s *Server) handleAccountSessionsList(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	currentToken, _ := s.resolveSession(r)
+	currentHash := tokenHash(currentToken)
 	rows, err := s.DB.Query(`SELECT "token", "expiry" FROM "sessions" WHERE "userId" = ? ORDER BY "expiry" DESC`, userID)
 	if err != nil {
 		Fail(w, http.StatusInternalServerError, "general_error", "Failed to list sessions")
@@ -270,13 +276,14 @@ func (s *Server) handleAccountSessionsList(w http.ResponseWriter, r *http.Reques
 		if perr != nil {
 			continue
 		}
-		// only the session making the request gets its secret back — other
-		// sessions' tokens must not be exposed to a possibly stolen session
+		// rows store token hashes; only the current session (identified by
+		// its hash) gets its raw secret back — other sessions never leak
 		secret := ""
-		if token == currentToken {
-			secret = token
+		isCurrent := currentToken != "" && token == currentHash
+		if isCurrent {
+			secret = currentToken
 		}
-		sessions = append(sessions, sessionJSONCurrent(sessionIDFor(token), userID, secret, expiry, token == currentToken))
+		sessions = append(sessions, sessionJSONCurrent(sessionIDFor(token), userID, secret, expiry, isCurrent))
 	}
 	OK(w, map[string]any{"total": len(sessions), "sessions": sessions})
 }
@@ -293,7 +300,7 @@ func (s *Server) handleAccountSessionGet(w http.ResponseWriter, r *http.Request)
 		Fail(w, http.StatusUnauthorized, "general_unauthorized_scope", "No valid session")
 		return
 	}
-	OK(w, sessionJSON(sessionIDFor(token), rec.UserID, token, rec.Expiry))
+	OK(w, sessionJSON(sessionIDFor(tokenHash(token)), rec.UserID, token, rec.Expiry))
 }
 
 // PUT /account/sessions/current — renew: rotate the token, keep the user signed in.
@@ -308,18 +315,18 @@ func (s *Server) handleAccountSessionRenew(w http.ResponseWriter, r *http.Reques
 		Fail(w, http.StatusUnauthorized, "general_unauthorized_scope", "No valid session")
 		return
 	}
-	_, _ = s.DB.Exec(`DELETE FROM "sessions" WHERE "token" = ?`, token)
+	_, _ = s.DB.Exec(`DELETE FROM "sessions" WHERE "token" = ?`, tokenHash(token))
 	newToken, expiry := s.Sessions.Create(rec.UserID, rec.Email)
-	setSessionCookie(w, newToken, expiry)
-	OK(w, sessionJSON(sessionIDFor(newToken), rec.UserID, newToken, expiry))
+	setSessionCookie(w, r, newToken, expiry)
+	OK(w, sessionJSON(sessionIDFor(tokenHash(newToken)), rec.UserID, newToken, expiry))
 }
 
 // DELETE /account/sessions/current — logout (this session only).
 func (s *Server) handleAccountSessionDelete(w http.ResponseWriter, r *http.Request) {
 	if token, ok := s.resolveSession(r); ok {
-		_, _ = s.DB.Exec(`DELETE FROM "sessions" WHERE "token" = ?`, token)
+		_, _ = s.DB.Exec(`DELETE FROM "sessions" WHERE "token" = ?`, tokenHash(token))
 	}
-	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: "", Path: "/", MaxAge: -1})
+	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: "", Path: "/", MaxAge: -1, Secure: isHTTPSRequest(r)})
 	OK(w, map[string]any{})
 }
 
@@ -339,8 +346,8 @@ func (s *Server) handleAccountSessionDeleteByID(w http.ResponseWriter, r *http.R
 		Fail(w, http.StatusNotFound, "not_found", "Session not found")
 		return
 	}
-	// match the synthetic id exactly — session ids embed a token prefix that
-	// may contain LIKE wildcards ('_') and must never revoke a sibling
+	// rows hold token hashes; match the synthetic id derived from the hash
+	// exactly and never revoke a sibling
 	rows, err := s.DB.Query(`SELECT "token" FROM "sessions" WHERE "userId" = ?`, userID)
 	if err == nil {
 		var tokens []string
@@ -395,8 +402,9 @@ func (s *Server) handleAccountPassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Password    string  `json:"password"` // new loginKey
-		OldPassword *string `json:"oldPassword"`
+		Password     string  `json:"password"` // new loginKey
+		OldPassword  *string `json:"oldPassword"`
+		KeepSessions bool    `json:"keepSessions"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Password == "" {
 		Fail(w, http.StatusBadRequest, "validation_error", "Missing password")
@@ -420,6 +428,12 @@ func (s *Server) handleAccountPassword(w http.ResponseWriter, r *http.Request) {
 		hash, nowUTC(), userID); err != nil {
 		Fail(w, http.StatusInternalServerError, "general_error", "Failed to update password")
 		return
+	}
+	// server-side enforcement: rotate credentials and drop every other
+	// session unless the client explicitly asked to keep them
+	if !body.KeepSessions {
+		current, _ := s.resolveSession(r)
+		s.Sessions.RevokeOthers(userID, current)
 	}
 	var email, name, prefs string
 	_ = s.DB.QueryRow(`SELECT "email", "name", "prefs" FROM "users" WHERE "$id" = ?`, userID).Scan(&email, &name, &prefs)

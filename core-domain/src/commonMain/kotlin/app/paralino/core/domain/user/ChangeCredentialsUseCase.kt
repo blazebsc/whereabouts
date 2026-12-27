@@ -71,9 +71,10 @@ class ChangeCredentialsUseCase(
 
                 try {
                     userRepo.updateUserEmailAndPassword(
-                        newEmail = email,
+                        newEmail = internalEmail,
                         oldPassword = oldLoginKey,
-                        newPassword = newLoginKey
+                        newPassword = newLoginKey,
+                        keepSessions = true
                     )
                 } catch (e: Exception) {
                     val updatedUser = userRepo.refreshUserIfAvailable()
@@ -107,7 +108,8 @@ class ChangeCredentialsUseCase(
             action = { oldLoginKey, newLoginKey ->
                 userRepo.changePassword(
                     oldPassword = oldLoginKey,
-                    newPassword = newLoginKey
+                    newPassword = newLoginKey,
+                    keepSessions = keepSessions
                 )
             }
         )

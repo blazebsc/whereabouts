@@ -164,3 +164,34 @@ On `/v1` paths the envelope is unwrapped for the app's REST transport.
 The full route table lives in `server/backend/httpapi/server.go`;
 Laravel mounts that handler as Bare routes in `server/backend/routes/ported.go`
 (no `/api` prefix, no framework session/CSRF in front of the contract).
+
+
+## Security notes
+
+- **TLS**: run the server behind a TLS-terminating reverse proxy (Traefik/
+  Caddy/nginx, or a Cloudflare tunnel with *Always Use HTTPS* enabled) and
+  never expose the server port directly. The server trusts
+  `X-Forwarded-Proto` only from loopback/private peers; when it sees HTTPS it
+  sets `Secure` cookies and sends HSTS.
+- **Admin token**: `ADMIN_TOKEN` must be at least 16 characters (use
+  `openssl rand -hex 32`). Empty disables the panel; a weak token disables the
+  panel with an error log at boot. Admin login is rate-limited per client IP
+  (persisted in SQLite) and uses a separate `a_session_admin` cookie.
+- **Sessions & hashing**: login keys are hashed server-side with Argon2id;
+  session tokens are stored only as SHA-256 hashes. Password and email changes
+  require the current login key and revoke other sessions unless the client
+  explicitly keeps them.
+- **Rate limiting**: login/signup/login-details and admin login counters are
+  persisted in the `rate_limits` table, so restarts do not reset lockouts.
+- **Recovery email**: this backend stores only opaque email-derived identities
+  and has no SMTP, so password recovery/verification email is unavailable;
+  `/config` advertises `passwordResetEnabled=false` and the app hides the flow.
+- **Data files & backups**: the SQLite DB (plus `-wal`/`-shm`) and admin
+  backups are chmod 0600. The systemd unit uses `UMask=0077` and hardening
+  directives. Keep backups off-host/encrypted; they contain account metadata
+  and ciphertext (but never plaintext locations or passwords).
+- **Headers**: API/admin responses send `X-Content-Type-Options: nosniff`,
+  `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY` (plus a CSP on the
+  admin panel) and HSTS over HTTPS. Request bodies are size-limited per route.
+- **Verification**: CI runs `go test ./...`, `go vet ./...`, `govulncheck ./...`
+  and `pnpm audit` for the admin panel.

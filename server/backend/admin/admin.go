@@ -36,67 +36,100 @@ import (
 // cookie jars can never be confused or leak across scopes.
 const sessionCookie = "a_session_admin"
 
-// loginLimiter throttles admin-token guessing per client IP (in-memory;
-// resets on restart, which is fine for a single-process self-host panel).
-type loginLimiter struct {
-	mu   sync.Mutex
-	hits map[string]*loginAttempt
-}
-
-type loginAttempt struct {
-	count int
-	start time.Time
-}
-
 const (
 	adminLoginMaxAttempts = 10
 	adminLoginWindow      = 15 * time.Minute
 )
 
-var adminLoginGuard = &loginLimiter{hits: map[string]*loginAttempt{}}
-
-func (l *loginLimiter) pruneLocked(now time.Time) {
-	for k, h := range l.hits {
-		if now.Sub(h.start) > adminLoginWindow {
-			delete(l.hits, k)
-		}
+// ValidateToken rejects weak admin tokens. Empty token disables the panel.
+func ValidateToken(token string) error {
+	if token == "" {
+		return nil
 	}
+	if len(token) < 16 {
+		return fmt.Errorf("ADMIN_TOKEN must be at least 16 characters")
+	}
+	return nil
 }
 
-func (l *loginLimiter) allow(key string) bool {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	now := time.Now()
-	l.pruneLocked(now)
-	h, ok := l.hits[key]
-	return !ok || h.count < adminLoginMaxAttempts
+// loginAllowed reports whether ip may attempt another admin login. Counters
+// live in SQLite (rate_limits, shared with the app limiter) so a restart does
+// not reset an ongoing guess lockout.
+func (a *Admin) loginAllowed(ip string) bool {
+	if a.DB == nil {
+		return true
+	}
+	now := time.Now().Unix()
+	_, _ = a.DB.Exec(`DELETE FROM "rate_limits" WHERE ? - "windowStart" > 86400`, now)
+	var count, start int64
+	err := a.DB.QueryRow(
+		`SELECT "count", "windowStart" FROM "rate_limits" WHERE "key" = ?`, "admin-login|"+ip,
+	).Scan(&count, &start)
+	if err != nil {
+		return true
+	}
+	if now-start > int64(adminLoginWindow.Seconds()) {
+		return true
+	}
+	return count < adminLoginMaxAttempts
 }
 
-func (l *loginLimiter) fail(key string) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	now := time.Now()
-	l.pruneLocked(now)
-	h, ok := l.hits[key]
-	if !ok {
-		l.hits[key] = &loginAttempt{count: 1, start: now}
+func (a *Admin) recordLoginFailure(ip string) {
+	if a.DB == nil {
 		return
 	}
-	h.count++
+	now := time.Now().Unix()
+	ws := int64(adminLoginWindow.Seconds())
+	_, _ = a.DB.Exec(`INSERT INTO "rate_limits" ("key", "count", "windowStart", "windowSeconds")
+		VALUES (?, 1, ?, ?)
+		ON CONFLICT("key") DO UPDATE SET
+			"count" = CASE WHEN ? - "windowStart" > "windowSeconds" THEN 1 ELSE "count" + 1 END,
+			"windowStart" = CASE WHEN ? - "windowStart" > "windowSeconds" THEN ? ELSE "windowStart" END,
+			"windowSeconds" = excluded."windowSeconds"`,
+		"admin-login|"+ip, now, ws, now, now, now)
 }
 
-func (l *loginLimiter) reset(key string) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	delete(l.hits, key)
+func (a *Admin) resetLoginFailure(ip string) {
+	if a.DB == nil {
+		return
+	}
+	_, _ = a.DB.Exec(`DELETE FROM "rate_limits" WHERE "key" = ?`, "admin-login|"+ip)
 }
 
+// adminClientIP returns the caller IP; X-Forwarded-For is trusted only from a
+// local/reverse-proxy peer (otherwise clients could spoof it).
 func adminClientIP(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
-		return r.RemoteAddr
+		host = r.RemoteAddr
+	}
+	if xff := r.Header.Get("X-Forwarded-For"); xff != "" && peerIsLocal(host) {
+		if i := strings.Index(xff, ","); i > 0 {
+			return strings.TrimSpace(xff[:i])
+		}
+		return strings.TrimSpace(xff)
 	}
 	return host
+}
+
+func peerIsLocal(host string) bool {
+	ip := net.ParseIP(host)
+	if ip == nil {
+		return false
+	}
+	return ip.IsLoopback() || ip.IsPrivate()
+}
+
+// adminIsHTTPS mirrors the API's HTTPS detection for cookie Secure flags.
+func adminIsHTTPS(r *http.Request) bool {
+	if r.TLS != nil {
+		return true
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = r.RemoteAddr
+	}
+	return peerIsLocal(host) && strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
 }
 
 // Admin wires the panel: DB, token, live config, request log.
@@ -288,18 +321,18 @@ func (a *Admin) login(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = json.NewDecoder(r.Body).Decode(&body)
 	ip := adminClientIP(r)
-	if !adminLoginGuard.allow(ip) {
+	if !a.loginAllowed(ip) {
 		jsonError(w, http.StatusTooManyRequests, "too many attempts, try again later")
 		return
 	}
 	if subtle.ConstantTimeCompare([]byte(body.Token), []byte(a.Token)) != 1 {
-		adminLoginGuard.fail(ip)
+		a.recordLoginFailure(ip)
 		// damp brute-force guessing of the shared token on top of the limiter
 		time.Sleep(300 * time.Millisecond)
 		jsonError(w, http.StatusUnauthorized, "wrong token")
 		return
 	}
-	adminLoginGuard.reset(ip)
+	a.resetLoginFailure(ip)
 	token, _, err := a.createSession()
 	if err != nil {
 		jsonError(w, http.StatusInternalServerError, "session create failed")
@@ -310,7 +343,7 @@ func (a *Admin) login(w http.ResponseWriter, r *http.Request) {
 		Value:    token,
 		Path:     "/admin",
 		HttpOnly: true,
-		Secure:   r.TLS != nil,
+		Secure:   adminIsHTTPS(r),
 		SameSite: http.SameSiteStrictMode,
 		MaxAge:   12 * 3600,
 	})
@@ -328,7 +361,7 @@ func (a *Admin) logout(w http.ResponseWriter, r *http.Request) {
 		Value:    "",
 		Path:     "/admin",
 		HttpOnly: true,
-		Secure:   r.TLS != nil,
+		Secure:   adminIsHTTPS(r),
 		SameSite: http.SameSiteStrictMode,
 		MaxAge:   -1,
 	})
@@ -852,6 +885,8 @@ func (a *Admin) Backup() (string, error) {
 	if _, err := a.DB.Exec(`VACUUM INTO '` + quoted + `'`); err != nil {
 		return "", err
 	}
+	// backups contain the full DB (metadata, hashed sessions): owner-only
+	_ = os.Chmod(name, 0o600)
 	a.pruneBackups()
 	a.audit("backup.create", filepath.Base(name), "")
 	return filepath.Base(name), nil

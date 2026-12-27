@@ -70,12 +70,12 @@ class UserApiDesktop constructor(
         }
     }
 
-    override suspend fun changePassword(newPassword: String, oldPassword: String?): UserMeRaw {
+    override suspend fun changePassword(newPassword: String, oldPassword: String?, keepSessions: Boolean): UserMeRaw {
         return remoteModule.execute {
             requestJson(
                 method = "PATCH",
                 path = "/account/password",
-                body = mapOf("password" to newPassword, "oldPassword" to oldPassword)
+                body = mapOf("password" to newPassword, "oldPassword" to oldPassword, "keepSessions" to keepSessions)
             ).parseUser()
         }
     }

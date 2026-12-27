@@ -148,12 +148,18 @@ class UserRepository constructor(
         sessionMonitor.updateSessionState(state = UserSessionState.OK)
     }
 
-    suspend fun updateUserEmailAndPassword(newEmail: String, oldPassword: String, newPassword: String) {
+    suspend fun updateUserEmailAndPassword(
+        newEmail: String,
+        oldPassword: String,
+        newPassword: String,
+        keepSessions: Boolean
+    ) {
         triggerRemoteOnly {
             remote.updateEmailAndPassword(
                 email = newEmail,
                 oldPassword = oldPassword,
-                newPassword = newPassword
+                newPassword = newPassword,
+                keepSessions = keepSessions
             )
 
         }.also {
@@ -162,11 +168,12 @@ class UserRepository constructor(
         }
     }
 
-    suspend fun changePassword(oldPassword: String, newPassword: String) {
+    suspend fun changePassword(oldPassword: String, newPassword: String, keepSessions: Boolean = false) {
         triggerRemoteOnly {
             remote.changePassword(
                 newPassword = newPassword,
-                oldPassword = oldPassword
+                oldPassword = oldPassword,
+                keepSessions = keepSessions
             )
         }
     }

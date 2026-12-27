@@ -2,9 +2,26 @@ package store
 
 import (
 	"errors"
+	"os"
 	"path/filepath"
 	"testing"
 )
+
+func TestOpenLocksDownDBPermissions(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "perm.db")
+	db, err := Open(path)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer db.Close()
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatalf("stat: %v", err)
+	}
+	if info.Mode().Perm() != 0o600 {
+		t.Fatalf("db mode=%o want 600", info.Mode().Perm())
+	}
+}
 
 func TestTransactionRollbackAndSchemaVersion(t *testing.T) {
 	db, err := Open(filepath.Join(t.TempDir(), "tx.db"))

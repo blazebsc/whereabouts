@@ -3,11 +3,14 @@
 package store
 
 import (
+	"crypto/sha256"
 	"database/sql"
 	_ "embed"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"os"
 	"strings"
 
 	_ "modernc.org/sqlite"
@@ -74,12 +77,65 @@ func Open(path string) (*sql.DB, error) {
 	db.SetMaxOpenConns(1)
 	migrateUnmarkedJSON(db)
 	migrateGroupKeyVersions(db)
+	migrateSessionTokens(db)
+	// the DB holds sessions, keys metadata and account data: owner-only
+	lockDownFile(path)
 	return db, nil
+}
+
+// lockDownFile restricts the SQLite database (and its WAL sidecars) to the
+// process owner. Best-effort — files may be owned/managed by a container
+// volume with its own permissions.
+func lockDownFile(path string) {
+	if path == "" || path == ":memory:" {
+		return
+	}
+	for _, p := range []string{path, path + "-wal", path + "-shm"} {
+		_ = os.Chmod(p, 0o600)
+	}
+}
+
+// migrateSessionTokens hashes legacy plaintext session tokens at rest.
+// Current tokens are stored as sha256 hex (64 chars); anything else is a
+// pre-hardening plaintext token and gets replaced by its hash.
+func migrateSessionTokens(db *sql.DB) {
+	rows, err := db.Query(`SELECT "token" FROM "sessions"`)
+	if err != nil {
+		return
+	}
+	type pair struct{ old, hashed string }
+	var fixes []pair
+	for rows.Next() {
+		var tok string
+		if rows.Scan(&tok) == nil && !isHexTokenHash(tok) {
+			sum := sha256.Sum256([]byte(tok))
+			fixes = append(fixes, pair{tok, hex.EncodeToString(sum[:])})
+		}
+	}
+	rows.Close()
+	for _, f := range fixes {
+		_, _ = db.Exec(`UPDATE "sessions" SET "token" = ? WHERE "token" = ?`, f.hashed, f.old)
+	}
+	if len(fixes) > 0 {
+		slog.Info("hashed legacy session tokens at rest", "count", len(fixes))
+	}
+}
+
+func isHexTokenHash(s string) bool {
+	if len(s) != 64 {
+		return false
+	}
+	for _, c := range s {
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) {
+			return false
+		}
+	}
+	return true
 }
 
 // SchemaVersion is stored in PRAGMA user_version after Open applies schema.sql.
 // 1: original schema; 2: readUserId + derived doc-id fixes' indexes.
-const SchemaVersion = 2
+const SchemaVersion = 3
 
 // migrateGroupKeyVersions — groups created with groupKeyVersion 0 (an older
 // binary wrote the client's userKeyVersion instead of the contract's

@@ -1,6 +1,13 @@
 # k3s manifest — assumes the cluster ingress reaches this service on :80.
 # The wildcard tunnel (*.blake7.eu.org -> blake-cloudflare-ingress) routes
 # wb.blake7.eu.org here; adjust the ingress class to match the cluster.
+#
+# Security: terminate TLS at the edge (Cloudflare "Always Use HTTPS" for the
+# tunnel, or a Traefik websecure/cert-manager Ingress with a web->websecure
+# redirect when exposing the ingress directly). The server trusts
+# X-Forwarded-Proto only from private/local peers, so behind Cloudflare or
+# Traefik it sets Secure cookies and emits HSTS automatically. Never expose
+# the container port (8081) outside the cluster — only the Service/Ingress.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -14,6 +21,7 @@ spec:
     metadata:
       labels: { app: whereabouts-server }
     spec:
+      automountServiceAccountToken: false
       containers:
         - name: server
           image: ghcr.io/blazebsc/whereabouts-server:latest  # or a hostPath/PV with the binary
@@ -26,6 +34,9 @@ spec:
               valueFrom: { secretKeyRef: { name: whereabouts-secrets, key: ADMIN_TOKEN } }
             - name: APP_KEY
               valueFrom: { secretKeyRef: { name: whereabouts-secrets, key: APP_KEY } }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
           ports: [{ containerPort: 8081 }]
           volumeMounts:
             - { name: data, mountPath: /data }
@@ -66,6 +77,17 @@ spec:
   selector: { app: whereabouts-server }
   ports: [{ port: 80, targetPort: 8081 }]
 ---
+# NOTE: this Ingress is HTTP-only because the wildcard Cloudflare tunnel
+# terminates TLS at the edge (enable "Always Use HTTPS" on the Cloudflare zone).
+# If you expose the cluster ingress directly instead, terminate TLS here and
+# redirect HTTP -> HTTPS, e.g. with Traefik + cert-manager:
+#   metadata.annotations:
+#     traefik.ingress.kubernetes.io/router.entrypoints: websecure
+#     traefik.ingress.kubernetes.io/router.tls.certresolver: letsencrypt
+#   spec:
+#     tls:
+#       - hosts: [wb.blake7.eu.org]
+#         secretName: whereabouts-tls
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:

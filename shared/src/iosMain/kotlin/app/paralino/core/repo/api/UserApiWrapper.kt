@@ -36,8 +36,8 @@ class UserApiWrapperIOS(
         return userApi.updateUserData(data).getOrThrow()
     }
 
-    override suspend fun changePassword(newPassword: String, oldPassword: String?): UserMeRaw {
-        return userApi.changePassword(newPassword, oldPassword).getOrThrow()
+    override suspend fun changePassword(newPassword: String, oldPassword: String?, keepSessions: Boolean): UserMeRaw {
+        return userApi.changePassword(newPassword, oldPassword, keepSessions).getOrThrow()
     }
 
     override suspend fun initResetPassword(email: String) {
@@ -81,7 +81,7 @@ interface IUserApiIOS {
     suspend fun renewCurrentSession(): Payload<UserSession>
     suspend fun getAllSessions(): Payload<List<UserSession>>
     suspend fun updateUserData(data: Map<String, Any>): Payload<UserMeRaw>
-    suspend fun changePassword(newPassword: String, oldPassword: String?): Payload<UserMeRaw>
+    suspend fun changePassword(newPassword: String, oldPassword: String?, keepSessions: Boolean): Payload<UserMeRaw>
     suspend fun initResetPassword(email: String): Payload<Unit>
     suspend fun resetPassword(userId: String, secret: String, password: String): Payload<Unit>
     suspend fun initEmailVerification(): Payload<Unit>

@@ -2,9 +2,11 @@ package httpapi
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/subtle"
 	"database/sql"
 	"encoding/base64"
+	"encoding/hex"
 	"fmt"
 	"net/http"
 	"strings"
@@ -12,6 +14,23 @@ import (
 
 	"golang.org/x/crypto/argon2"
 )
+
+// tokenHash is what gets stored in the sessions table — a leaked DB/backup
+// exposes only hashes, never usable session tokens.
+func tokenHash(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])
+}
+
+// argonSem bounds concurrent Argon2 computations (64 MiB each) so a burst of
+// login/signup attempts cannot exhaust memory.
+var argonSem = make(chan struct{}, 2)
+
+func argon2Bound(password, salt []byte, t, memory uint32, lanes uint8, keyLen uint32) []byte {
+	argonSem <- struct{}{}
+	defer func() { <-argonSem }()
+	return argon2.IDKey(password, salt, t, memory, lanes, keyLen)
+}
 
 // Sessions: the client authenticates with the
 // Argon2id-derived loginKey (derived on-device -- the server never sees the
@@ -46,7 +65,7 @@ func (s *SessionStore) Create(userID, email string) (string, time.Time) {
 	expiry := time.Now().Add(ttl)
 	_, _ = s.DB.Exec(
 		"INSERT OR REPLACE INTO \"sessions\" (\"token\", \"userId\", \"email\", \"expiry\") VALUES (?,?,?,?)",
-		token, userID, email, expiry.Format(time.RFC3339),
+		tokenHash(token), userID, email, expiry.Format(time.RFC3339),
 	)
 	return token, expiry
 }
@@ -54,19 +73,41 @@ func (s *SessionStore) Create(userID, email string) (string, time.Time) {
 func (s *SessionStore) Resolve(token string) (SessionRecord, bool) {
 	var rec SessionRecord
 	var expiryStr string
+	hash := tokenHash(token)
 	err := s.DB.QueryRow(
-		"SELECT \"token\", \"userId\", \"email\", \"expiry\" FROM \"sessions\" WHERE \"token\" = ?", token,
+		"SELECT \"token\", \"userId\", \"email\", \"expiry\" FROM \"sessions\" WHERE \"token\" = ?", hash,
 	).Scan(&rec.Token, &rec.UserID, &rec.Email, &expiryStr)
 	if err != nil {
 		return SessionRecord{}, false
 	}
 	expiry, err := time.Parse(time.RFC3339, expiryStr)
 	if err != nil || time.Now().After(expiry) {
-		_, _ = s.DB.Exec("DELETE FROM \"sessions\" WHERE \"token\" = ?", token)
+		_, _ = s.DB.Exec("DELETE FROM \"sessions\" WHERE \"token\" = ?", hash)
 		return SessionRecord{}, false
 	}
+	rec.Token = token // callers expect the raw credential they passed in
 	rec.Expiry = expiry
 	return rec, true
+}
+
+// RevokeOthers deletes every session of userID except the one identified by
+// keepToken (pass "" to revoke all).
+func (s *SessionStore) RevokeOthers(userID, keepToken string) int64 {
+	if userID == "" {
+		return 0
+	}
+	var res sql.Result
+	var err error
+	if keepToken != "" {
+		res, err = s.DB.Exec(`DELETE FROM "sessions" WHERE "userId" = ? AND "token" != ?`, userID, tokenHash(keepToken))
+	} else {
+		res, err = s.DB.Exec(`DELETE FROM "sessions" WHERE "userId" = ?`, userID)
+	}
+	if err != nil {
+		return 0
+	}
+	n, _ := res.RowsAffected()
+	return n
 }
 
 func (s *SessionStore) RevokeAll(userID string) {
@@ -110,11 +151,17 @@ func VerifyLoginKey(storedHash, loginKey string) bool {
 			fmt.Sscanf(kv[2:], "%d", &p)
 		}
 	}
+	if m == 0 || t == 0 {
+		return false
+	}
+	if p == 0 {
+		p = 1
+	}
 	salt, err := base64.RawStdEncoding.DecodeString(parts[4])
 	if err != nil {
 		return false
 	}
-	derived := argon2.IDKey([]byte(loginKey), salt, t, m, 1, 32)
+	derived := argon2Bound([]byte(loginKey), salt, t, m, uint8(p), 32)
 	return subtle.ConstantTimeCompare(derived, mustB64(parts[5])) == 1
 }
 
@@ -130,7 +177,7 @@ func mustB64(s string) []byte {
 func HashLoginKey(loginKey string) string {
 	salt := make([]byte, 16)
 	_, _ = rand.Read(salt)
-	derived := argon2.IDKey([]byte(loginKey), salt, 3, 64*1024, 1, 32)
+	derived := argon2Bound([]byte(loginKey), salt, 3, 64*1024, 1, 32)
 	return "$argon2id$v=19$m=65536,t=3,p=1$" +
 		base64.RawStdEncoding.EncodeToString(salt) + "$" +
 		base64.RawStdEncoding.EncodeToString(derived)

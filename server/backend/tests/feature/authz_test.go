@@ -1,6 +1,8 @@
 package feature_test
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"testing"
@@ -556,11 +558,15 @@ func TestPersonalCodeRotateClearsOldPrekeys(t *testing.T) {
 
 func TestAccountChangeEmailDuplicate(t *testing.T) {
 	e := newTestEnv(t)
-	code, _ := e.do(e.other, "PATCH", "/v1/user/email", map[string]any{"email": "owner@wbd.invalid"})
+	code, _ := e.do(e.other, "PATCH", "/v1/user/email", map[string]any{
+		"email": "owner@wbd.invalid", "oldPassword": "pw-outsider1",
+	})
 	if code != 409 {
 		t.Fatalf("duplicate email change code=%d want 409", code)
 	}
-	code, _ = e.do(e.other, "PATCH", "/v1/user/email", map[string]any{"email": "outsider2@wbd.invalid"})
+	code, _ = e.do(e.other, "PATCH", "/v1/user/email", map[string]any{
+		"email": "outsider2@wbd.invalid", "oldPassword": "pw-outsider1",
+	})
 	if code != 200 {
 		t.Fatalf("fresh email change code=%d want 200", code)
 	}
@@ -593,17 +599,25 @@ func TestSessionDeleteByIDExact(t *testing.T) {
 		t.Fatalf("second login code=%d out=%v", code, loginOut)
 	}
 	secondToken, _ := loginOut["secret"].(string)
-	if secondToken == "" {
-		t.Fatalf("no secret in login response: %v", loginOut)
+	secondID, _ := loginOut["$id"].(string)
+	if secondToken == "" || secondID == "" {
+		t.Fatalf("missing secret/id in login response: %v", loginOut)
+	}
+	// the token is stored hashed, never plaintext
+	if n := e.count(`SELECT count(*) FROM sessions WHERE token = ?`, secondToken); n != 0 {
+		t.Fatal("plaintext session token stored in DB")
+	}
+	sum := sha256.Sum256([]byte(secondToken))
+	if n := e.count(`SELECT count(*) FROM sessions WHERE token = ?`, hex.EncodeToString(sum[:])); n != 1 {
+		t.Fatal("hashed session token missing from DB")
 	}
 	// revoke the second session by its synthetic id from the first
-	revokeID := "sess-" + secondToken[:12]
-	code, _ = e.do(e.owner, "DELETE", "/v1/account/sessions/"+revokeID, nil)
+	code, _ = e.do(e.owner, "DELETE", "/v1/account/sessions/"+secondID, nil)
 	if code != 200 {
 		t.Fatalf("revoke by id code=%d", code)
 	}
-	if n := e.count(`SELECT count(*) FROM sessions WHERE token = ?`, secondToken); n != 0 {
-		t.Fatal("session was not revoked")
+	if code, _ := e.do(c2, "GET", "/v1/account", nil); code != 401 {
+		t.Fatalf("revoked session still valid: code=%d", code)
 	}
 	if code, _ := e.do(e.owner, "GET", "/v1/account", nil); code != 200 {
 		t.Fatalf("current session broken by revoke: code=%d", code)
@@ -617,6 +631,7 @@ func TestConfigRespectsForwardedProto(t *testing.T) {
 		t.Fatal(err)
 	}
 	req.Header.Set("X-Forwarded-Proto", "https")
+	req.Header.Set("X-Forwarded-Host", "whereabouts.example.org")
 	resp, err := e.owner.Do(req)
 	if err != nil {
 		t.Fatal(err)
@@ -626,7 +641,7 @@ func TestConfigRespectsForwardedProto(t *testing.T) {
 	if err := json.NewDecoder(resp.Body).Decode(&cfg); err != nil {
 		t.Fatal(err)
 	}
-	if url, _ := cfg["serverUrl"].(string); len(url) < 8 || url[:8] != "https://" {
-		t.Fatalf("serverUrl=%q want https:// behind proxy", url)
+	if url, _ := cfg["serverUrl"].(string); url != "https://whereabouts.example.org" {
+		t.Fatalf("serverUrl=%q want https://whereabouts.example.org behind proxy", url)
 	}
 }

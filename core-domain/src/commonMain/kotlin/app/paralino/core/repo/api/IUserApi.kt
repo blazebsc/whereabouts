@@ -11,7 +11,7 @@ interface IUserApi {
     suspend fun renewCurrentSession(): UserSession
     suspend fun getAllSessions(): List<UserSession>
     suspend fun updateUserData(data: Map<String, Any>): UserMeRaw
-    suspend fun changePassword(newPassword: String, oldPassword: String?): UserMeRaw
+    suspend fun changePassword(newPassword: String, oldPassword: String?, keepSessions: Boolean = false): UserMeRaw
     suspend fun initResetPassword(email: String)
     suspend fun resetPassword(userId: String, secret: String, password: String)
     suspend fun initEmailVerification()

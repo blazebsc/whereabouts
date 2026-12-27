@@ -399,3 +399,12 @@ CREATE TABLE IF NOT EXISTS "server_config" (
   "key" TEXT PRIMARY KEY,
   "value" TEXT NOT NULL
 );
+
+-- persistent rate-limit counters (auth guard / admin login limiter)
+CREATE TABLE IF NOT EXISTS "rate_limits" (
+  "key" TEXT PRIMARY KEY,
+  "count" INTEGER NOT NULL,
+  "windowStart" INTEGER NOT NULL,
+  "windowSeconds" INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS "idx_rate_limits_window" ON "rate_limits" (windowStart);

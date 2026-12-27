@@ -402,7 +402,8 @@ data class PersonalCodeReadPayload(
 data class UserEmailChangePayload(
     val email: String,
     val oldPassword: String,
-    val newPassword: String
+    val newPassword: String,
+    val keepSessions: Boolean = true
 )
 
 @Serializable

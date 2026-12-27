@@ -53,8 +53,8 @@ class UserRemoteSource constructor(
         return api.getAllSessions()
     }
 
-    suspend fun changePassword(newPassword: String, oldPassword: String?): UserMeRaw {
-        return api.changePassword(newPassword, oldPassword)
+    suspend fun changePassword(newPassword: String, oldPassword: String?, keepSessions: Boolean = false): UserMeRaw {
+        return api.changePassword(newPassword, oldPassword, keepSessions)
     }
 
     suspend fun initResetPassword(email: String) {
@@ -82,13 +82,19 @@ class UserRemoteSource constructor(
         return api.updateEmail(email, password)
     }
 
-    suspend fun updateEmailAndPassword(email: String, oldPassword: String, newPassword: String) {
+    suspend fun updateEmailAndPassword(
+        email: String,
+        oldPassword: String,
+        newPassword: String,
+        keepSessions: Boolean
+    ) {
         val response = functionsApi.runAndWait(
             function = ServerFunction.ACCOUNT_CHANGE_EMAIL,
             data = UserEmailChangePayload(
                 email = email,
                 oldPassword = oldPassword,
-                newPassword = newPassword
+                newPassword = newPassword,
+                keepSessions = keepSessions
             )
         )
 

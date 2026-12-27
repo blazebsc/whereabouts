@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"runtime/debug"
 	"strings"
 	"time"
 
@@ -28,6 +29,7 @@ type Server struct {
 	MapTilerToken string
 	Admin         *admin.Admin
 	ReqLog        *admin.RequestLog
+	AuthGuard     *LoginGuard
 }
 
 // Mux builds the HTTP handler. Only the foundation routes are mounted in
@@ -164,7 +166,14 @@ func (s *Server) Mux() http.Handler {
 			r.URL.Path = strings.TrimPrefix(r.URL.Path, "/v1")
 			// /login is a function-style route called directly (non-SDK):
 			// the client parses the full {"data": ...} envelope there.
-			mux.ServeHTTP(&bareWriter{ResponseWriter: w, keepEnvelope: r.URL.Path == "/login"}, r)
+			bw := &bareWriter{ResponseWriter: w, keepEnvelope: r.URL.Path == "/login"}
+			if !limitBody(bw, r) {
+				return
+			}
+			mux.ServeHTTP(bw, r)
+			return
+		}
+		if !limitBody(w, r) {
 			return
 		}
 		mux.ServeHTTP(w, r)
@@ -183,7 +192,90 @@ func (s *Server) Mux() http.Handler {
 			v1.ServeHTTP(w, r)
 		})
 	}
-	return logMiddleware(handler, s.ReqLog)
+	return recoverMiddleware(securityHeaders(logMiddleware(handler, s.ReqLog)))
+}
+
+// bodyLimitForPath caps request bodies per endpoint so a single large/fast
+// request cannot exhaust memory.
+func bodyLimitForPath(path string) int64 {
+	switch {
+	case strings.HasSuffix(path, "/history-upload/history"):
+		return 16 << 20
+	case path == "/login", path == "/account", strings.HasSuffix(path, "/account/sessions/email"),
+		strings.HasSuffix(path, "/account/recovery"), strings.HasSuffix(path, "/account/verification"):
+		return 64 << 10
+	case strings.HasPrefix(path, "/admin/api/"):
+		return 1 << 20
+	default:
+		return 2 << 20
+	}
+}
+
+// limitBody enforces the per-path body limit; returns false when the request
+// was rejected (413 written to w).
+func limitBody(w http.ResponseWriter, r *http.Request) bool {
+	limit := bodyLimitForPath(r.URL.Path)
+	if r.ContentLength > limit {
+		Fail(w, http.StatusRequestEntityTooLarge, "payload_too_large", "Request body too large")
+		return false
+	}
+	if r.Body != nil {
+		r.Body = http.MaxBytesReader(w, r.Body, limit)
+	}
+	return true
+}
+
+// securityHeaders adds baseline browser hardening headers. HSTS is only sent
+// when the request was served over HTTPS (directly or via a trusted proxy).
+func securityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Referrer-Policy", "no-referrer")
+		h.Set("X-Frame-Options", "DENY")
+		if strings.HasPrefix(r.URL.Path, "/admin") {
+			h.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+		}
+		if isHTTPSRequest(r) {
+			h.Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// trackingWriter records whether a response started, so panic recovery can
+// still emit a JSON 500 when nothing was written yet.
+type trackingWriter struct {
+	http.ResponseWriter
+	wrote bool
+}
+
+func (t *trackingWriter) WriteHeader(code int) {
+	t.wrote = true
+	t.ResponseWriter.WriteHeader(code)
+}
+
+func (t *trackingWriter) Write(b []byte) (int, error) {
+	t.wrote = true
+	return t.ResponseWriter.Write(b)
+}
+
+// recoverMiddleware turns handler panics into logged 500 responses instead of
+// dropped connections.
+func recoverMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		tw := &trackingWriter{ResponseWriter: w}
+		defer func() {
+			if rec := recover(); rec != nil {
+				slog.Error("panic recovered", "method", r.Method, "path", r.URL.Path,
+					"panic", rec, "stack", string(debug.Stack()))
+				if !tw.wrote {
+					Fail(w, http.StatusInternalServerError, "general_error", "Internal server error")
+				}
+			}
+		}()
+		next.ServeHTTP(tw, r)
+	})
 }
 
 // bareWriter unwraps the {"data": ...} envelope so responses match the
@@ -235,8 +327,14 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 	// the app requires a non-blank serverUrl + projectId to save the config;
 	// echo the request origin like the original function does
 	scheme := "http"
-	if r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
+	if isHTTPSRequest(r) {
 		scheme = "https"
+	}
+	host := r.Host
+	if peerIsLocalProxy(r) {
+		if fh := r.Header.Get("X-Forwarded-Host"); fh != "" {
+			host = fh
+		}
 	}
 	cfg := admin.Settings{EmailEnabled: true, BulkLocationAPIThreshold: 3,
 		PlanGracePeriodFallbackSecs: 43200, DefaultPremiumPlan: "free"}
@@ -244,7 +342,7 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 		cfg = s.Admin.Config.Get()
 	}
 	OK(w, map[string]any{
-		"serverUrl":                      scheme + "://" + r.Host,
+		"serverUrl":                      scheme + "://" + host,
 		"projectId":                      "standalone",
 		"apiVersion":                     apiVersion,
 		"emailEnabled":                   cfg.EmailEnabled,
@@ -334,11 +432,11 @@ func (s *Server) handleAPITest(w http.ResponseWriter, r *http.Request) {
 // sha256(email)@wbd.invalid form.
 func (s *Server) handleLoginDetails(w http.ResponseWriter, r *http.Request) {
 	detailsKey := "login-details|" + clientIP(r)
-	if !authGuard().allow(detailsKey, 20, time.Minute) {
+	if !s.AuthGuard.Allow(detailsKey, 20, time.Minute) {
 		Fail(w, http.StatusTooManyRequests, "rate_limited", "Too many attempts, try again later")
 		return
 	}
-	authGuard().recordFailure(detailsKey)
+	s.AuthGuard.RecordFailure(detailsKey, time.Minute)
 	identity := parseLoginEmail(r)
 	if identity == "" || !strings.Contains(identity, "@") {
 		Fail(w, http.StatusBadRequest, "validation_error", "Body must be the account email")

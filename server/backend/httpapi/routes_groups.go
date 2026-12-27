@@ -102,16 +102,39 @@ func (s *Server) handleGroupBlock(w http.ResponseWriter, r *http.Request) {
 }
 
 // PATCH /user/email (accountChangeEmail)
+// The client sends the old login key (oldPassword; legacy field password)
+// plus the re-derived login key for the new identity (newPassword). Both are
+// verified/applied here; other sessions are revoked unless keepSessions.
 func (s *Server) handleAccountChangeEmail(w http.ResponseWriter, r *http.Request) {
 	userID, ok := s.requireSession(w, r)
 	if !ok {
 		return
 	}
 	var body struct {
-		Email string `json:"email"`
+		Email        string  `json:"email"`
+		OldPassword  *string `json:"oldPassword"`
+		Password     *string `json:"password"`
+		NewPassword  *string `json:"newPassword"`
+		KeepSessions bool    `json:"keepSessions"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || !strings.Contains(body.Email, "@") {
 		Fail(w, http.StatusBadRequest, "validation_error", "Missing or invalid email")
+		return
+	}
+	oldPw := ""
+	if body.OldPassword != nil {
+		oldPw = *body.OldPassword
+	} else if body.Password != nil {
+		oldPw = *body.Password
+	}
+	var currentHash string
+	if err := s.DB.QueryRow(`SELECT "passwordHash" FROM "users" WHERE "$id" = ?`, userID).Scan(&currentHash); err != nil {
+		Fail(w, http.StatusUnauthorized, "general_unauthorized_scope", "No valid session")
+		return
+	}
+	// changing the login identity requires proving the current credential
+	if oldPw == "" || !VerifyLoginKey(currentHash, oldPw) {
+		Fail(w, http.StatusUnauthorized, "invalid_credentials", "Invalid current password")
 		return
 	}
 	var otherID string
@@ -119,11 +142,24 @@ func (s *Server) handleAccountChangeEmail(w http.ResponseWriter, r *http.Request
 		Fail(w, http.StatusConflict, "user_already_exists", "Account already exists")
 		return
 	}
-	if _, err := s.DB.Exec(`UPDATE "users" SET "email" = ? WHERE "$id" = ?`, body.Email, userID); err != nil {
-		Fail(w, http.StatusInternalServerError, "general_error", "Failed to update email")
-		return
+	if body.NewPassword != nil && *body.NewPassword != "" {
+		newHash := HashLoginKey(*body.NewPassword)
+		if _, err := s.DB.Exec(`UPDATE "users" SET "email" = ?, "passwordHash" = ?, "passwordUpdate" = ? WHERE "$id" = ?`,
+			body.Email, newHash, nowUTC(), userID); err != nil {
+			Fail(w, http.StatusInternalServerError, "general_error", "Failed to update email")
+			return
+		}
+	} else {
+		if _, err := s.DB.Exec(`UPDATE "users" SET "email" = ? WHERE "$id" = ?`, body.Email, userID); err != nil {
+			Fail(w, http.StatusInternalServerError, "general_error", "Failed to update email")
+			return
+		}
 	}
 	_, _ = s.DB.Exec(`UPDATE "sessions" SET "email" = ? WHERE "userId" = ?`, body.Email, userID)
+	if !body.KeepSessions {
+		current, _ := s.resolveSession(r)
+		s.Sessions.RevokeOthers(userID, current)
+	}
 	var name, prefs string
 	_ = s.DB.QueryRow(`SELECT "name", "prefs" FROM "users" WHERE "$id" = ?`, userID).Scan(&name, &prefs)
 	OK(w, s.userJSON(userID, body.Email, name, prefs))
@@ -178,6 +214,12 @@ func (s *Server) handleAccountReset(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, doc := range existing {
 		_ = s.Docs.Delete("user_keys", doc["$id"].(string))
+	}
+	// new keys invalidate every other logged-in device's session
+	if current, ok := s.resolveSession(r); ok {
+		s.Sessions.RevokeOthers(user.ID, current)
+	} else {
+		s.Sessions.RevokeAll(user.ID)
 	}
 	OK(w, map[string]any{})
 }
