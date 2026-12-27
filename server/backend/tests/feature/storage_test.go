@@ -3,6 +3,7 @@ package feature_test
 import (
 	"bytes"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"testing"
 )
@@ -75,5 +76,27 @@ func TestEncryptedStorageProfileAndGroupAccess(t *testing.T) {
 	// unauth rejected
 	if resp, _ := storageRaw(t, &http.Client{}, "GET", e.base+"/v1/storage/buckets/groups/files/gimg1/download", nil, ""); resp.StatusCode != 401 {
 		t.Fatalf("anonymous download: %d want 401", resp.StatusCode)
+	}
+
+	// Appwrite-style multipart upload: POST /files with file + fileId + groupId
+	var body bytes.Buffer
+	mw := multipart.NewWriter(&body)
+	_ = mw.WriteField("fileId", "gimg2")
+	_ = mw.WriteField("groupId", e.groupID)
+	fw, _ := mw.CreateFormFile("file", "blob.bin")
+	_, _ = fw.Write(blob)
+	_ = mw.Close()
+	req, _ := http.NewRequest("POST", e.base+"/v1/storage/buckets/groups/files", &body)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	resp, err := e.owner.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatalf("multipart upload: %d", resp.StatusCode)
+	}
+	if resp, got := storageRaw(t, e.member, "GET", e.base+"/v1/storage/buckets/groups/files/gimg2/download", nil, ""); resp.StatusCode != 200 || !bytes.Equal(got, blob) {
+		t.Fatalf("multipart download: %d", resp.StatusCode)
 	}
 }

@@ -267,3 +267,23 @@ func TestUserDeleteCascadeCleansPushAndShares(t *testing.T) {
 		}
 	}
 }
+
+func TestRootIsReachableForClientConnectivityPing(t *testing.T) {
+	e := newTestEnv(t)
+	// iOS ConnectionStatusProvider HEADs serverUrl expecting HTTP 200; root
+	// must answer even when the admin panel is disabled.
+	for _, method := range []string{"HEAD", "GET"} {
+		req, err := http.NewRequest(method, e.base+"/", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp, err := e.client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("%s / = %d want 200", method, resp.StatusCode)
+		}
+	}
+}

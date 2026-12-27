@@ -134,23 +134,23 @@ func (s *Server) handleStorageUpload(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (s *Server) loadStorageFile(w http.ResponseWriter, r *http.Request, checkMember bool) (data []byte, mimeType string, ok bool) {
+func (s *Server) authorizeStorageFile(w http.ResponseWriter, r *http.Request, checkMember bool) (bucketID, fileID string, ok bool) {
 	user, ok := s.requireUser(w, r)
 	if !ok {
-		return nil, "", false
+		return "", "", false
 	}
-	bucketID := r.PathValue("bucketId")
-	fileID := r.PathValue("fileId")
+	bucketID = r.PathValue("bucketId")
+	fileID = r.PathValue("fileId")
 	if !validStorageBuckets[bucketID] || !validStorageID(fileID) {
 		Fail(w, http.StatusNotFound, "file_not_found", "File not found")
-		return nil, "", false
+		return "", "", false
 	}
-	var ownerID, groupID, mime string
-	err := s.DB.QueryRow(`SELECT "ownerUserId", "groupId", "mimeType" FROM "storage_files" WHERE "bucketId"=? AND "fileId"=?`,
-		bucketID, fileID).Scan(&ownerID, &groupID, &mime)
+	var ownerID, groupID string
+	err := s.DB.QueryRow(`SELECT "ownerUserId", "groupId" FROM "storage_files" WHERE "bucketId"=? AND "fileId"=?`,
+		bucketID, fileID).Scan(&ownerID, &groupID)
 	if err != nil {
 		Fail(w, http.StatusNotFound, "file_not_found", "File not found")
-		return nil, "", false
+		return "", "", false
 	}
 	allowed := ownerID == user.ID
 	if !allowed && bucketID == "groups" && groupID != "" && checkMember {
@@ -158,19 +158,22 @@ func (s *Server) loadStorageFile(w http.ResponseWriter, r *http.Request, checkMe
 	}
 	if !allowed {
 		Fail(w, http.StatusNotFound, "file_not_found", "File not found")
-		return nil, "", false
+		return "", "", false
 	}
-	if err := s.DB.QueryRow(`SELECT "data" FROM "storage_files" WHERE "bucketId"=? AND "fileId"=?`, bucketID, fileID).Scan(&data); err != nil {
-		Fail(w, http.StatusNotFound, "file_not_found", "File not found")
-		return nil, "", false
-	}
-	return data, mime, true
+	return bucketID, fileID, true
 }
 
 // handleStorageDownload streams the stored ciphertext bytes.
 func (s *Server) handleStorageDownload(w http.ResponseWriter, r *http.Request) {
-	data, mime, ok := s.loadStorageFile(w, r, true)
+	bucketID, fileID, ok := s.authorizeStorageFile(w, r, true)
 	if !ok {
+		return
+	}
+	var mime string
+	var data []byte
+	if err := s.DB.QueryRow(`SELECT "mimeType", "data" FROM "storage_files" WHERE "bucketId"=? AND "fileId"=?`,
+		bucketID, fileID).Scan(&mime, &data); err != nil {
+		Fail(w, http.StatusNotFound, "file_not_found", "File not found")
 		return
 	}
 	w.Header().Set("Content-Type", mime)
@@ -181,15 +184,14 @@ func (s *Server) handleStorageDownload(w http.ResponseWriter, r *http.Request) {
 
 // handleStorageMetadata returns file metadata (no bytes).
 func (s *Server) handleStorageMetadata(w http.ResponseWriter, r *http.Request) {
-	if _, _, ok := s.loadStorageFile(w, r, true); !ok {
+	bucketID, fileID, ok := s.authorizeStorageFile(w, r, true)
+	if !ok {
 		return
 	}
-	bucketID := r.PathValue("bucketId")
-	fileID := r.PathValue("fileId")
-	var ownerID, groupID, mime, createdAt string
+	var groupID, mime, createdAt string
 	var size int
-	_ = s.DB.QueryRow(`SELECT "ownerUserId", "groupId", "mimeType", "size", "$createdAt" FROM "storage_files" WHERE "bucketId"=? AND "fileId"=?`,
-		bucketID, fileID).Scan(&ownerID, &groupID, &mime, &size, &createdAt)
+	_ = s.DB.QueryRow(`SELECT "groupId", "mimeType", "size", "$createdAt" FROM "storage_files" WHERE "bucketId"=? AND "fileId"=?`,
+		bucketID, fileID).Scan(&groupID, &mime, &size, &createdAt)
 	OK(w, map[string]any{"$id": fileID, "bucketId": bucketID, "size": size, "mimeType": mime, "groupId": groupID, "$createdAt": createdAt})
 }
 

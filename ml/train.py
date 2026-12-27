@@ -51,7 +51,7 @@ def main():
     torch.manual_seed(42)
     np.random.seed(42)
     data = np.load("/home/blake7/Documents/GitHub/paralino/ml/dataset.npz")
-    train_x = torch.from_numpy(data["train_x"][:, :3].copy())  # accel only — see CrashCNN docstring  # (N, 3, 200)
+    train_x = torch.from_numpy(data["train_x"][:, :3].copy())  # accel only — see CrashCNN docstring  # (N, 3, 400)
     train_y = torch.from_numpy(data["train_y"])
     val_x = torch.from_numpy(data["val_x"][:, :3].copy())  # accel only
     val_y = torch.from_numpy(data["val_y"])
