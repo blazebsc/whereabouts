@@ -4,11 +4,14 @@ package httpapi
 // keyRotation.js, privacyZones.js, groupLifecycle.js memberBlock).
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"log/slog"
 	"net/http"
 	"sort"
 	"strconv"
+	"strings"
 
 	"app/store"
 )
@@ -1272,19 +1275,145 @@ func (s *Server) handlePlaceDelete(w http.ResponseWriter, r *http.Request) {
 	OK(w, map[string]any{})
 }
 
-// ---------- ping (ping.js) — focus/refresh acks; push wake rides elsewhere ----------
+// ---------- ping (ping.js) — focus/refresh ----------
+//
+// Focus pings keep the target device's location performance boosted: the
+// server records a location_focus row (ownerUserId = target member) that
+// the target's periodic push scan picks up and turns into a boost.
+// Refresh requests fan out a location_request push doc directly.
+// Group/space focus answers wasHighPriorityRequest=true while an
+// unprocessed location_request for the caller in that group/space is
+// pending, so the caller's map refreshes its data immediately.
 
-func (s *Server) handleEventsAck(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.requireUser(w, r); !ok {
+const personalDevicesGroupID = "personal_devices"
+
+func (s *Server) upsertLocationFocus(groupID, targetUserID string) {
+	sum := sha256.Sum256([]byte("focus|" + groupID + "|" + targetUserID))
+	docID := "focus" + hex.EncodeToString(sum[:])[:29]
+	data := map[string]any{"ownerUserId": targetUserID, "groupId": groupID}
+	if _, err := s.Docs.Create("location_focus", docID, data); err != nil && err == store.ErrDuplicate {
+		_, _ = s.Docs.Update("location_focus", docID, data)
+	}
+}
+
+func (s *Server) hasPendingLocationRequest(userID, groupID string) bool {
+	docs, err := s.Docs.List("push_notifications", []store.Query{
+		{Method: "equal", Attribute: "readUserId", Values: []any{userID}},
+		{Method: "equal", Attribute: "type", Values: []any{"location_request"}},
+		{Method: "limit", Values: []any{100}},
+	})
+	if err != nil {
+		return false
+	}
+	for _, d := range docs {
+		if strings.Contains(str(d, "content"), groupID) {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Server) handlePingFocusMember(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.requireUser(w, r)
+	if !ok {
 		return
 	}
+	var body struct {
+		GroupID    string `json:"groupId"`
+		UserID     string `json:"userId"`
+		LocationID string `json:"locationId"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	if body.GroupID == "" || body.UserID == "" {
+		Fail(w, http.StatusBadRequest, "validation_error", "Missing groupId or userId")
+		return
+	}
+	if !s.isGroupMember(body.GroupID, user.ID) {
+		Fail(w, http.StatusNotFound, "not_found", "Caller is not a member of this group")
+		return
+	}
+	s.upsertLocationFocus(body.GroupID, body.UserID)
 	OK(w, map[string]any{"wasHighPriorityRequest": false})
 }
 
-func (s *Server) handleRefreshAck(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.requireUser(w, r); !ok {
+func (s *Server) handlePingFocusGroup(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.requireUser(w, r)
+	if !ok {
 		return
 	}
+	var body struct {
+		GroupID    string  `json:"groupId"`
+		UserID     *string `json:"userId"`
+		LocationID *string `json:"locationId"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	if body.GroupID == "" {
+		Fail(w, http.StatusBadRequest, "validation_error", "Missing groupId")
+		return
+	}
+	if !s.isGroupMember(body.GroupID, user.ID) {
+		Fail(w, http.StatusNotFound, "not_found", "Caller is not a member of this group")
+		return
+	}
+	for _, target := range s.groupMembersExcept(body.GroupID, user.ID) {
+		s.upsertLocationFocus(body.GroupID, target)
+	}
+	OK(w, map[string]any{"wasHighPriorityRequest": s.hasPendingLocationRequest(user.ID, body.GroupID)})
+}
+
+func (s *Server) handlePingFocusDevice(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.requireUser(w, r)
+	if !ok {
+		return
+	}
+	s.upsertLocationFocus(personalDevicesGroupID, user.ID)
+	OK(w, map[string]any{"wasHighPriorityRequest": false})
+}
+
+func (s *Server) handlePingFocusSpace(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.requireUser(w, r)
+	if !ok {
+		return
+	}
+	s.upsertLocationFocus(personalDevicesGroupID, user.ID)
+	OK(w, map[string]any{"wasHighPriorityRequest": s.hasPendingLocationRequest(user.ID, personalDevicesGroupID)})
+}
+
+func (s *Server) handlePingRefreshMember(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.requireUser(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		GroupID    string `json:"groupId"`
+		UserID     string `json:"userId"`
+		LocationID string `json:"locationId"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	if body.GroupID == "" || body.UserID == "" {
+		Fail(w, http.StatusBadRequest, "validation_error", "Missing groupId or userId")
+		return
+	}
+	if !s.isGroupMember(body.GroupID, user.ID) {
+		Fail(w, http.StatusNotFound, "not_found", "Caller is not a member of this group")
+		return
+	}
+	content, _ := json.Marshal(map[string]any{
+		"groupId": body.GroupID, "memberUserId": body.UserID,
+	})
+	s.fanOut(w, []string{body.UserID}, "location_request", "high", string(content))
+	OK(w, map[string]any{})
+}
+
+func (s *Server) handlePingRefreshDevice(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.requireUser(w, r)
+	if !ok {
+		return
+	}
+	content, _ := json.Marshal(map[string]any{
+		"groupId": personalDevicesGroupID, "memberUserId": user.ID,
+	})
+	s.fanOut(w, []string{user.ID}, "location_request", "high", string(content))
 	OK(w, map[string]any{})
 }
 

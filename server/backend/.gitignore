@@ -12,6 +12,7 @@
 /.zed
 /app
 /app.exe
+/whereabouts-server
 /bootstrap/ssr
 /node_modules
 /public/build

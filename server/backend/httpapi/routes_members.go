@@ -308,6 +308,7 @@ func (s *Server) handleLocationCreateGroup(w http.ResponseWriter, r *http.Reques
 
 	loc := map[string]any{
 		"deviceId":         deviceID,
+		"ownerUserId":      user.ID,
 		"groupId":          groupID,
 		"groupKeyVersion":  groupKeyVersion,
 		"deviceKeyVersion": deviceKeyVersion,
@@ -427,7 +428,7 @@ func (s *Server) handleLocationCreatePersonal(w http.ResponseWriter, r *http.Req
 
 // DELETE /location/personal (locationDeletePersonal)
 func (s *Server) handleLocationDeletePersonal(w http.ResponseWriter, r *http.Request) {
-	_, ok := s.requireUser(w, r)
+	user, ok := s.requireUser(w, r)
 	if !ok {
 		return
 	}
@@ -438,7 +439,16 @@ func (s *Server) handleLocationDeletePersonal(w http.ResponseWriter, r *http.Req
 		Fail(w, http.StatusBadRequest, "validation_error", "Missing deviceId")
 		return
 	}
-	_ = s.Docs.Delete("personal_locations", store.ToDocID("ploc"+deviceID))
+	docID := store.ToDocID("ploc" + deviceID)
+	// only the row's owner may delete it; a mismatch is a silent no-op
+	// (the handler has always succeeded idempotently)
+	if doc, err := s.Docs.Get("personal_locations", docID); err == nil {
+		if owner := str(doc, "ownerUserId"); owner != "" && owner != user.ID {
+			OK(w, map[string]any{})
+			return
+		}
+	}
+	_ = s.Docs.Delete("personal_locations", docID)
 	OK(w, map[string]any{})
 }
 
@@ -473,6 +483,18 @@ func (s *Server) handleLocationDeleteGroup(w http.ResponseWriter, r *http.Reques
 			return
 		}
 	}
+	// the location must belong to the member's group — authorizing the
+	// member doc alone would let a group owner delete any location row
+	// in any group by pairing it with a member id they control
+	locDoc, err := s.Docs.Get("locations", locationID)
+	if err != nil {
+		OK(w, map[string]any{})
+		return
+	}
+	if str(locDoc, "groupId") != str(doc, "groupId") || str(locDoc, "groupId") == "" {
+		OK(w, map[string]any{})
+		return
+	}
 	_ = s.Docs.Delete("locations", locationID)
 	// drop device keys tied to that location
 	if keys, err := s.Docs.List("group_device_keys", []store.Query{
@@ -487,7 +509,8 @@ func (s *Server) handleLocationDeleteGroup(w http.ResponseWriter, r *http.Reques
 
 // POST /location-upload/locations (locationPatch — batch ingest)
 func (s *Server) handleLocationPatch(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.requireUser(w, r); !ok {
+	user, ok := s.requireUser(w, r)
+	if !ok {
 		return
 	}
 	// contract = locationUpload.js: batches of {locationId, locationData,
@@ -516,6 +539,18 @@ func (s *Server) handleLocationPatch(w http.ResponseWriter, r *http.Request) {
 			}
 			if v, ok := entry["deviceKeyVersion"].(float64); ok && v == float64(int(v)) {
 				data["deviceKeyVersion"] = v
+			}
+			// only the location's owner device may patch it; anything else
+			// reports the same per-entry failure shape as a failed update
+			// (the client then falls back to the TablesDB path, which
+			// enforces the same ownership rule)
+			existing, getErr := s.Docs.Get(table, locationID)
+			if getErr != nil || !s.ownsLocationRow(table, user.ID, existing) {
+				errors = append(errors, map[string]any{
+					"locationId": locationID, "key": "update_failed",
+					"fallbackToTable": true,
+				})
+				continue
 			}
 			if _, err := s.Docs.Update(table, locationID, data); err != nil {
 				errors = append(errors, map[string]any{

@@ -22,9 +22,10 @@ import (
 const jsonMarker = "\x00json:"
 
 type Query struct {
-	Method    string // equal, notEqual, lessThan, lessThanEqual, greaterThan, greaterThanEqual, isNull, isNotNull, orderDesc, orderAsc, limit
+	Method    string // equal, notEqual, lessThan, lessThanEqual, greaterThan, greaterThanEqual, isNull, isNotNull, or, orderDesc, orderAsc, limit
 	Attribute string
 	Values    []any
+	Queries   []Query // nested sub-queries for Method == "or"
 }
 
 // ToDocID sanitizes to [A-Za-z0-9._-], cap 36.
@@ -258,52 +259,35 @@ func buildWhere(table string, queries []Query, reg *DocRegistry) (string, []any,
 	order := ""
 	limit := 0
 	for _, q := range queries {
-		// only reference registered columns
-		if _, ok := cols[q.Attribute]; !ok && q.Method != "limit" {
-			continue
-		}
-		col := `"` + q.Attribute + `"`
 		switch q.Method {
-		case "equal":
-			ph := make([]string, len(q.Values))
-			for i, v := range q.Values {
-				ph[i] = "?"
-				args = append(args, v)
-			}
-			clauses = append(clauses, col+" IN ("+strings.Join(ph, ",")+")")
-		case "notEqual":
-			ph := make([]string, len(q.Values))
-			for i, v := range q.Values {
-				ph[i] = "?"
-				args = append(args, v)
-			}
-			clauses = append(clauses, col+" NOT IN ("+strings.Join(ph, ",")+")")
-		case "lessThan":
-			clauses = append(clauses, col+" < ?")
-			args = append(args, q.Values[0])
-		case "lessThanEqual":
-			clauses = append(clauses, col+" <= ?")
-			args = append(args, q.Values[0])
-		case "greaterThan":
-			clauses = append(clauses, col+" > ?")
-			args = append(args, q.Values[0])
-		case "greaterThanEqual":
-			clauses = append(clauses, col+" >= ?")
-			args = append(args, q.Values[0])
-		case "isNull":
-			clauses = append(clauses, col+" IS NULL")
-		case "isNotNull":
-			clauses = append(clauses, col+" IS NOT NULL")
-		case "orderDesc":
-			order = " ORDER BY " + col + " DESC"
-		case "orderAsc":
-			order = " ORDER BY " + col + " ASC"
 		case "limit":
 			if len(q.Values) > 0 {
-				if n, ok := q.Values[0].(int); ok {
+				// wire values arrive as JSON float64; internal callers pass int
+				switch n := q.Values[0].(type) {
+				case int:
 					limit = n
+				case float64:
+					limit = int(n)
+				case int64:
+					limit = int(n)
 				}
 			}
+			continue
+		case "orderDesc", "orderAsc":
+			if _, ok := cols[q.Attribute]; !ok {
+				continue
+			}
+			dir := " ASC"
+			if q.Method == "orderDesc" {
+				dir = " DESC"
+			}
+			order = ` ORDER BY "` + q.Attribute + `"` + dir
+			continue
+		}
+		clause, cargs := queryClause(q, cols)
+		if clause != "" {
+			clauses = append(clauses, clause)
+			args = append(args, cargs...)
 		}
 	}
 	where := ""
@@ -312,6 +296,105 @@ func buildWhere(table string, queries []Query, reg *DocRegistry) (string, []any,
 	}
 	return where, args, order, limit
 }
+
+// queryClause renders one filter query to a SQL fragment. Only registered
+// columns are referenced. Returns "" for queries that must not filter
+// (unknown attribute/method), which keeps unknown-client queries harmless
+// rather than 500s. OR queries recurse: the client sends
+// {"method":"or","values":[{...},{...}]} — nested in Query.Queries, or in
+// legacy Values as []any of map[string]any.
+func queryClause(q Query, cols map[string]string) (string, []any) {
+	if q.Method == "or" {
+		subs := q.Queries
+		if len(subs) == 0 {
+			for _, v := range q.Values {
+				if m, ok := v.(map[string]any); ok {
+					if sub, ok := queryFromMap(m); ok {
+						subs = append(subs, sub)
+					}
+				}
+			}
+		}
+		var parts []string
+		var args []any
+		for _, sub := range subs {
+			if c, a := queryClause(sub, cols); c != "" {
+				parts = append(parts, c)
+				args = append(args, a...)
+			}
+		}
+		if len(parts) == 0 {
+			return "", nil
+		}
+		return "(" + strings.Join(parts, " OR ") + ")", args
+	}
+	if _, ok := cols[q.Attribute]; !ok {
+		return "", nil
+	}
+	col := `"` + q.Attribute + `"`
+	switch q.Method {
+	case "equal":
+		if len(q.Values) == 0 {
+			return "1 = 0", nil
+		}
+		ph := make([]string, len(q.Values))
+		for i := range q.Values {
+			ph[i] = "?"
+		}
+		return col + " IN (" + strings.Join(ph, ",") + ")", q.Values
+	case "notEqual":
+		if len(q.Values) == 0 {
+			return "", nil
+		}
+		ph := make([]string, len(q.Values))
+		for i := range q.Values {
+			ph[i] = "?"
+		}
+		return col + " NOT IN (" + strings.Join(ph, ",") + ")", q.Values
+	case "lessThan", "lessThanEqual", "greaterThan", "greaterThanEqual":
+		if len(q.Values) == 0 {
+			return "", nil
+		}
+		op := map[string]string{
+			"lessThan": "<", "lessThanEqual": "<=",
+			"greaterThan": ">", "greaterThanEqual": ">=",
+		}[q.Method]
+		return col + " " + op + " ?", []any{q.Values[0]}
+	case "isNull":
+		return col + " IS NULL", nil
+	case "isNotNull":
+		return col + " IS NOT NULL", nil
+	}
+	return "", nil
+}
+
+// queryFromMap converts a decoded wire query object
+// ({"method":...,"attribute":...,"values":[...]}) into a Query.
+func queryFromMap(m map[string]any) (Query, bool) {
+	method, _ := m["method"].(string)
+	if method == "" {
+		return Query{}, false
+	}
+	q := Query{Method: method}
+	if a, ok := m["attribute"].(string); ok {
+		q.Attribute = a
+	}
+	vals, _ := m["values"].([]any)
+	q.Values = vals
+	if method == "or" {
+		for _, v := range vals {
+			if sub, ok := v.(map[string]any); ok {
+				if sq, ok := queryFromMap(sub); ok {
+					q.Queries = append(q.Queries, sq)
+				}
+			}
+		}
+	}
+	return q, true
+}
+
+// QueryFromMap exposes queryFromMap for the httpapi query parser.
+func QueryFromMap(m map[string]any) (Query, bool) { return queryFromMap(m) }
 
 // booleanColumns are stored as INTEGER 0/1 in SQLite but the wire contract
 // (and the app's strict casts) requires real JSON booleans.

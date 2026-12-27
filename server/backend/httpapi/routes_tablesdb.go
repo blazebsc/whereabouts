@@ -17,19 +17,19 @@ import (
 // cursorAfter is returned separately (handled against the ordered result).
 func parseTableQueries(r *http.Request) (queries []store.Query, cursor string) {
 	for _, raw := range r.URL.Query()["queries[]"] {
-		var q struct {
-			Method    string `json:"method"`
-			Attribute string `json:"attribute"`
-			Values    []any  `json:"values"`
+		var m map[string]any
+		if json.Unmarshal([]byte(raw), &m) != nil {
+			continue
 		}
-		if json.Unmarshal([]byte(raw), &q) != nil {
+		q, ok := store.QueryFromMap(m)
+		if !ok {
 			continue
 		}
 		if q.Method == "cursorAfter" && len(q.Values) > 0 {
 			cursor, _ = q.Values[0].(string)
 			continue
 		}
-		queries = append(queries, store.Query{Method: q.Method, Attribute: q.Attribute, Values: q.Values})
+		queries = append(queries, q)
 	}
 	return queries, cursor
 }
@@ -142,6 +142,77 @@ func (s *Server) canAccessRow(table, userID string, doc map[string]any) bool {
 	return len(s.visibleRows(table, userID, []map[string]any{doc})) == 1
 }
 
+// canWriteRow — gate for TablesDB update/delete. Read visibility is not
+// write authority: group members must not be able to overwrite each
+// other's location rows, and the public catalogs (plans/app_config) are
+// read-only over this API. Client writes are only location uploads
+// (owner device), processed push docs (their reader deletes them), and
+// own blocked rows.
+func (s *Server) canWriteRow(table, userID string, doc map[string]any) bool {
+	if doc == nil {
+		return false
+	}
+	switch table {
+	case "plans", "app_config":
+		return false
+	case "locations", "personal_locations":
+		return s.ownsLocationRow(table, userID, doc)
+	case "push_notifications":
+		readUserID, _ := doc["readUserId"].(string)
+		return readUserID == "" || readUserID == userID
+	case "blocked":
+		owner, _ := doc["ownerUserId"].(string)
+		return owner == userID && owner != ""
+	default:
+		owner, _ := doc["ownerUserId"].(string)
+		return owner == userID && owner != ""
+	}
+}
+
+// ownsLocationRow reports whether userID may write this location row: the
+// row's device must be registered to the caller, and either the row is
+// stamped with the caller as owner, or (legacy rows created before
+// ownerUserId was stamped) the caller is a member of its group — for
+// personal rows, device registration alone suffices.
+func (s *Server) ownsLocationRow(table, userID string, doc map[string]any) bool {
+	deviceID := str(doc, "deviceId")
+	if deviceID == "" || !s.hasRegisteredDevice(userID, deviceID) {
+		return false
+	}
+	if owner := str(doc, "ownerUserId"); owner != "" {
+		return owner == userID
+	}
+	if table == "personal_locations" {
+		return true
+	}
+	groupID := str(doc, "groupId")
+	return groupID != "" && s.isGroupMember(groupID, userID)
+}
+
+func (s *Server) hasRegisteredDevice(userID, deviceID string) bool {
+	if userID == "" || deviceID == "" {
+		return false
+	}
+	devs, err := s.Docs.List("devices", []store.Query{
+		{Method: "equal", Attribute: "ownerUserId", Values: []any{userID}},
+		{Method: "equal", Attribute: "deviceId", Values: []any{deviceID}},
+		{Method: "limit", Values: []any{1}},
+	})
+	return err == nil && len(devs) == 1
+}
+
+func (s *Server) isGroupMember(groupID, userID string) bool {
+	if groupID == "" || userID == "" {
+		return false
+	}
+	members, err := s.Docs.List("group_members", []store.Query{
+		{Method: "equal", Attribute: "groupId", Values: []any{groupID}},
+		{Method: "equal", Attribute: "ownerUserId", Values: []any{userID}},
+		{Method: "limit", Values: []any{1}},
+	})
+	return err == nil && len(members) == 1
+}
+
 func applyCursorDocs(docs []map[string]any, cursor string) []map[string]any {
 	if cursor == "" {
 		return docs
@@ -180,7 +251,7 @@ func (s *Server) handleRowsUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	table, rowID := r.PathValue("table"), r.PathValue("rowId")
-	if doc, err := s.Docs.Get(table, rowID); err != nil || !s.canAccessRow(table, user.ID, doc) {
+	if doc, err := s.Docs.Get(table, rowID); err != nil || !s.canWriteRow(table, user.ID, doc) {
 		Fail(w, http.StatusNotFound, "not_found", "Row not found")
 		return
 	}
@@ -198,7 +269,7 @@ func (s *Server) handleRowsDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	table, rowID := r.PathValue("table"), r.PathValue("rowId")
-	if doc, err := s.Docs.Get(table, rowID); err != nil || !s.canAccessRow(table, user.ID, doc) {
+	if doc, err := s.Docs.Get(table, rowID); err != nil || !s.canWriteRow(table, user.ID, doc) {
 		Fail(w, http.StatusNotFound, "not_found", "Row not found")
 		return
 	}
