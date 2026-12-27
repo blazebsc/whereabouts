@@ -59,7 +59,6 @@ private val desktopNavSerializersModule = kotlinx.serialization.modules.Serializ
         subclass(AppScreen.MainHome.FalseLocations::class)
         subclass(AppScreen.MainHome.WifiNetworks::class)
         subclass(AppScreen.MainHome.LocationHistoryDelete::class)
-        subclass(AppScreen.MainHome.FreePlanNoticeScreen::class)
         subclass(AppScreen.Settings.SettingsRoot::class)
         subclass(AppScreen.Settings.PersonalCodes::class)
         subclass(AppScreen.Settings.BlockList::class)

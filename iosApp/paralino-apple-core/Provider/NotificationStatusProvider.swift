@@ -9,8 +9,16 @@ import shared
 import UserNotifications
 
 class NotificationStatusProvider: INotificationStatusProvider, @unchecked Sendable {
-    
+
     private var hasNotificationPermission: Bool = false
+
+    override init() {
+        super.init()
+        // Prime the cached status now (parity with Android init refresh);
+        // otherwise early reads report "denied" until the first async
+        // getNotificationSettings callback lands.
+        updateNotificationPermissionStatus()
+    }
     
     override func createCurrentStatus() -> NotificationConditionStatus {
         return NotificationConditionStatus(isNotificationPermissionAllowed: hasNotificationPermission)

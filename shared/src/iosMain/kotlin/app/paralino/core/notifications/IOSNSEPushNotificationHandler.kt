@@ -9,6 +9,8 @@ import app.paralino.core.domain.notifications.processors.LocationSharingStartedN
 import app.paralino.core.domain.notifications.processors.LowBatteryNotificationProcessor
 import app.paralino.core.domain.notifications.processors.NotificationPreCheckProcessor
 import app.paralino.core.domain.notifications.processors.PlaceActivityNotificationProcessor
+import app.paralino.core.domain.notifications.processors.SosNotificationProcessor
+import app.paralino.core.domain.notifications.processors.StatusChangeNotificationProcessor
 import app.paralino.core.logg
 import app.paralino.core.models.base.BackendDatabaseType
 import app.paralino.core.models.base.BackendResourceIDs
@@ -36,6 +38,8 @@ class IOSNSEPushNotificationHandler constructor(
     private val privacyZoneCreatedNotification: IOSNSEPrivacyZoneCreatedNotificationProcessor by lazy { get() }
     private val placeActivityNotification: PlaceActivityNotificationProcessor by lazy { get() }
     private val lowBatteryNotification: LowBatteryNotificationProcessor by lazy { get() }
+    private val sosNotification: SosNotificationProcessor by lazy { get() }
+    private val statusChangeNotification: StatusChangeNotificationProcessor by lazy { get() }
 
     suspend fun retrievePushPresenterPayload(
         notificationId: String,
@@ -150,6 +154,8 @@ class IOSNSEPushNotificationHandler constructor(
             PushNotificationType.GROUP_MEMBER_DELETED -> null
             PushNotificationType.LOCATION_REQUEST -> null
             PushNotificationType.LOCATION_FOCUS -> null
+            PushNotificationType.SOS -> sosNotification
+            PushNotificationType.STATUS_CHANGE -> statusChangeNotification
         }
     }
 }

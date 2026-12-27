@@ -5,6 +5,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.uikit.OnFocusBehavior
 import androidx.compose.ui.window.ComposeUIViewController
 import app.paralino.core.presentation.login.LoggedOutViewModel
+import app.paralino.core.presentation.login.password_confirmation.PasswordConfirmationViewModel
 import app.paralino.core.presentation.login.LoginViewModel
 import app.paralino.core.presentation.login.emailverify.VerifyEmailViewModel
 import app.paralino.core.presentation.login.passwordreset.ResetPasswordViewModel
@@ -13,6 +14,7 @@ import app.paralino.core.presentation.onboarding.WelcomeOnboardingViewModel
 import app.paralino.core.presentation.settings.editprofile.EditProfileViewModel
 import app.paralino.core.presentation.common.BottomSheetPickerType
 import app.paralino.core.ui.login.LoginScreenCore
+import app.paralino.core.ui.login.PasswordConfirmationScreenCore
 import app.paralino.core.ui.login.ProfileSetupScreenCore
 import app.paralino.core.ui.login.RecoverKeysScreenCore
 import app.paralino.core.ui.login.ResetPasswordScreenCore
@@ -71,6 +73,17 @@ object LoginScreens {
     ) = ComposeUIViewController {
         RootScreenIOS {
             RecoverKeysScreenCore(
+                appState = it,
+                vm = vm
+            )
+        }
+    }
+
+    fun PasswordConfirmationVC(
+        vm: PasswordConfirmationViewModel
+    ) = ComposeUIViewController {
+        RootScreenIOS {
+            PasswordConfirmationScreenCore(
                 appState = it,
                 vm = vm
             )

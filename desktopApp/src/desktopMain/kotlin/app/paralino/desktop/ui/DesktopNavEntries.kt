@@ -1430,7 +1430,10 @@ private fun DesktopSettingsChangeEmail(appState: DesktopAppState) {
         ChangeEmailScreenCore(
             appState = appState,
             vm = vm,
-            onNavigateBack = { appState.navController.popBackStack() },
+            // Parity with Android/iOS settings variants: don't pop here —
+            // email verification flips the account state and the root
+            // graph switches on its own.
+            onNavigateBack = {},
         )
     }
 }
@@ -1650,10 +1653,6 @@ private fun DesktopGeneralInfo(appState: DesktopAppState) {
                 appState.navController.navigate(AppScreen.Settings.WelcomeOnboarding)
             },
             onContactSupport = {
-                app.paralino.desktop.map.openNavigationInBrowser(
-                    lat = 0.0,
-                    lng = 0.0,
-                )
                 runCatching {
                     java.awt.Desktop.getDesktop().browse(
                         java.net.URI("mailto:${BackendResourceIDs.supportEmail}?subject=Paralino%20support"),

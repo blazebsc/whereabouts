@@ -19,11 +19,12 @@
 		25356A9A29EAB8E100CD32F5 /* Colors.swift in Sources */ = {isa = PBXBuildFile; fileRef = 25356A9929EAB8E100CD32F5 /* Colors.swift */; };
 		25395C1F2B630042000394DA /* BaseMapObservableObject.swift in Sources */ = {isa = PBXBuildFile; fileRef = 25395C1E2B630042000394DA /* BaseMapObservableObject.swift */; };
 		253D77632E38B002006E38C6 /* PersonalSpaceScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 253D77622E38B002006E38C6 /* PersonalSpaceScreen.swift */; };
-		254729E62CB5967000172F55 /* Sentry in Frameworks */ = {isa = PBXBuildFile; productRef = 254729E52CB5967000172F55 /* Sentry */; };
 		254813A32FEC1DB200AC0EE7 /* MapTapActionMarker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 254813A22FEC1DB200AC0EE7 /* MapTapActionMarker.swift */; };
 		254813C52FEC2E0100AC0EE8 /* GroupJoinWelcomeScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 254813C42FEC2E0100AC0EE8 /* GroupJoinWelcomeScreen.swift */; };
 		2549EAE62F9B722C00D79B1B /* paralino_apple_core.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 257DCAD32CB4407700402562 /* paralino_apple_core.framework */; platformFilter = ios; };
 		254B6F2429EC7C1B008B1458 /* WelcomeScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 254B6F2329EC7C1B008B1458 /* WelcomeScreen.swift */; };
+		5A11CE700000000000000003 /* PasswordConfirmationScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A11CE700000000000000004 /* PasswordConfirmationScreen.swift */; };
+		5A11CE700000000000000001 /* ServerSetupScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A11CE700000000000000002 /* ServerSetupScreen.swift */; };
 		254B6F2829EC7C50008B1458 /* Image+Extensions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 254B6F2729EC7C50008B1458 /* Image+Extensions.swift */; };
 		254B6F2B29EC7F6A008B1458 /* LoginScreenObject.swift in Sources */ = {isa = PBXBuildFile; fileRef = 254B6F2929EC7F6A008B1458 /* LoginScreenObject.swift */; };
 		254B6F2C29EC7F6A008B1458 /* LoginScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 254B6F2A29EC7F6A008B1458 /* LoginScreen.swift */; };
@@ -199,6 +200,8 @@
 		254813C42FEC2E0100AC0EE8 /* GroupJoinWelcomeScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GroupJoinWelcomeScreen.swift; sourceTree = "<group>"; };
 		2549EAE22F9B722C00D79B1B /* paralino-apple-tests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = "paralino-apple-tests.xctest"; sourceTree = BUILT_PRODUCTS_DIR; };
 		254B6F2329EC7C1B008B1458 /* WelcomeScreen.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = WelcomeScreen.swift; sourceTree = "<group>"; };
+		5A11CE700000000000000004 /* PasswordConfirmationScreen.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = PasswordConfirmationScreen.swift; sourceTree = "<group>"; };
+		5A11CE700000000000000002 /* ServerSetupScreen.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = ServerSetupScreen.swift; sourceTree = "<group>"; };
 		254B6F2729EC7C50008B1458 /* Image+Extensions.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = "Image+Extensions.swift"; sourceTree = "<group>"; };
 		254B6F2929EC7F6A008B1458 /* LoginScreenObject.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = LoginScreenObject.swift; sourceTree = "<group>"; };
 		254B6F2A29EC7F6A008B1458 /* LoginScreen.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = LoginScreen.swift; sourceTree = "<group>"; };
@@ -420,7 +423,6 @@
 				257DCAE42CB441BB00402562 /* Clibsodium in Frameworks */,
 				257B6E0B2CB5717B004F5438 /* Atomics in Frameworks */,
 				257DCAE62CB441BB00402562 /* Sodium in Frameworks */,
-				254729E62CB5967000172F55 /* Sentry in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -459,6 +461,8 @@
 				254B6F2A29EC7F6A008B1458 /* LoginScreen.swift */,
 				254B6F2929EC7F6A008B1458 /* LoginScreenObject.swift */,
 				254B6F2329EC7C1B008B1458 /* WelcomeScreen.swift */,
+				5A11CE700000000000000004 /* PasswordConfirmationScreen.swift */,
+				5A11CE700000000000000002 /* ServerSetupScreen.swift */,
 				259AEF962A3A59070083FF4B /* ProfileSetupScreen.swift */,
 				259AEF9F2A3E0D0A0083FF4B /* RecoverKeysScreen.swift */,
 				25E943452D5E4948002B91D7 /* VerifyEmailScreen.swift */,
@@ -801,7 +805,6 @@
 				257DCAE52CB441BB00402562 /* Sodium */,
 				257DCAEB2CB441BB00402562 /* SwiftLocation */,
 				257B6E0A2CB5717B004F5438 /* Atomics */,
-				254729E52CB5967000172F55 /* Sentry */,
 			);
 			productName = "paralino-apple-core";
 			productReference = 257DCAD32CB4407700402562 /* paralino_apple_core.framework */;
@@ -896,7 +899,6 @@
 			mainGroup = 25C03A5B29CCE77100646364;
 			packageReferences = (
 				252EA01E29E03B4D00338956 /* XCRemoteSwiftPackageReference "swift-sodium" */,
-				25129FEB2BBDE6B800D1A5AE /* XCRemoteSwiftPackageReference "sentry-cocoa" */,
 				25008E4D2BDAE84600A3BCCA /* XCRemoteSwiftPackageReference "SwiftLocation" */,
 				257B6E092CB5717B004F5438 /* XCRemoteSwiftPackageReference "swift-atomics" */,
 				2508BC132CD50FEE007919B8 /* XCRemoteSwiftPackageReference "purchases-ios-spm" */,
@@ -1188,6 +1190,8 @@
 				254B6F2829EC7C50008B1458 /* Image+Extensions.swift in Sources */,
 				25D783D830725EA300D5A536 /* AppThemeManager.swift in Sources */,
 				254B6F2429EC7C1B008B1458 /* WelcomeScreen.swift in Sources */,
+				5A11CE700000000000000003 /* PasswordConfirmationScreen.swift in Sources */,
+				5A11CE700000000000000001 /* ServerSetupScreen.swift in Sources */,
 				25592FB02D11E370003EECCB /* AppRatingPresenter.swift in Sources */,
 				25B2DB432A44D7F60007E89D /* SettingsScreen.swift in Sources */,
 				25BFB32B2E0D6F9800298B20 /* LocationHistoryDeleteScreen.swift in Sources */,
@@ -1297,6 +1301,10 @@
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = "$(TEAM_ID)";
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				FRAMEWORK_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(SRCROOT)/../shared/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)",
+				);
 				GCC_C_LANGUAGE_STANDARD = gnu17;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "paralino-lse/Info.plist";
@@ -1341,6 +1349,10 @@
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = "$(TEAM_ID)";
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				FRAMEWORK_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(SRCROOT)/../shared/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)",
+				);
 				GCC_C_LANGUAGE_STANDARD = gnu17;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "paralino-lse/Info.plist";
@@ -1439,6 +1451,10 @@
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = "$(TEAM_ID)";
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				FRAMEWORK_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(SRCROOT)/../shared/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)",
+				);
 				GCC_C_LANGUAGE_STANDARD = gnu17;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "paralino-nse/Info.plist";
@@ -1486,6 +1502,10 @@
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = "$(TEAM_ID)";
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				FRAMEWORK_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(SRCROOT)/../shared/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)",
+				);
 				GCC_C_LANGUAGE_STANDARD = gnu17;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "paralino-nse/Info.plist";
@@ -1561,6 +1581,7 @@
 					"-framework",
 					shared,
 					"-lsqlite3",
+					"-Wl,-no_fixup_chains",
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = app.whereabouts.ios.test.core;
 				PRODUCT_NAME = "$(TARGET_NAME:c99extidentifier)";
@@ -1620,6 +1641,7 @@
 					"-framework",
 					shared,
 					"-lsqlite3",
+					"-Wl,-no_fixup_chains",
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = app.whereabouts.ios.core;
 				PRODUCT_NAME = "$(TARGET_NAME:c99extidentifier)";
@@ -1800,6 +1822,7 @@
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-lsqlite3",
+					"-Wl,-no_fixup_chains",
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = app.whereabouts.ios.test;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -1857,6 +1880,7 @@
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-lsqlite3",
+					"-Wl,-no_fixup_chains",
 				);
 				INFOPLIST_KEY_CFBundleDisplayName = Whereabouts;
 				PRODUCT_BUNDLE_IDENTIFIER = app.whereabouts.ios;
@@ -1952,16 +1976,6 @@
 				version = 5.101.0;
 			};
 		};
-		25129FEB2BBDE6B800D1A5AE /* XCRemoteSwiftPackageReference "sentry-cocoa" */ = {
-			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/getsentry/sentry-cocoa.git";
-			requirement = {
-				kind = exactVersion;
-				version = 9.32.0;
-			};
-			traits = (
-			);
-		};
 		252EA01E29E03B4D00338956 /* XCRemoteSwiftPackageReference "swift-sodium" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/jedisct1/swift-sodium.git";
@@ -1981,11 +1995,6 @@
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
-		254729E52CB5967000172F55 /* Sentry */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = 25129FEB2BBDE6B800D1A5AE /* XCRemoteSwiftPackageReference "sentry-cocoa" */;
-			productName = Sentry;
-		};
 		257B6E0A2CB5717B004F5438 /* Atomics */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = 257B6E092CB5717B004F5438 /* XCRemoteSwiftPackageReference "swift-atomics" */;

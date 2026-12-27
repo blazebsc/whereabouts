@@ -34,10 +34,15 @@ struct PersonalSpaceScreen: View {
                     },
                     openTimeline: {
                         // TODO: deeplink to history
+                        // Persist personal-space selection so the map's
+                        // DefaultGroupOrSpace(nil) on appear restores it
+                        // (mirrors Android MainMap(groupPersonalDevicesId)).
+                        AppPrefs.Companion.shared.instance.isPersonalSpaceSelected = true
                         path.removeAll()
                         path.append(.home(.map))
                     },
                     openMap: {
+                        AppPrefs.Companion.shared.instance.isPersonalSpaceSelected = true
                         path.removeAll()
                         path.append(.home(.map))
                     },

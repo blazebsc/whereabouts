@@ -9,7 +9,6 @@ import Foundation
 import UIKit
 import shared
 import UserNotifications
-import Sentry
 import paralino_apple_core
 
 class AppDelegate: NSObject, UIApplicationDelegate, ObservableObject, UNUserNotificationCenterDelegate {
@@ -49,9 +48,6 @@ class AppDelegate: NSObject, UIApplicationDelegate, ObservableObject, UNUserNoti
     
     func appInForeground() {
         coreAppManager.onAppActive()
-        let user = User()
-        user.userId = AppPrefs.Companion.shared.instance.errorReportingID
-        SentrySDK.setUser(user)
         Logr.w(tag: "delegate", message: "Usage (\(DeviceUtil.getMemoryPrintString()))")
     }
     

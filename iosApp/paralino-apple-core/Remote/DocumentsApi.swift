@@ -91,23 +91,29 @@ class DocumentsApi: IDocumentApiIOS {
     }
 
     private func buildQueries(queries: [any BackendQuery]) -> [String] {
+        buildQueryObjects(queries: queries).map { queryJson(object: $0) }
+    }
+
+    private func buildQueryObjects(queries: [any BackendQuery]) -> [[String: Any]] {
         queries.map { element in
             if let element = element as? shared.BackendQueryOR {
-                return queryJson(method: "or", attribute: nil, values: buildQueries(queries: element.queries).map { $0 })
+                // Parity with Android: OR values are nested query objects,
+                // not JSON strings.
+                return queryObject(method: "or", attribute: nil, values: buildQueryObjects(queries: element.queries))
             } else if let element = element as? shared.BackendQueryEquals {
-                return queryJson(method: "equal", attribute: element.key, values: [element.value as Any])
+                return queryObject(method: "equal", attribute: element.key, values: [element.value as Any])
             } else if let element = element as? shared.BackendQueryIsNull {
-                return queryJson(method: "isNull", attribute: element.key, values: nil)
+                return queryObject(method: "isNull", attribute: element.key, values: nil)
             } else if let element = element as? shared.BackendQueryGreaterThan {
-                return queryJson(method: "greaterThan", attribute: element.key, values: [element.value as Any])
+                return queryObject(method: "greaterThan", attribute: element.key, values: [element.value as Any])
             } else if let element = element as? shared.BackendQueryUpdatedAfter {
-                return queryJson(method: "greaterThan", attribute: "$updatedAt", values: [element.value])
+                return queryObject(method: "greaterThan", attribute: "$updatedAt", values: [element.value])
             }
-            return queryJson(method: "isNull", attribute: nil, values: nil)
+            return queryObject(method: "isNull", attribute: nil, values: nil)
         }
     }
 
-    private func queryJson(method: String, attribute: String?, values: [Any]?) -> String {
+    private func queryObject(method: String, attribute: String?, values: [Any]?) -> [String: Any] {
         var object: [String: Any] = ["method": method]
         if let attribute {
             object["attribute"] = attribute
@@ -115,7 +121,17 @@ class DocumentsApi: IDocumentApiIOS {
         if let values {
             object["values"] = values
         }
-        let data = try! JSONSerialization.data(withJSONObject: object)
+        return object
+    }
+
+    private func queryJson(method: String, attribute: String?, values: [Any]?) -> String {
+        queryJson(object: queryObject(method: method, attribute: attribute, values: values))
+    }
+
+    private func queryJson(object: [String: Any]) -> String {
+        guard let data = try? JSONSerialization.data(withJSONObject: object) else {
+            return "{}"
+        }
         return String(data: data, encoding: .utf8) ?? "{}"
     }
 }

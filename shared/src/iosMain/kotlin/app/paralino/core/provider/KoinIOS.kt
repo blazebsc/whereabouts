@@ -37,6 +37,7 @@ import app.paralino.core.domain.location.history.LocationHistoryUploadEngine
 import app.paralino.core.domain.notifications.IGroupActivityNotificationPresenter
 import app.paralino.core.domain.notifications.IInfoMessagesNotificationPresenter
 import app.paralino.core.domain.notifications.IPlaceActivityNotificationPresenter
+import app.paralino.core.domain.notifications.ISosNotificationPresenter
 import app.paralino.core.domain.notifications.PushNotificationHandler
 import app.paralino.core.domain.user.RefreshEverythingUseCase
 import app.paralino.core.domain.user.UpdateUserDataUseCase
@@ -150,6 +151,7 @@ object KoinIOS {
         placeNotificationPresenter: (InAppLogger) -> IPlaceActivityNotificationPresenter,
         groupActivityNotificationPresenter: (InAppLogger) -> IGroupActivityNotificationPresenter,
         infoNotificationPresenter: (InAppLogger) -> IInfoMessagesNotificationPresenter,
+        sosNotificationPresenter: (InAppLogger) -> ISosNotificationPresenter,
         geofenceManager: () -> IGeofenceManager,
         appBuildConfig: AppBuildConfig,
         oneTimeLocationProvider: (
@@ -174,7 +176,7 @@ object KoinIOS {
         return buildList {
             add(
                 module {
-                    single(createdAtStart = true) { AppPrefsProvider(appBuildConfig) }
+                    single(createdAtStart = true) { AppPrefsProvider(appBuildConfig.iOSTeamId, appBuildConfig.appPackageName) }
                     single(createdAtStart = true) { deviceProvider }
                     single { connectionStatusProvider }
                     single { locationStatusProvider }
@@ -184,6 +186,7 @@ object KoinIOS {
                     factory { placeNotificationPresenter(get()) } bind IPlaceActivityNotificationPresenter::class
                     factory { groupActivityNotificationPresenter(get()) } bind IGroupActivityNotificationPresenter::class
                     factory { infoNotificationPresenter(get()) } bind IInfoMessagesNotificationPresenter::class
+                    factory { sosNotificationPresenter(get()) } bind ISosNotificationPresenter::class
                     single { billingProvider() } bind IBillingProvider::class
                     single { geofenceManager() }
                     single { remoteModule(get(), get(), get()) }
@@ -393,7 +396,7 @@ object KoinIOS {
             factory { (groupId: String, placeId: String) -> PlaceImprovementsViewModel(groupId = groupId, placeId = placeId, get(), get(), get()) }
             factory { (groupId: String, placeId: String) -> FalseLocationsViewModel(groupId = groupId, placeId = placeId, get(), get(), get(), get(), get()) }
             factory { params -> WifiNetworksViewModel(placeId = params.getOrNull<String>(), get(), get(), get(), get()) }
-            factory { AppSettingsViewModel(get(), get()) }
+            factory { AppSettingsViewModel(get(), get(), get()) }
         }
     }
 
@@ -418,6 +421,8 @@ object KoinIOS {
         val nseNotificationHandler: IOSNSEPushNotificationHandler get() = get()
         val placeActivityUploadEngine: PlaceActivityUploadEngine get() = get()
         val sharingContractFilter: LocationSharingContractFilter get() = get()
+        val appPrefs: AppPrefs get() = get()
+        val functionsApi: IFunctionsApi get() = get()
     }
 
     object ViewModels : KoinComponent {

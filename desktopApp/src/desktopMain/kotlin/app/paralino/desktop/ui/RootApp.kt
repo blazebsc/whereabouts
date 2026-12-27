@@ -38,6 +38,7 @@ import app.paralino.core.presentation.common.AlertDialogAction
 import app.paralino.core.presentation.login.LoginScreenState
 import app.paralino.core.presentation.main.MainActivityUiEvent
 import app.paralino.core.presentation.main.MainViewModel
+import app.paralino.core.utils.DeeplinkType
 import app.paralino.core.presentation.onboarding.WelcomeOnboardingViewModel
 import app.paralino.core.resources.moko.*
 import app.paralino.core.ui.CoreUiState
@@ -92,6 +93,8 @@ fun DesktopRootApp(serverEnvOverride: Boolean) {
                     DesktopAppStartScreen(
                         scaffoldState = scaffoldState,
                         start = AppScreen.LoggedOut.AccountRecovery,
+                        pendingDeeplink = uiState.pendingDeeplinkType,
+                        onDeeplinkComplete = { vm.setDeeplink(null) },
                     )
                 }
 
@@ -99,6 +102,8 @@ fun DesktopRootApp(serverEnvOverride: Boolean) {
                     DesktopAppStartScreen(
                         scaffoldState = scaffoldState,
                         start = AppScreen.LoggedOut.ProfileSetup,
+                        pendingDeeplink = uiState.pendingDeeplinkType,
+                        onDeeplinkComplete = { vm.setDeeplink(null) },
                     )
                 }
 
@@ -106,6 +111,8 @@ fun DesktopRootApp(serverEnvOverride: Boolean) {
                     DesktopAppStartScreen(
                         scaffoldState = scaffoldState,
                         start = AppScreen.LoggedOut.EmailVerification,
+                        pendingDeeplink = uiState.pendingDeeplinkType,
+                        onDeeplinkComplete = { vm.setDeeplink(null) },
                     )
                 }
 
@@ -113,6 +120,8 @@ fun DesktopRootApp(serverEnvOverride: Boolean) {
                     DesktopAppStartScreen(
                         scaffoldState = scaffoldState,
                         start = AppScreen.LoggedOut.PasswordConfirmation,
+                        pendingDeeplink = uiState.pendingDeeplinkType,
+                        onDeeplinkComplete = { vm.setDeeplink(null) },
                     )
                 }
 
@@ -124,6 +133,8 @@ fun DesktopRootApp(serverEnvOverride: Boolean) {
                         } else {
                             AppScreen.LoggedOut.Welcome
                         },
+                        pendingDeeplink = uiState.pendingDeeplinkType,
+                        onDeeplinkComplete = { vm.setDeeplink(null) },
                     )
                 }
 
@@ -137,7 +148,11 @@ fun DesktopRootApp(serverEnvOverride: Boolean) {
                 }
 
                 is AppAccountState.USER_READY -> {
-                    DesktopMainAppScreen(scaffoldState = scaffoldState)
+                    DesktopMainAppScreen(
+                        scaffoldState = scaffoldState,
+                        pendingDeeplink = uiState.pendingDeeplinkType,
+                        onDeeplinkComplete = { vm.setDeeplink(null) },
+                    )
                 }
             }
 
@@ -182,8 +197,19 @@ fun DesktopRootApp(serverEnvOverride: Boolean) {
 private fun DesktopAppStartScreen(
     scaffoldState: androidx.compose.material.ScaffoldState,
     start: AppScreen,
+    pendingDeeplink: DeeplinkType?,
+    onDeeplinkComplete: () -> Unit,
 ) {
     val appState = key(start) { rememberDesktopAppState(startScreen = start, scaffoldState = scaffoldState) }
+    // Mirrors Android AppStartScreen: password-reset deeplinks land on the
+    // reset form in the logged-out graph.
+    androidx.compose.runtime.LaunchedEffect(pendingDeeplink) {
+        kotlinx.coroutines.delay(500)
+        if (pendingDeeplink is DeeplinkType.PasswordReset) {
+            appState.navController.navigate(AppScreen.LoggedOut.PasswordReset(pendingDeeplink))
+            onDeeplinkComplete()
+        }
+    }
     Scaffold(
         modifier = Modifier.fillMaxSize().escBack(appState),
         scaffoldState = appState.scaffoldState,
@@ -210,11 +236,41 @@ private fun DesktopAppStartScreen(
 @Composable
 private fun DesktopMainAppScreen(
     scaffoldState: androidx.compose.material.ScaffoldState,
+    pendingDeeplink: DeeplinkType?,
+    onDeeplinkComplete: () -> Unit,
 ) {
     val appState = rememberDesktopAppState(
         startScreen = AppScreen.MainHome.MainMap(),
         scaffoldState = scaffoldState,
     )
+    // Mirrors Android MainAppScreen deeplink routing.
+    androidx.compose.runtime.LaunchedEffect(pendingDeeplink) {
+        kotlinx.coroutines.delay(500)
+        when (pendingDeeplink) {
+            is DeeplinkType.ParalinoID -> {
+                appState.navController.navigate(
+                    AppScreen.MainHome.GroupMemberAdd(
+                        groupId = null,
+                        code = pendingDeeplink.paralinoID,
+                        isOnboarding = false,
+                    )
+                )
+                onDeeplinkComplete()
+            }
+
+            is DeeplinkType.PaywallScreen -> {
+                // fork: no billing — billing deeplinks are dropped
+                onDeeplinkComplete()
+            }
+
+            is DeeplinkType.PushNotificationServiceScreen -> {
+                appState.navController.navigate(AppScreen.Settings.NotificationSocket)
+                onDeeplinkComplete()
+            }
+
+            else -> {}
+        }
+    }
     // Automation hook (PARALINO_OPEN=places|groupdetail|sharingstart|
     // createplace|privacyzones|settings) for GUI verification.
     androidx.compose.runtime.LaunchedEffect(Unit) {

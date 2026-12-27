@@ -199,17 +199,22 @@ class PersistentCookieJar(
     private val file: File = defaultCookieFile()
 ) : CookieJar {
 
+    // Keys are "<host>|<name>" so switching self-host servers never sends
+    // one host's session cookies to another (parity with Android/iOS jars).
+    private fun key(host: String, name: String) = "$host|$name"
+
     override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
-        val stored = load(url.host).toMutableMap()
+        val all = loadAll().toMutableMap()
         cookies.forEach { cookie ->
+            val k = key(url.host, cookie.name)
             if (cookie.expiresAt == 0L || cookie.value.isEmpty()) {
-                stored.remove(cookie.name)
+                all.remove(k)
             } else {
-                stored[cookie.name] = cookie.value
+                all[k] = cookie.value
             }
         }
         val props = java.util.Properties()
-        stored.forEach { (k, v) -> props.setProperty(k, v) }
+        all.forEach { (k, v) -> props.setProperty(k, v) }
         file.parentFile?.mkdirs()
         file.outputStream().use { props.store(it, null) }
     }
@@ -218,6 +223,13 @@ class PersistentCookieJar(
         load(url.host).mapNotNull { (name, value) -> Cookie.parse(url, "$name=$value") }
 
     private fun load(host: String): Map<String, String> {
+        val prefix = "$host|"
+        return loadAll().entries
+            .filter { it.key.startsWith(prefix) }
+            .associate { it.key.removePrefix(prefix) to it.value }
+    }
+
+    private fun loadAll(): Map<String, String> {
         if (!file.exists()) return emptyMap()
         val props = java.util.Properties()
         file.inputStream().use { props.load(it) }

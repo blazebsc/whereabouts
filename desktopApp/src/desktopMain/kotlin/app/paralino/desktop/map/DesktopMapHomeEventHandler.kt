@@ -5,6 +5,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import app.paralino.core.db.AppPrefs
+import app.paralino.core.models.settings.IOSNavigationAppType
 import app.paralino.core.presentation.common.AlertDialogAction
 import app.paralino.core.presentation.history.LocationHistoryScreenEvent
 import app.paralino.core.presentation.history.LocationHistoryScreenUiState
@@ -163,7 +164,7 @@ internal fun DesktopMapHomeEventHandler(
                 }
 
                 is MapHomeScreenEvent.OpenExternalNavigation -> {
-                    openNavigationInBrowser(event.lat, event.lng)
+                    openNavigationInBrowser(event.lat, event.lng, event.name, event.navigationApp)
                 }
 
                 is MapHomeScreenEvent.ShowPlanLimitAlert -> {
@@ -217,7 +218,12 @@ internal fun DesktopLocationHistoryScreenEventHandler(
                 }
 
                 is LocationHistoryScreenEvent.OpenNavigation -> {
-                    openNavigationInBrowser(event.event.lat, event.event.lng)
+                    openNavigationInBrowser(
+                        event.event.lat,
+                        event.event.lng,
+                        event.event.name,
+                        event.event.navigationApp,
+                    )
                 }
 
                 LocationHistoryScreenEvent.OpenHistorySettings -> {
@@ -266,8 +272,29 @@ internal fun DesktopLocationHistoryScreenEventHandler(
     }
 }
 
-internal fun openNavigationInBrowser(lat: Double, lng: Double) {
+internal fun openNavigationInBrowser(
+    lat: Double,
+    lng: Double,
+    name: String? = null,
+    navigationApp: IOSNavigationAppType = IOSNavigationAppType.GOOGLE_MAPS,
+) {
+    // Web equivalents of the shared event's per-app launch URLs (Android
+    // geo: q=lat,lng(name); iOS maps://?ll=&q=). Apps without a desktop
+    // web endpoint fall back to Google Maps search/directions.
+    val encodedName = name?.let { java.net.URLEncoder.encode(it, "UTF-8") }
+    val url = when (navigationApp) {
+        IOSNavigationAppType.APPLE_MAPS ->
+            "https://maps.apple.com/?ll=$lat,$lng" + (encodedName?.let { "&q=$it" } ?: "")
+        IOSNavigationAppType.WAZE ->
+            "https://waze.com/ul?ll=$lat,$lng&navigate=yes"
+        else ->
+            if (encodedName != null) {
+                "https://www.google.com/maps/search/?api=1&query=$lat,$lng($encodedName)"
+            } else {
+                "https://www.google.com/maps/dir/?api=1&destination=$lat,$lng"
+            }
+    }
     runCatching {
-        Desktop.getDesktop().browse(URI("https://www.google.com/maps/dir/?api=1&destination=$lat,$lng"))
+        Desktop.getDesktop().browse(URI(url))
     }
 }

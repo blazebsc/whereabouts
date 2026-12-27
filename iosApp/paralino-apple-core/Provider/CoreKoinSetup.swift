@@ -66,16 +66,25 @@ public class CoreKoinSetup {
         
         let systemBundleId = Bundle.main.bundleIdentifier ?? "app.whereabouts.ios"
         let bundleId = systemBundleId.starts(with: "app.whereabouts.ios.test") ? "app.whereabouts.ios.test" : "app.whereabouts.ios"
-        
+        let teamId = Bundle.main.object(forInfoDictionaryKey: "TEAM_ID") as? String ?? ""
+
+        // Fork bootstrap (mirrors Android DI + Desktop Main): a previously
+        // configured self-hosted server wins over the production default.
+        let prodServerConfig = SelfHostBootstrap.shared.resolveProdServerConfig(
+            iOSTeamId: teamId,
+            appPackageName: bundleId,
+            production: BackendResourceIDs.shared.productionServerConfig
+        )
+
         let appBuildConfig = AppBuildConfig(
-            prodServerConfig: BackendResourceIDs.shared.productionServerConfig,
+            prodServerConfig: prodServerConfig,
             devServerConfig: ApiServerConfig(
-                serverUrl: Bundle.main.object(forInfoDictionaryKey: "devServerUrl") as? String ?? "",
-                projectId: Bundle.main.object(forInfoDictionaryKey: "devServerKey") as? String ?? "",
-                publicServerUrl: Bundle.main.object(forInfoDictionaryKey: "devPublicServerUrl") as? String ?? ""
+                serverUrl: Bundle.main.object(forInfoDictionaryKey: "paralinoServerUrl") as? String ?? "",
+                projectId: Bundle.main.object(forInfoDictionaryKey: "paralinoServerKey") as? String ?? "",
+                publicServerUrl: Bundle.main.object(forInfoDictionaryKey: "paralinoPublicServerUrl") as? String ?? ""
             ),
             billingRCApiKey: Bundle.main.object(forInfoDictionaryKey: "revenueCatApiKey") as? String,
-            iOSTeamId: Bundle.main.object(forInfoDictionaryKey: "TEAM_ID") as! String,
+            iOSTeamId: teamId,
             iOSAppGroup: "group.\(bundleId)",
             appPackageName: bundleId,
             appHost: apphost,
@@ -114,6 +123,7 @@ public class CoreKoinSetup {
             placeNotificationPresenter: { inAppLogger in PlaceNotificationPresenter(inAppLogger: inAppLogger) },
             groupActivityNotificationPresenter: { inAppLogger in GroupActivityNotificationPresenter(inAppLogger: inAppLogger) },
             infoNotificationPresenter: { inAppLogger in InfoNotificationPresenter(inAppLogger: inAppLogger) },
+            sosNotificationPresenter: { inAppLogger in SosNotificationPresenter(inAppLogger: inAppLogger) },
             geofenceManager: { GeofenceManager(locationManager: locationManager) },
             appBuildConfig: appBuildConfig,
             oneTimeLocationProvider: { locationStatusProvider, locationCacheRepository in

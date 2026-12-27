@@ -8,6 +8,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -28,6 +29,9 @@ import app.paralino.core.presentation.map.MapHomeScreenEvent
 import app.paralino.core.presentation.map.MapHomeScreenUiEvent
 import app.paralino.core.presentation.map.MapHomeViewModel
 import app.paralino.core.presentation.map.asReady
+import app.paralino.core.provider.KoinIOS
+import app.paralino.core.repo.api.ServerFunction
+import app.paralino.core.utils.extensions.nowUTC
 import app.paralino.core.models.settings.RawPresentationDataType
 import app.paralino.core.ui.components.MessageDispatcherEffect
 import app.paralino.core.presentation.common.AlertDialogAction
@@ -41,7 +45,10 @@ import app.paralino.core.ui.map.rememberSwipeableSheetState
 import app.paralino.core.ui.theme.LocalScreenDimensionType
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
 import platform.UIKit.UIViewController
+
+private const val CHECK_IN_DURATION_MS = 8L * 60 * 60 * 1000
 
 object MainMapScreen {
     @OptIn(ExperimentalComposeUiApi::class)
@@ -76,6 +83,7 @@ object MainMapScreen {
     ) = ComposeUIViewController() {
         RootScreenIOS {
             MessageDispatcherEffect(vm, it)
+            val scope = rememberCoroutineScope()
 
             val uiState by vm.uiState.collectAsState()
             val historyUiState = vm.historyUiState.collectAsState().value
@@ -154,6 +162,26 @@ object MainMapScreen {
                             MapHomeScreenEvent.OpenPersonalCodes -> openPersonalCodes()
                             is MapHomeScreenEvent.SharePersonalCode -> onSharePersonalCode(event.content)
                             is MapHomeScreenEvent.OpenGroupJoinWelcome -> onOpenGroupJoinWelcome(event.groupId)
+                            MapHomeScreenEvent.TriggerSos -> {
+                                // No Android SafetyManager (sensors/SMS) on iOS —
+                                // same direct POST /sos as desktop.
+                                scope.launch {
+                                    runCatching {
+                                        KoinIOS.Instances.functionsApi.runAndWait(ServerFunction.SOS, null)
+                                    }.onFailure { logg.tag("sos").w("SOS failed: $it") }
+                                }
+                            }
+                            is MapHomeScreenEvent.SetCheckIn -> {
+                                val appPrefs = KoinIOS.Instances.appPrefs
+                                val text = event.text
+                                if (text.isNullOrBlank()) {
+                                    appPrefs.checkInText = ""
+                                    appPrefs.checkInUntil = 0L
+                                } else {
+                                    appPrefs.checkInText = text
+                                    appPrefs.checkInUntil = nowUTC().toEpochMilliseconds() + CHECK_IN_DURATION_MS
+                                }
+                            }
                         }
                     }
                 }

@@ -138,8 +138,6 @@ sealed interface AppScreen : NavKey {
         @Serializable
         data class LocationHistoryDelete(val groupId: String) : AppScreen
 
-        @Serializable
-        data class FreePlanNoticeScreen(val groupId: String? = null) : AppScreen
     }
 
     object Settings {

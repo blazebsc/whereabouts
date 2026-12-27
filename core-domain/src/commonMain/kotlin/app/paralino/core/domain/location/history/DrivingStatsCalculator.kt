@@ -1,6 +1,8 @@
 package app.paralino.core.domain.location.history
 
+import kotlin.math.PI
 import kotlin.math.atan2
+import kotlin.math.roundToInt
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
@@ -21,7 +23,10 @@ data class DrivingStats(
     val hasData: Boolean get() = distanceKm > 0.1f || maxSpeedKmh > 0
     val summaryText: String
         get() = buildString {
-            if (distanceKm >= 0.1f) append(String.format(java.util.Locale.US, "%.1f km", distanceKm))
+            if (distanceKm >= 0.1f) {
+                val tenthKm = (distanceKm * 10).roundToInt()
+                append("${tenthKm / 10}.${tenthKm % 10} km")
+            }
             if (maxSpeedKmh > 0) {
                 if (isNotEmpty()) append(" · ")
                 append("max $maxSpeedKmh km/h")
@@ -78,20 +83,20 @@ object DrivingStatsCalculator {
 
     private fun distanceMeters(a: Sample, b: Sample): Float {
         val r = 6_371_000.0
-        val dLat = Math.toRadians(b.lat - a.lat)
-        val dLng = Math.toRadians(b.lng - a.lng)
+        val dLat = (b.lat - a.lat) * PI / 180.0
+        val dLng = (b.lng - a.lng) * PI / 180.0
         val h = sin(dLat / 2) * sin(dLat / 2) +
-            cos(Math.toRadians(a.lat)) * cos(Math.toRadians(b.lat)) *
+            cos(a.lat * PI / 180.0) * cos(b.lat * PI / 180.0) *
             sin(dLng / 2) * sin(dLng / 2)
         return (2 * r * atan2(sqrt(h), sqrt(1 - h))).toFloat()
     }
 
     private fun distanceMetersDouble(a: Sample, b: Sample): Double {
         val r = 6_371_000.0
-        val dLat = Math.toRadians(b.lat - a.lat)
-        val dLng = Math.toRadians(b.lng - a.lng)
+        val dLat = (b.lat - a.lat) * PI / 180.0
+        val dLng = (b.lng - a.lng) * PI / 180.0
         val h = sin(dLat / 2) * sin(dLat / 2) +
-            cos(Math.toRadians(a.lat)) * cos(Math.toRadians(b.lat)) *
+            cos(a.lat * PI / 180.0) * cos(b.lat * PI / 180.0) *
             sin(dLng / 2) * sin(dLng / 2)
         return 2 * r * atan2(sqrt(h), sqrt(1 - h))
     }
@@ -196,10 +201,10 @@ object TripSegmenter {
 
     private fun haversineMeters(a: DrivingStatsCalculator.Sample, b: DrivingStatsCalculator.Sample): Double {
         val r = 6_371_000.0
-        val dLat = Math.toRadians(b.lat - a.lat)
-        val dLng = Math.toRadians(b.lng - a.lng)
+        val dLat = (b.lat - a.lat) * PI / 180.0
+        val dLng = (b.lng - a.lng) * PI / 180.0
         val h = sin(dLat / 2) * sin(dLat / 2) +
-            cos(Math.toRadians(a.lat)) * cos(Math.toRadians(b.lat)) *
+            cos(a.lat * PI / 180.0) * cos(b.lat * PI / 180.0) *
             sin(dLng / 2) * sin(dLng / 2)
         return 2 * r * atan2(sqrt(h), sqrt(1 - h))
     }

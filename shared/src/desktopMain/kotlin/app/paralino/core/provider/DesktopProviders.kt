@@ -64,7 +64,9 @@ class DeviceApiProviderDesktop(
 ) : IDeviceApiProvider(locationStatusProvider, connectionStatusProvider, notificationStatusProvider) {
 
     override val _batteryLevel: Int
-        get() = batterysys()?.first ?: 100
+        // -1 -> batteryLevel null (base getter range-checks); desktops
+        // without a battery must not report a fabricated 100%.
+        get() = batterysys()?.first ?: -1
 
     override val isCharging: Boolean
         get() = batterysys()?.second == true
@@ -331,13 +333,13 @@ class OneTimeLocationProviderDesktop(
         }
     }
 
-    // ponytail: env coordinates + GPS-like jitter (real fixes never
-    // repeat bit-identically, and the upload filter would otherwise
-    // treat a perfectly static fix as no-change forever). Used only
-    // when the portal is unavailable/denied.
+    // Test hook only: env coordinates + GPS-like jitter, and only when
+    // PARALINO_LAT/LNG are explicitly set. Without them there is no fix —
+    // fabricating coordinates (previously Reykjavik) uploaded fake GPS
+    // data as a real location.
     private fun envStubFix(): LocationUpdateDataFromDevice? {
-        val baseLat = System.getenv("PARALINO_LAT")?.toDoubleOrNull() ?: 64.18097463676938
-        val baseLng = System.getenv("PARALINO_LNG")?.toDoubleOrNull() ?: -21.87029427813266
+        val baseLat = System.getenv("PARALINO_LAT")?.toDoubleOrNull() ?: return null
+        val baseLng = System.getenv("PARALINO_LNG")?.toDoubleOrNull() ?: return null
         val jitterMeters = 40.0
         val random = kotlin.random.Random(System.nanoTime())
         val lat = baseLat + (random.nextDouble() - 0.5) * 2 * jitterMeters / 111_320.0
@@ -631,9 +633,9 @@ internal class PortalLocationSource {
 
 class PlatformUrlHandlerDesktop : IPlatformUrlHandler {
     override fun openUrl(url: String) {
-        if (Desktop.isDesktopSupported()) {
-            Desktop.getDesktop().browse(URI(url))
-        }
+        // Parity with ComposeUriHandler: failures propagate instead of
+        // being silently swallowed.
+        Desktop.getDesktop().browse(URI(url))
     }
 }
 
@@ -806,7 +808,10 @@ class AppRatingPresenterDesktop : IAppRatingPresenter {
 
 class CrashReportingLogrDesktop : ICrashReportingLogr() {
     override fun systemLog(priority: LogPriority, tag: String?, message: String, fullOutput: String, t: Throwable?) {
-        if (priority == LogPriority.ERROR) {
+        // Parity with Android: respect the user's error-reporting opt-out
+        // (stderr is local-only, but the preference is the user's call).
+        val reportingEnabled = runCatching { app.paralino.core.db.AppPrefs.instance.errorReporting }.getOrDefault(true)
+        if (priority == LogPriority.ERROR && reportingEnabled) {
             System.err.println(fullOutput)
             t?.printStackTrace()
         }
@@ -863,14 +868,33 @@ class ValueFormatterDesktop(
         return local.format(DateTimeFormatter.ofLocalizedTime(if (showSeconds) FormatStyle.MEDIUM else FormatStyle.SHORT))
     }
 
-    // ponytail: skeleton patterns are used as-is on desktop (Android converts
-    // skeletons via ICU) — desktop dates may render skeletons literally.
+    // Desktop JVMs have no ICU skeleton expansion (that's Android-only
+    // java.text.DateFormat.getBestDateTimePattern). The skeletons used in
+    // common code are field runs like "MMMMdyyyy"; expand them to a
+    // space-separated pattern, which matches ICU's en_US output closely
+    // enough (no locale comma). Patterns already carrying separators are
+    // used as-is.
+    private fun skeletonToPattern(pattern: String): String {
+        if (pattern.any { it in " ,/:.-" }) return pattern
+        val runs = mutableListOf<String>()
+        var current = StringBuilder()
+        for (c in pattern) {
+            if (current.isNotEmpty() && c != current.last()) {
+                runs.add(current.toString())
+                current = StringBuilder()
+            }
+            current.append(c)
+        }
+        if (current.isNotEmpty()) runs.add(current.toString())
+        return runs.joinToString(" ")
+    }
+
     override fun formatBestPattern(timeUTC: LocalDateTime, pattern: String): String {
-        return timeUTC.fromUTCtoLocal().format(DateTimeFormatter.ofPattern(pattern))
+        return timeUTC.fromUTCtoLocal().format(DateTimeFormatter.ofPattern(skeletonToPattern(pattern)))
     }
 
     override fun formatBestPatternLocal(timeLocal: LocalDateTime, pattern: String): String {
-        return timeLocal.toJavaLocalDateTime().format(DateTimeFormatter.ofPattern(pattern))
+        return timeLocal.toJavaLocalDateTime().format(DateTimeFormatter.ofPattern(skeletonToPattern(pattern)))
     }
 
     override fun formatWithPattern(timeUTC: LocalDateTime, pattern: String): String {

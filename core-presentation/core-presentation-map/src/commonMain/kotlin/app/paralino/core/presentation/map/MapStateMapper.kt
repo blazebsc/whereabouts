@@ -3,6 +3,7 @@ package app.paralino.core.presentation.map
 import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
 import app.paralino.core.resources.moko.*
@@ -736,7 +737,8 @@ class MapStateMapper(
 
         val distanceKm = meters / 1000.0
         val distanceText = if (distanceKm < 10) {
-            "%.1f km".format(distanceKm)
+            val tenthKm = (distanceKm * 10).roundToInt()
+            "${tenthKm / 10}.${tenthKm % 10} km"
         } else {
             "${distanceKm.toInt()} km"
         }

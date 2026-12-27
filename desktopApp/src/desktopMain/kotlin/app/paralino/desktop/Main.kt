@@ -207,26 +207,43 @@ fun main() {
     // then the self-host config saved by the first-run setup screen,
     // then the production default.
     val envServerUrl = System.getenv("PARALINO_SERVER_URL")
+        ?.trim()
+        ?.trimEnd('/')
+        ?.removeSuffix("/v1")
+        ?.trimEnd('/')
+        ?.takeIf { it.isNotBlank() }
     val bootstrapPrefs = app.paralino.core.db.AppPrefs(app.paralino.core.db.AppPrefsProvider())
     val selfHosted = bootstrapPrefs.hasSelfHostConfig
-    val serverUrl = envServerUrl
-        ?: bootstrapPrefs.selfHostServerUrl.takeIf { selfHosted }
-        ?: "https://wb.blake7.eu.org"
+    // Env override wins for the whole triple (no mixing with stale
+    // self-host project/public values from a previous server).
+    val prodServerConfig = when {
+        envServerUrl != null -> ApiServerConfig(
+            serverUrl = envServerUrl,
+            projectId = "standalone",
+            publicServerUrl = envServerUrl,
+        )
+        selfHosted -> ApiServerConfig(
+            serverUrl = bootstrapPrefs.selfHostServerUrl,
+            projectId = bootstrapPrefs.selfHostProjectId,
+            publicServerUrl = bootstrapPrefs.selfHostPublicUrl,
+        )
+        else -> ApiServerConfig(
+            serverUrl = "https://wb.blake7.eu.org",
+            projectId = "standalone",
+            publicServerUrl = "https://wb.blake7.eu.org",
+        )
+    }
     val buildConfig = AppBuildConfig(
-        prodServerConfig = ApiServerConfig(
-            serverUrl = serverUrl,
-            projectId = bootstrapPrefs.selfHostProjectId.takeIf { selfHosted } ?: "standalone",
-            publicServerUrl = bootstrapPrefs.selfHostPublicUrl.takeIf { selfHosted } ?: serverUrl,
-        ),
+        prodServerConfig = prodServerConfig,
         devServerConfig = null,
         billingRCApiKey = null,
         iOSTeamId = "",
         iOSAppGroup = "",
         appPackageName = "app.paralino.desktop",
         appHost = AppHost.MAIN_APP,
-        isDevMode = true,
+        isDevMode = false,
         hasPreviewFeatures = true,
-        logToConsole = true,
+        logToConsole = System.getenv("PARALINO_DEBUG") != null,
         logErrorsToRemote = false,
         hasGoogleMaps = false,
         hasNotificationSocketService = false,

@@ -45,6 +45,15 @@ class RemoteModule: IRemoteModule {
         return UserDefaults(suiteName: "group.\(bundleId)") ?? .standard
     }
 
+    /// Stored-session Cookie header for [url], or nil when there is none.
+    /// Used by the realtime WebSocket handshake (parity with the cookie
+    /// jar on Android/Desktop transports).
+    func cookieHeader(for url: URL) -> String? {
+        let cookies = loadCookies(for: url)
+        guard !cookies.isEmpty else { return nil }
+        return cookies.map { "\($0.name)=\($0.value)" }.joined(separator: "; ")
+    }
+
     private func loadCookies(for url: URL) -> [HTTPCookie] {
         guard let host = url.host,
               let raw = cookieDefaults.string(forKey: host), !raw.isEmpty else {
@@ -64,10 +73,23 @@ class RemoteModule: IRemoteModule {
 
     private func saveCookies(from response: HTTPURLResponse, for url: URL) {
         guard let host = url.host else { return }
-        let cookies = HTTPCookie.cookies(
-            withResponseHeaderFields: response.allHeaderFields as [AnyHashable: Any],
-            for: url
-        )
+        // Multiple Set-Cookie headers arrive as an [String] array in
+        // allHeaderFields; stringifying the whole dictionary mangles them
+        // ("(\"a=1\", \"b=2\")") so parse each cookie string separately.
+        var cookies: [HTTPCookie] = []
+        if let values = response.allHeaderFields["Set-Cookie"] as? [String] {
+            for single in values {
+                cookies += HTTPCookie.cookies(
+                    withResponseHeaderFields: ["Set-Cookie": single],
+                    for: url
+                )
+            }
+        } else if let single = response.value(forHTTPHeaderField: "Set-Cookie") {
+            cookies = HTTPCookie.cookies(
+                withResponseHeaderFields: ["Set-Cookie": single],
+                for: url
+            )
+        }
         guard !cookies.isEmpty else { return }
         var stored: [String: String] = [:]
         if let raw = cookieDefaults.string(forKey: host) {
@@ -100,7 +122,12 @@ class RemoteModule: IRemoteModule {
         body: [String: Any]? = nil,
         query: [(String, String)] = []
     ) async throws -> [String: Any] {
-        var components = URLComponents(string: baseUrl + path)!
+        guard var components = URLComponents(string: baseUrl) else {
+            throw HttpStatusError(code: 0, type: nil, response: "Invalid URL")
+        }
+        // path setter percent-encodes illegal characters (ids with spaces
+        // etc.) instead of trapping on a force-unwrapped URLComponents.
+        components.path = components.path + path
         if !query.isEmpty {
             components.queryItems = query.map { URLQueryItem(name: $0.0, value: $0.1) }
         }
@@ -121,6 +148,11 @@ class RemoteModule: IRemoteModule {
         if let body {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        } else if ["POST", "PUT", "PATCH"].contains(method) {
+            // Parity with Android/Desktop: body-less writes still send {}
+            // with a JSON content type (e.g. PUT /account/sessions/current).
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = Data("{}".utf8)
         }
 
         let (data, response) = try await URLSession.shared.data(for: request)
@@ -196,7 +228,7 @@ class RemoteModule: IRemoteModule {
         case let error as HttpStatusError: return BaseRemoteException.companion.fromCode(
             code: KotlinInt(int: Int32(error.code)),
             message: "HTTP \(error.code): \(error.response)",
-            cause: nil,
+            cause: KotlinException(message: error.response),
             type: error.type ?? (userApi ? "general_unauthorized_scope" : nil)
         )
         case let error as URLError where error.code == .timedOut:
@@ -205,6 +237,8 @@ class RemoteModule: IRemoteModule {
             return RemoteConnectionException(message: error.localizedDescription, code: nil, cause: nil)
         default: return KotlinException(message: String(describing: error))
     }
+}
+
 }
 
 extension Error {

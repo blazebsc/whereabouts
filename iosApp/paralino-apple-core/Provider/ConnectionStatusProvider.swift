@@ -27,7 +27,9 @@ class ConnectionStatusProvider: IConnectionStatusProvider, @unchecked Sendable {
         
         monitor?.pathUpdateHandler = { [weak self] update in
             self?.connectionActive = update.status == .satisfied ? true : false
-            self?.mobileNetwork = update.isExpensive ? true : false
+            // Cellular ≠ expensive: metered Wi-Fi/hotspots are expensive
+            // but Wi-Fi. (Parity with Android's transport-based typing.)
+            self?.mobileNetwork = update.usesInterfaceType(.cellular)
             self?.wifiNetwork = update.usesInterfaceType(.wifi)
             Task { [weak self] in
                 _ = try? await self?.doInitAndGetStatus(forceCheck: false)

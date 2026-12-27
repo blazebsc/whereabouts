@@ -8,7 +8,6 @@
 import Foundation
 import shared
 import os
-import Sentry
 
 let Logr = shared.Logr.shared
 
@@ -48,6 +47,3 @@ class DebbugLogr: SystemLogr {
     }
 }
 
-enum KotlinError: Swift.Error, Decodable {
-    case generic(message: String, stackTrace: String)
-}

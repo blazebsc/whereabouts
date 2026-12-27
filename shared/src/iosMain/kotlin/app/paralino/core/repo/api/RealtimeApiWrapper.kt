@@ -17,12 +17,19 @@ class RealtimeApiWrapperIOS(
         channels: List<String>
     ): Flow<RealtimeResponse<Map<String, Any>>> {
         return callbackFlow {
-            val action = if (connectionStatus.initAndGetStatus(forceCheck = true).isOnline) {
-                api.subscribeToChannels(
-                    channels = channels,
-                    onResult = { trySend(it) }
-                ).getOrThrow()
-            } else {
+            // Parity with Android/Desktop: a failed subscribe stays silent
+            // (periodic sync covers freshness) instead of terminating the
+            // flow with an exception.
+            val action = try {
+                if (connectionStatus.initAndGetStatus(forceCheck = true).isOnline) {
+                    api.subscribeToChannels(
+                        channels = channels,
+                        onResult = { trySend(it) }
+                    ).getOrThrow()
+                } else {
+                    RealtimeSubscriptionCallbackIOS()
+                }
+            } catch (e: Exception) {
                 RealtimeSubscriptionCallbackIOS()
             }
 

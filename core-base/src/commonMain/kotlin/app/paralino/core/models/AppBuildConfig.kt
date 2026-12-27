@@ -32,7 +32,7 @@ data class ApiServerConfig(
     val projectId: String,
     val publicServerUrl: String
 ) {
-    val endpoint = "$serverUrl/v1"
+    val endpoint = serverUrl.trimEnd('/').removeSuffix("/v1").trimEnd('/') + "/v1"
     val isValid = serverUrl.isNotBlank() && projectId.isNotBlank() && publicServerUrl.isNotBlank()
 }
 

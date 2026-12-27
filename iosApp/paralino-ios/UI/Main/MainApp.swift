@@ -5,7 +5,6 @@
 //  Created by Zelimir on 23.03.23.
 //
 
-import Sentry
 import StoreKit
 import SwiftUI
 import paralino_apple_core
@@ -23,21 +22,14 @@ struct MainApp: App {
     
     init() {
         AppDelegate.sharedInstance = appDelegate
-        
-        SentrySDK.start { options in
-            options.dsn = Bundle.main.object(forInfoDictionaryKey: "glitchTipDSNiOS") as? String
-            options.enableUserInteractionTracing = false
-            options.attachScreenshot = false
-            options.attachViewHierarchy = false
-            options.enableAppHangTracking = false
-            options.debug = false
-        }
     }
     
     var body: some Scene {
         WindowGroup {
             ZStack {
-                if isOrWasActive {
+                if isOrWasActive && appState.needsServerSetup {
+                    ServerSetupScreen()
+                } else if isOrWasActive {
                     switch appState.accountState {
                     case .notInitialized:
                         VStack {
@@ -144,8 +136,16 @@ struct AppReadyScreen: View {
             VerifyEmailScreen()
         } else if userState is AppAccountState.NO_PROFILE {
             ProfileSetupScreen()
-        } else if userState is AppAccountState.NO_USER {
-            WelcomeScreen()
+        } else if userState is AppAccountState.KEY_EXPIRED {
+            PasswordConfirmationScreen()
+        } else if let noUser = userState as? AppAccountState.NO_USER {
+            // Mirrors Android/Desktop: a recoverable guest account starts
+            // at Login instead of Welcome.
+            if noUser.canRecoverGuest {
+                LoginScreen(appState: LoginScreen.createState(screenUiType: .login))
+            } else {
+                WelcomeScreen()
+            }
         } else if userState is AppAccountState.NO_USER_DATA || userState is AppAccountState.DATA_REFRESH {
             VStack {
                 ProgressView()

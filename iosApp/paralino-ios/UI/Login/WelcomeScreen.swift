@@ -34,7 +34,10 @@ struct WelcomeScreen: View {
                 case .onboarding: WelcomeOnboardingScreen(
                     isDemoMode: false,
                     onFinish: {
-                        mainAppState.appStartGraph.append(.signup)
+                        // Mirrors Android popUpTo WelcomeOnboarding inclusive:
+                        // replace the onboarding route instead of stacking
+                        // signup on top of it (back would return to onboarding).
+                        mainAppState.appStartGraph = [.signup]
                     }
                 )
                 case .login:

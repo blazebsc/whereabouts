@@ -46,6 +46,7 @@ class AppAccountStateMonitor constructor(
     private val manualTrigger = MutableStateFlow("")
     private var oldUserState: Resource<AppAccountState> = Resource.NotInitialized
     private var everHadUser = false
+    private var noUserDataRefreshRetried = false
 
     val userState: Flow<Resource<AppAccountState>> =
         combine(
@@ -148,10 +149,28 @@ class AppAccountStateMonitor constructor(
                     delay(500)
                 }
 
+                if (it.data !is AppAccountState.NO_USER_DATA) {
+                    noUserDataRefreshRetried = false
+                }
                 if ((wasUserNull && it.data is AppAccountState.USER_READY) || it.data is AppAccountState.NO_USER_DATA) {
                     logg.tag("account_state").v("${it.data} - User data needs refresh")
                     emit(Resource.Ready(AppAccountState.DATA_REFRESH))
                     refreshEverything.refreshEverything(forceGroupRefresh = true)
+                    // A failed refresh (e.g. 401 -> local logout clears the
+                    // token) changes prefs but none of the combined flows,
+                    // so nothing re-evaluates and the UI spins forever on
+                    // NO_USER_DATA. The logout that clears the token runs
+                    // async (session-expiry handler), so give it a moment
+                    // to land, then re-check once. The flag prevents a loop
+                    // when the token is still valid (e.g. offline).
+                    if (it.data is AppAccountState.NO_USER_DATA && !noUserDataRefreshRetried) {
+                        noUserDataRefreshRetried = true
+                        for (attempt in 0 until 20) {
+                            if (!appPrefs.isTokenValid) break
+                            delay(250)
+                        }
+                        triggerStateCheck()
+                    }
                 } else if (it.data is AppAccountState.USER_READY) {
                     if (appPrefs.didEverFullyRefreshData) {
                         logg.tag("account_state")

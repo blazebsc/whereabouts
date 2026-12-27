@@ -29,17 +29,34 @@ class RealtimeApi: IRealtimeApiIOS {
             let wsBase = module.baseUrl
                 .replacingOccurrences(of: "https://", with: "wss://")
                 .replacingOccurrences(of: "http://", with: "ws://")
+            let channelAllowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.~")
             let channelQuery = channels
-                .map { "&channels[]=\($0.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? $0)" }
+                .map { "&channels[]=\($0.addingPercentEncoding(withAllowedCharacters: channelAllowed) ?? $0)" }
                 .joined()
             guard let url = URL(string: "\(wsBase)/realtime?project=\(module.appConfig.projectId)\(channelQuery)") else {
                 return RealtimeSubscriptionCallbackIOS {}
             }
 
             var request = URLRequest(url: url)
+            // Parity with Android/Desktop: the handshake carries the stored
+            // session cookie (their transports use the shared cookie jar).
+            if let cookie = module.cookieHeader(for: url) {
+                request.setValue(cookie, forHTTPHeaderField: "Cookie")
+            }
 
             let task = URLSession.shared.webSocketTask(with: request)
             task.resume()
+
+            // Parity with Android onOpen: send the subscribe frame.
+            Task {
+                let rows: [[String: Any]] = channels.map { channel in
+                    ["subscriptionId": "", "channels": [channel], "queries": [String]()]
+                }
+                if let data = try? JSONSerialization.data(withJSONObject: ["type": "subscribe", "data": rows]),
+                   let text = String(data: data, encoding: .utf8) {
+                    try? await task.send(.string(text))
+                }
+            }
 
             let receiveLoop = Task {
                 while !Task.isCancelled {

@@ -1,5 +1,7 @@
 package app.paralino.core.ui.history
 
+import kotlin.math.roundToInt
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
@@ -166,8 +168,9 @@ fun LocationHistoryDetailCard(
                         )
                     }
                     trips.forEachIndexed { index, trip ->
+                        val tripTenthKm = (trip.distanceKm * 10).roundToInt()
                         Text(
-                            text = "Trip ${index + 1}: ${trip.durationMin} min · ${String.format(java.util.Locale.US, "%.1f", trip.distanceKm)} km · max ${trip.maxSpeedKmh} km/h",
+                            text = "Trip ${index + 1}: ${trip.durationMin} min · ${tripTenthKm / 10}.${tripTenthKm % 10} km · max ${trip.maxSpeedKmh} km/h",
                             style = MaterialTheme.typography.overline,
                             color = MaterialTheme.colors.onSurface.copy(alpha = 0.85f),
                             modifier = Modifier

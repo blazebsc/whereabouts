@@ -33,6 +33,11 @@ class MainAppObject: ObservableObject {
     }
     
     @Published private(set) var accountState: ResourceSwift<AppAccountState> = .notInitialized
+
+    // Fork first-launch server setup gate (mirrors Android RootApp):
+    // evaluated once at init, after Koin/AppPrefs are ready; ServerSetup
+    // exits the process on save, so no live update is needed here.
+    @Published private(set) var needsServerSetup: Bool = false
     @Published var sessionExpiredDialog: AlertDialogData? = nil
     @Published var appUpdateDialog: AlertDialogData? = nil
     
@@ -44,6 +49,7 @@ class MainAppObject: ObservableObject {
     
     init() {
         vm = KoinIOS.ViewModels.shared.mainVM
+        needsServerSetup = !AppPrefs.Companion.shared.instance.hasSelfHostConfig
         vm.observe(flow: vm.uiState) { [weak self] state in
             if let uiState = state as? MainActivityState {
                 self?.uiState = uiState
@@ -61,6 +67,13 @@ class MainAppObject: ObservableObject {
                 self?.userReadyGraph.append(.home(.memberInvite(groupId: nil, code: actualDeeplink.paralinoID, isOnboarding: false)))
                 self?.vm.setDeeplink(deeplinkType: nil)
             }
+        } else if accountState.data is AppAccountState.USER_READY,
+                  deeplink is DeeplinkType.PushNotificationServiceScreen {
+            // Mirrors Android: push-service deeplinks land on the socket
+            // settings; iOS gates that row off, so App Settings is the
+            // closest destination. Clear so it doesn't re-fire per emission.
+            userReadyGraph.append(.settings(.appSettings))
+            vm.setDeeplink(deeplinkType: nil)
         } else if accountState.data is AppAccountState.NO_USER,
                   let actualDeeplink = deeplink as? DeeplinkType.PasswordReset {
             deeplinkTask?.cancel()

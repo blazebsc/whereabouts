@@ -15,11 +15,8 @@ class UserApi: IUserApiIOS {
     }
 
     func changePassword(newPassword: String, oldPassword: String?) async throws -> Payload<UserMeRaw> {
-        return await remoteModule.executeUserApi { module in
-            var body: [String: Any] = ["password": newPassword]
-            if let oldPassword {
-                body["oldPassword"] = oldPassword
-            }
+        return await remoteModule.execute { module in
+            var body: [String: Any] = ["password": newPassword, "oldPassword": oldPassword ?? NSNull()]
             return try await module.requestJson(
                 method: "PATCH",
                 path: "/account/password",
@@ -29,7 +26,7 @@ class UserApi: IUserApiIOS {
     }
 
     func confirmEmail(userId: String, secret: String) async throws -> Payload<KotlinUnit> {
-        await remoteModule.executeUserApi { module in
+        await remoteModule.execute { module in
             _ = try await module.requestJson(
                 method: "PUT",
                 path: "/account/verification",
@@ -40,14 +37,14 @@ class UserApi: IUserApiIOS {
     }
 
     func deleteAccount() async throws -> Payload<KotlinUnit> {
-        await remoteModule.executeUserApi { module in
+        await remoteModule.execute { module in
             _ = try await module.requestJson(method: "DELETE", path: "/user")
             return KotlinUnit()
         }
     }
 
     func getAllSessions() async throws -> Payload<NSArray> {
-        return await remoteModule.executeUserApi { module in
+        return await remoteModule.execute { module in
             let response = try await module.requestJson(method: "GET", path: "/account/sessions")
             let sessions = (response["sessions"] as? [[String: Any]]) ?? []
             return NSArray(array: sessions.map { $0.parseSession() })
@@ -55,13 +52,13 @@ class UserApi: IUserApiIOS {
     }
 
     func getCurrentSession() async throws -> Payload<UserSession> {
-        return await remoteModule.executeUserApi { module in
+        return await remoteModule.execute { module in
             try await module.requestJson(method: "GET", path: "/account/sessions/current").parseSession()
         }
     }
 
     func renewCurrentSession() async throws -> Payload<UserSession> {
-        return await remoteModule.executeUserApi { module in
+        return await remoteModule.execute { module in
             try await module.requestJson(method: "PUT", path: "/account/sessions/current").parseSession()
         }
     }
@@ -73,7 +70,7 @@ class UserApi: IUserApiIOS {
     }
 
     func doInitEmailVerification() async throws -> Payload<KotlinUnit> {
-        return await remoteModule.executeUserApi { module in
+        return await remoteModule.execute { module in
             _ = try await module.requestJson(
                 method: "POST",
                 path: "/account/verification",
@@ -84,7 +81,7 @@ class UserApi: IUserApiIOS {
     }
 
     func doInitResetPassword(email: String) async throws -> Payload<KotlinUnit> {
-        return await remoteModule.executeUserApi { module in
+        return await remoteModule.execute { module in
             _ = try await module.requestJson(
                 method: "POST",
                 path: "/account/recovery",
@@ -95,7 +92,7 @@ class UserApi: IUserApiIOS {
     }
 
     func login(email: String, password: String) async throws -> Payload<UserSession> {
-        return await remoteModule.executeUserApi { module in
+        return await remoteModule.execute { module in
             try await module.requestJson(
                 method: "POST",
                 path: "/account/sessions/email",
@@ -105,7 +102,7 @@ class UserApi: IUserApiIOS {
     }
 
     func resetPassword(userId: String, secret: String, password: String) async throws -> Payload<KotlinUnit> {
-        await remoteModule.executeUserApi { module in
+        await remoteModule.execute { module in
             _ = try await module.requestJson(
                 method: "PUT",
                 path: "/account/recovery",
@@ -116,15 +113,13 @@ class UserApi: IUserApiIOS {
     }
 
     func signUp(userName: String?, email: String, password: String) async throws -> Payload<UserMeRaw> {
-        return await remoteModule.executeUserApi { module in
+        return await remoteModule.execute { module in
             var body: [String: Any] = [
                 "userId": module.appConfig.resourceIds.uniqueIdPlaceholder,
                 "email": email,
                 "password": password
             ]
-            if let userName {
-                body["name"] = userName
-            }
+            body["name"] = userName ?? NSNull()
             return try await module.requestJson(
                 method: "POST",
                 path: "/account",
@@ -134,7 +129,7 @@ class UserApi: IUserApiIOS {
     }
 
     func updateEmail(email: String, password: String) async throws -> Payload<UserMeRaw> {
-        return await remoteModule.executeUserApi { module in
+        return await remoteModule.execute { module in
             try await module.requestJson(
                 method: "PATCH",
                 path: "/user/email",
@@ -146,7 +141,7 @@ class UserApi: IUserApiIOS {
     func updateUserData(data: [String : Any]) async throws -> Payload<UserMeRaw> {
         // Prefs come from Kotlin and are not mutated after this call.
         nonisolated(unsafe) let prefs = data
-        return await remoteModule.executeUserApi { module in
+        return await remoteModule.execute { module in
             try await module.requestJson(
                 method: "PATCH",
                 path: "/account/prefs",
@@ -156,14 +151,14 @@ class UserApi: IUserApiIOS {
     }
 
     func logoutCurrentSession() async throws -> Payload<KotlinUnit> {
-        await remoteModule.executeUserApi { module in
+        await remoteModule.execute { module in
             _ = try await module.requestJson(method: "DELETE", path: "/account/sessions/current")
             return KotlinUnit()
         }
     }
 
     func logoutSession(sessionId: String) async throws -> Payload<KotlinUnit> {
-        await remoteModule.executeUserApi { module in
+        await remoteModule.execute { module in
             _ = try await module.requestJson(method: "DELETE", path: "/account/sessions/\(sessionId)")
             return KotlinUnit()
         }

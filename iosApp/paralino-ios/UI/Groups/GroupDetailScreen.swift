@@ -34,6 +34,13 @@ struct GroupDetailScreen: View {
                         path.append(.home(HomeGraph.memberInvite(groupId: appState.vm.groupId, code: nil, isOnboarding: false)))
                     },
                     openMap: {
+                        // MapHomeScreen re-applies DefaultGroupOrSpace(nil) on
+                        // appear, which resolves to the persisted selection —
+                        // persist this group first (mirrors Android passing
+                        // MainMap(groupId)).
+                        let prefs = AppPrefs.Companion.shared.instance
+                        prefs.selectedGroupId = appState.vm.groupId
+                        prefs.isPersonalSpaceSelected = false
                         path.removeAll()
                         path.append(.home(.map))
                     },
