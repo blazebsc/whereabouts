@@ -43,7 +43,7 @@ struct MapMarker: View {
     @ObservedObject var markerItem: MapAnnotatedItem
     
     // make every pin size slightly larger on iOS
-    private var pinSize: Double { CGFloat(markerItem.data.getPinSize()) * 1.2 }
+    private var pinSize: Double { CGFloat(markerItem.data.getPinSizeForZoom(zoom: markerItem.zoom)) * 1.2 }
     
     var body: some View {
         let vii = ZStack(alignment: .top) {
@@ -88,13 +88,62 @@ struct MapMarker: View {
             }
         }
         
+        let tone = markerItem.data.speedTone
+        let speedText = markerItem.data.speedText ?? ""
+        let hasBubble = tone != nil && !speedText.isEmpty
+        let bigBubble = markerItem.data.focused && (pinSize / 1.2) >= 90
+        let bubbleHeight: CGFloat = bigBubble ? 30 : 20
+        let withBubble = vii.overlay(alignment: .topLeading) {
+            if hasBubble, let tone = tone {
+                SpeedBubble(tone: tone, text: speedText, big: bigBubble)
+                    .offset(
+                        x: CGFloat(pinSize) * (markerItem.data.markerStyle == MapMarkerStyle.pin ? 0.885 : 0.93) + 4,
+                        y: CGFloat(pinSize) * 0.5 - bubbleHeight - (bigBubble ? 6 : 2)
+                    )
+            }
+        }
+
         if markerItem.data.active {
-            vii
+            withBubble
         } else {
-            vii
+            withBubble
                 .colorMultiply(.yellow)
                 .saturation(0.2)
         }
+    }
+}
+
+// D-style speed bubble (color + emoji by speed band), drawn next to the avatar
+private struct SpeedBubble: View {
+    let tone: MapSpeedTone
+    let text: String
+    let big: Bool
+
+    var body: some View {
+        let background: Color = {
+            if tone == MapSpeedTone.walk { return Color(red: 0.23, green: 0.51, blue: 0.96) }
+            if tone == MapSpeedTone.bike { return Color(red: 0.06, green: 0.64, blue: 0.50) }
+            if tone == MapSpeedTone.drive { return Color(red: 0.96, green: 0.62, blue: 0.04) }
+            return Color(red: 0.94, green: 0.27, blue: 0.27)
+        }()
+        let emoji: String = {
+            if tone == MapSpeedTone.walk { return "🚶" }
+            if tone == MapSpeedTone.bike { return "🚴" }
+            if tone == MapSpeedTone.drive { return "🚗" }
+            return "🏎"
+        }()
+
+        HStack(spacing: big ? 3 : 2) {
+            Text(emoji).font(.system(size: big ? 15 : 11))
+            Text(text)
+                .font(.system(size: big ? 14 : 10, weight: .semibold))
+                .foregroundColor(.white)
+                .lineLimit(1)
+        }
+        .padding(.horizontal, big ? 9 : 6)
+        .frame(height: big ? 30 : 20)
+        .background(background)
+        .clipShape(Capsule())
     }
 }
 
@@ -117,6 +166,8 @@ class MapAnnotatedItem: MKPointAnnotation, ObservableObject, Identifiable {
     }
     
     @Published dynamic var radius: Double
+    // current map zoom (0.5 buckets); focused avatar shrinks as the map zooms in
+    @Published var zoom: Double = 14.0
     
     init(marker: MapPinData) {
         data = marker
@@ -152,7 +203,9 @@ struct MapPin_Previews: PreviewProvider {
         title: "Marker",
         timeInfo: "",
         accuracy: 0,
-        shouldShowApproximateCircle: false
+        shouldShowApproximateCircle: false,
+        speedMps: nil,
+        speedText: nil
     )
     static var previews: some View {
         MapMarker(markerItem: MapAnnotatedItem(marker: data))

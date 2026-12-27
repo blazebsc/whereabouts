@@ -33,11 +33,13 @@ import org.maplibre.compose.interaction.ClickResult
 import org.maplibre.compose.layers.FillLayer
 import org.maplibre.compose.layers.LineLayer
 import org.maplibre.compose.layers.SymbolLayer
+import org.maplibre.compose.map.LocalMapState
 import org.maplibre.compose.sources.GeoJsonData
 import org.maplibre.compose.sources.VectorSource
 import org.maplibre.compose.sources.rememberGeoJsonSource
 import org.maplibre.spatialk.geojson.Polygon
 import org.maplibre.spatialk.geojson.Position
+import kotlin.math.floor
 
 
 @Composable
@@ -48,10 +50,13 @@ fun MapLibreMarkerComposable(
     zIndex: Float,
     onClick: (MapPinData) -> Unit
 ) {
+    // focused avatar shrinks with zoom (quantized to 0.5 so bitmaps are only rebuilt on bucket change)
+    val cameraZoom = LocalMapState.current?.cameraPosition?.zoom ?: 14.0
+    val zoomBucket = floor(cameraZoom * 2.0) / 2.0
     SymbolLayer(
         id = "map-marker-${state.markerId}",
         source = source,
-        iconImage = image(mapMarkerIcon(state)),
+        iconImage = image(mapMarkerIcon(state, zoomBucket)),
         iconAllowOverlap = const(true),
         textAllowOverlap = const(true),
         iconIgnorePlacement = const(true),
@@ -185,16 +190,20 @@ fun MapLibreMapCircle(
 @Composable
 private fun mapMarkerIcon(
     state: MapPinData,
+    zoom: Double = 14.0,
 ): ImageBitmap {
     val keys = listOfNotNull(
         state.active,
         state.focused,
         state.image,
-        state.markerStyle
+        state.markerStyle,
+        state.speedTone,
+        state.speedText,
+        zoom
     ).toTypedArray()
 
     return rememberComposeImageBitmap(*keys) {
-        MapMarkerContent(state = state)
+        MapMarkerContent(state = state, zoom = zoom)
     }
 }
 

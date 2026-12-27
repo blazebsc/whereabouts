@@ -7,6 +7,12 @@ import app.paralino.core.models.data
 import app.paralino.core.models.location.LocationHistoryPointLocationModel
 import app.paralino.core.models.location.LocationHistoryPointState
 import app.paralino.core.models.location.MemberLocation
+import kotlin.math.pow
+import kotlin.math.roundToInt
+
+enum class MapSpeedTone { WALK, BIKE, DRIVE, FAST }
+
+private const val MIN_ZOOMED_FOCUSED_PIN_SIZE = 60
 
 @Stable
 data class MapPinData constructor(
@@ -25,8 +31,25 @@ data class MapPinData constructor(
     val title: String? = null,
     val timeInfo: String? = null,
     val accuracy: Float = 0f,
-    val shouldShowApproximateCircle: Boolean
+    val shouldShowApproximateCircle: Boolean,
+    val speedMps: Float? = null,
+    val speedText: String? = null
 ) {
+    // speed bubble tone next to the avatar while moving (hidden when stationary / stale)
+    val speedTone: MapSpeedTone?
+        get() {
+            if (obsolete || hidden) return null
+            val mps = speedMps ?: return null
+            val kmh = mps * 3.6f
+            if (kmh < 3.6f) return null
+            return when {
+                kmh < 8f -> MapSpeedTone.WALK
+                kmh < 25f -> MapSpeedTone.BIKE
+                kmh < 80f -> MapSpeedTone.DRIVE
+                else -> MapSpeedTone.FAST
+            }
+        }
+
     constructor(
         location: MemberLocation,
         name: String?,
@@ -139,6 +162,14 @@ data class MapPinData constructor(
                 }
             }
         }
+    }
+
+    // focused member avatar shrinks as the map zooms in (min 60dp; z<=14 keeps full size)
+    fun getPinSizeForZoom(zoom: Double): Int {
+        val base = getPinSize()
+        if (!focused || pinType != MapPinType.MEMBER) return base
+        val scale = 2.0.pow((14.0 - zoom) / 4.0).coerceIn(0.5, 1.0)
+        return maxOf(MIN_ZOOMED_FOCUSED_PIN_SIZE, (base * scale).roundToInt())
     }
 
     fun asFocusedMarker(): FocusedMarkerData {
