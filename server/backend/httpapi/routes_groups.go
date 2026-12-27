@@ -13,7 +13,7 @@ import (
 
 // PATCH /group (groupUpdate)
 func (s *Server) handleGroupUpdate(w http.ResponseWriter, r *http.Request) {
-	_, ok := s.requireUser(w, r)
+	user, ok := s.requireUser(w, r)
 	if !ok {
 		return
 	}
@@ -24,8 +24,16 @@ func (s *Server) handleGroupUpdate(w http.ResponseWriter, r *http.Request) {
 		Fail(w, http.StatusBadRequest, "validation_error", "Missing groupId")
 		return
 	}
-	// the client addresses the group by its doc id (JS groupUpdate)
-	doc, err := s.Docs.Update("groups", groupID, map[string]any{
+	existing, found := s.groupDoc(groupID)
+	if !found {
+		Fail(w, http.StatusNotFound, "not_found", "Group not found")
+		return
+	}
+	if str(existing, "ownerUserId") != user.ID {
+		Fail(w, http.StatusForbidden, "forbidden", "Only the group owner can update the group")
+		return
+	}
+	doc, err := s.Docs.Update("groups", str(existing, "$id"), map[string]any{
 		"resourceData": body["groupData"],
 	})
 	if err != nil {
@@ -106,35 +114,19 @@ func (s *Server) handleAccountChangeEmail(w http.ResponseWriter, r *http.Request
 		Fail(w, http.StatusBadRequest, "validation_error", "Missing or invalid email")
 		return
 	}
+	var otherID string
+	if err := s.DB.QueryRow(`SELECT "$id" FROM "users" WHERE "email" = ? AND "$id" != ?`, body.Email, userID).Scan(&otherID); err == nil {
+		Fail(w, http.StatusConflict, "user_already_exists", "Account already exists")
+		return
+	}
 	if _, err := s.DB.Exec(`UPDATE "users" SET "email" = ? WHERE "$id" = ?`, body.Email, userID); err != nil {
 		Fail(w, http.StatusInternalServerError, "general_error", "Failed to update email")
 		return
 	}
+	_, _ = s.DB.Exec(`UPDATE "sessions" SET "email" = ? WHERE "userId" = ?`, body.Email, userID)
 	var name, prefs string
 	_ = s.DB.QueryRow(`SELECT "name", "prefs" FROM "users" WHERE "$id" = ?`, userID).Scan(&name, &prefs)
 	OK(w, userJSON(userID, body.Email, name, prefs))
-}
-
-// PUT /v2/user/devices (updateUserDevice)
-func (s *Server) handleUserDeviceUpdate(w http.ResponseWriter, r *http.Request) {
-	_, ok := s.requireUser(w, r)
-	if !ok {
-		return
-	}
-	var body map[string]any
-	_ = json.NewDecoder(r.Body).Decode(&body)
-	deviceID := str(body, "deviceId")
-	name := str(body, "name")
-	if deviceID == "" || name == "" {
-		Fail(w, http.StatusBadRequest, "validation_error", "Missing deviceId or name")
-		return
-	}
-	_, err := s.Docs.Update("devices", store.ToDocID(deviceID), map[string]any{"name": name})
-	if err != nil {
-		Fail(w, http.StatusInternalServerError, "general_error", "Failed to update device")
-		return
-	}
-	OK(w, map[string]any{})
 }
 
 // POST /user/reset (accountReset.js) — persists next-version keys, removes old

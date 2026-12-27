@@ -33,17 +33,27 @@ var globalLoginGuard = newLoginGuard()
 func authGuard() *loginGuard { return globalLoginGuard }
 
 func clientIP(r *http.Request) string {
-	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = r.RemoteAddr
+	}
+	// X-Forwarded-For is only trustworthy from a local/reverse-proxy peer;
+	// otherwise a client could spoof it to dodge the per-IP rate limits.
+	if xff := r.Header.Get("X-Forwarded-For"); xff != "" && isLocalPeer(host) {
 		if i := strings.Index(xff, ","); i > 0 {
 			return strings.TrimSpace(xff[:i])
 		}
 		return strings.TrimSpace(xff)
 	}
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		return r.RemoteAddr
-	}
 	return host
+}
+
+func isLocalPeer(host string) bool {
+	ip := net.ParseIP(host)
+	if ip == nil {
+		return false
+	}
+	return ip.IsLoopback() || ip.IsPrivate()
 }
 
 // allow reports whether another attempt is permitted for key within

@@ -34,12 +34,30 @@ func parseTableQueries(r *http.Request) (queries []store.Query, cursor string) {
 	return queries, cursor
 }
 
+// tablesdbTables is the allowlist of tables the app's DocumentsApi may touch
+// over the TablesDB REST subset. Without it any authenticated user could list
+// internal tables (users with password hashes, sessions with live tokens,
+// server_config with secrets) through this generic endpoint.
+var tablesdbTables = map[string]bool{
+	"groups": true, "group_members": true, "group_settings": true,
+	"locations": true, "personal_locations": true, "location_focus": true,
+	"places": true, "places_settings": true, "privacy_zones": true,
+	"group_keys": true, "group_member_keys": true, "group_device_keys": true,
+	"personal_ids": true, "personal_id_keys": true, "personal_group_keys": true,
+	"user_keys": true, "devices": true, "push_notifications": true,
+	"blocked": true, "plans": true,
+}
+
 func (s *Server) handleRowsList(w http.ResponseWriter, r *http.Request) {
 	user, ok := s.requireUser(w, r)
 	if !ok {
 		return
 	}
 	table := r.PathValue("table")
+	if !tablesdbTables[table] {
+		Fail(w, http.StatusNotFound, "not_found", "Table not found")
+		return
+	}
 	queries, cursor := parseTableQueries(r)
 	docs, err := s.Docs.List(table, queries)
 	if err != nil {
@@ -61,10 +79,15 @@ func (s *Server) handleRowsList(w http.ResponseWriter, r *http.Request) {
 // ciphertext locations). Group-scoped rows are visible to the group owner and
 // its members; owned rows to their owner; the plans catalog is public.
 func (s *Server) visibleRows(table, userID string, docs []map[string]any) []map[string]any {
+	if !tablesdbTables[table] {
+		return nil
+	}
 	if table == "plans" || table == "app_config" {
 		return docs // public catalogs
 	}
-	myGroups := map[string]bool{}
+	// the caller's own id is the group id of personal-space rows (personal
+	// places are stored with groupId = userId)
+	myGroups := map[string]bool{userID: userID != ""}
 	if members, err := s.Docs.List("group_members", []store.Query{
 		{Method: "equal", Attribute: "ownerUserId", Values: []any{userID}},
 		{Method: "limit", Values: []any{500}},
@@ -116,17 +139,13 @@ func (s *Server) visibleRows(table, userID string, docs []map[string]any) []map[
 			}
 		default:
 			// owned tables (personal_*, devices, user_keys, blocked,
-			// push_notifications, privacy_zones, ...) — fall back to the
-			// owner column when present, otherwise no extra filter
+			// privacy_zones, location_focus, ...): owner column, else
+			// group column; rows matching neither are never visible
 			if owner != "" {
 				if owner == userID {
 					out = append(out, d)
 				}
-			} else if groupID != "" {
-				if myGroups[groupID] {
-					out = append(out, d)
-				}
-			} else {
+			} else if groupID != "" && myGroups[groupID] {
 				out = append(out, d)
 			}
 		}
@@ -175,15 +194,21 @@ func (s *Server) canWriteRow(table, userID string, doc map[string]any) bool {
 // ownerUserId was stamped) the caller is a member of its group — for
 // personal rows, device registration alone suffices.
 func (s *Server) ownsLocationRow(table, userID string, doc map[string]any) bool {
-	deviceID := str(doc, "deviceId")
-	if deviceID == "" || !s.hasRegisteredDevice(userID, deviceID) {
+	if doc == nil || userID == "" {
 		return false
 	}
 	if owner := str(doc, "ownerUserId"); owner != "" {
 		return owner == userID
 	}
+	// legacy rows created before ownerUserId was stamped: fall back to the
+	// registered device + group membership (personal_locations rows have no
+	// deviceId column, so ownership can't be proven for those)
 	if table == "personal_locations" {
-		return true
+		return false
+	}
+	deviceID := str(doc, "deviceId")
+	if deviceID == "" || !s.hasRegisteredDevice(userID, deviceID) {
+		return false
 	}
 	groupID := str(doc, "groupId")
 	return groupID != "" && s.isGroupMember(groupID, userID)
@@ -199,18 +224,6 @@ func (s *Server) hasRegisteredDevice(userID, deviceID string) bool {
 		{Method: "limit", Values: []any{1}},
 	})
 	return err == nil && len(devs) == 1
-}
-
-func (s *Server) isGroupMember(groupID, userID string) bool {
-	if groupID == "" || userID == "" {
-		return false
-	}
-	members, err := s.Docs.List("group_members", []store.Query{
-		{Method: "equal", Attribute: "groupId", Values: []any{groupID}},
-		{Method: "equal", Attribute: "ownerUserId", Values: []any{userID}},
-		{Method: "limit", Values: []any{1}},
-	})
-	return err == nil && len(members) == 1
 }
 
 func applyCursorDocs(docs []map[string]any, cursor string) []map[string]any {
@@ -230,8 +243,13 @@ func (s *Server) handleRowsGet(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	doc, err := s.Docs.Get(r.PathValue("table"), r.PathValue("rowId"))
-	if err != nil || !s.canAccessRow(r.PathValue("table"), user.ID, doc) {
+	table := r.PathValue("table")
+	if !tablesdbTables[table] {
+		Fail(w, http.StatusNotFound, "not_found", "Row not found")
+		return
+	}
+	doc, err := s.Docs.Get(table, r.PathValue("rowId"))
+	if err != nil || !s.canAccessRow(table, user.ID, doc) {
 		Fail(w, http.StatusNotFound, "not_found", "Row not found")
 		return
 	}
@@ -251,6 +269,10 @@ func (s *Server) handleRowsUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	table, rowID := r.PathValue("table"), r.PathValue("rowId")
+	if !tablesdbTables[table] {
+		Fail(w, http.StatusNotFound, "not_found", "Row not found")
+		return
+	}
 	if doc, err := s.Docs.Get(table, rowID); err != nil || !s.canWriteRow(table, user.ID, doc) {
 		Fail(w, http.StatusNotFound, "not_found", "Row not found")
 		return
@@ -269,6 +291,10 @@ func (s *Server) handleRowsDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	table, rowID := r.PathValue("table"), r.PathValue("rowId")
+	if !tablesdbTables[table] {
+		Fail(w, http.StatusNotFound, "not_found", "Row not found")
+		return
+	}
 	if doc, err := s.Docs.Get(table, rowID); err != nil || !s.canWriteRow(table, user.ID, doc) {
 		Fail(w, http.StatusNotFound, "not_found", "Row not found")
 		return

@@ -95,7 +95,8 @@ func (s *Server) handleMemberCreate(w http.ResponseWriter, r *http.Request) {
 				"memberKeyVersion":  memberKeyVersion,
 				"encryptedGroupKey": kk["encryptedGroupKey"],
 			}
-			_, _ = s.Docs.Create("group_keys", store.ToDocID("k"+trunc(groupID, 10)+trunc(userToAdd, 10)+"v"+itoa(int(kk["version"].(float64)))), kv)
+			keyVersion := int(num(kk, "version"))
+			_, _ = s.Docs.Create("group_keys", store.ToDocID("k"+trunc(groupID, 10)+trunc(userToAdd, 10)+"v"+itoa(keyVersion)), kv)
 		}
 	}
 
@@ -127,7 +128,7 @@ func (s *Server) handleMemberCreate(w http.ResponseWriter, r *http.Request) {
 
 // POST /groups/block (groupBlock) + memberBlock
 func (s *Server) handleMemberUpdate(w http.ResponseWriter, r *http.Request) {
-	_, ok := s.requireUser(w, r)
+	user, ok := s.requireUser(w, r)
 	if !ok {
 		return
 	}
@@ -136,13 +137,21 @@ func (s *Server) handleMemberUpdate(w http.ResponseWriter, r *http.Request) {
 		Fail(w, http.StatusBadRequest, "validation_error", "Invalid JSON")
 		return
 	}
+	// only the member themselves or the group owner may update a member row
+	canUpdate := func(memberID string) bool {
+		doc, err := s.Docs.Get("group_members", memberID)
+		if err != nil {
+			return false
+		}
+		return str(doc, "ownerUserId") == user.ID || s.isGroupOwner(str(doc, "groupId"), user.ID)
+	}
 	// Batch form (MEMBER_UPDATE function): {data: [{memberId, groupKeyVersion, memberData}]}
 	if rawList, isList := body["data"].([]any); isList {
 		updated := 0
 		for _, item := range rawList {
 			entry, _ := item.(map[string]any)
 			mid := str(entry, "memberId")
-			if mid == "" {
+			if mid == "" || !canUpdate(mid) {
 				continue
 			}
 			updates := map[string]any{}
@@ -167,14 +176,15 @@ func (s *Server) handleMemberUpdate(w http.ResponseWriter, r *http.Request) {
 		Fail(w, http.StatusBadRequest, "validation_error", "Missing memberId")
 		return
 	}
-	// only the member or the group owner may update
 	doc, err := s.Docs.Get("group_members", memberID)
 	if err != nil {
 		Fail(w, http.StatusNotFound, "not_found", "Member not found")
 		return
 	}
-	data, _ := doc["resourceData"].(map[string]any)
-	_ = data
+	if !canUpdate(memberID) {
+		Fail(w, http.StatusForbidden, "forbidden", "Only the member or the group owner can update this member")
+		return
+	}
 	updates := map[string]any{}
 	if v, ok := body["resourceData"]; ok {
 		updates["resourceData"] = v

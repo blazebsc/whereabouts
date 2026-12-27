@@ -312,12 +312,26 @@ func (s *Server) handleAccountSessionDeleteByID(w http.ResponseWriter, r *http.R
 		s.handleAccountSessionDelete(w, r)
 		return
 	}
-	prefix := strings.TrimPrefix(sessionID, "sess-")
-	if prefix == "" {
+	if !strings.HasPrefix(sessionID, "sess-") {
 		Fail(w, http.StatusNotFound, "not_found", "Session not found")
 		return
 	}
-	_, _ = s.DB.Exec(`DELETE FROM "sessions" WHERE "userId" = ? AND "token" LIKE ?`, userID, prefix+"%")
+	// match the synthetic id exactly — session ids embed a token prefix that
+	// may contain LIKE wildcards ('_') and must never revoke a sibling
+	rows, err := s.DB.Query(`SELECT "token" FROM "sessions" WHERE "userId" = ?`, userID)
+	if err == nil {
+		var tokens []string
+		for rows.Next() {
+			var token string
+			if rows.Scan(&token) == nil && sessionIDFor(token) == sessionID {
+				tokens = append(tokens, token)
+			}
+		}
+		rows.Close()
+		for _, token := range tokens {
+			_, _ = s.DB.Exec(`DELETE FROM "sessions" WHERE "token" = ?`, token)
+		}
+	}
 	OK(w, map[string]any{})
 }
 
@@ -356,11 +370,25 @@ func (s *Server) handleAccountPassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Password string `json:"password"` // new loginKey
+		Password    string  `json:"password"` // new loginKey
+		OldPassword *string `json:"oldPassword"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Password == "" {
 		Fail(w, http.StatusBadRequest, "validation_error", "Missing password")
 		return
+	}
+	// the client sends the current login key alongside the new one — verify
+	// it so a stolen session cannot silently rotate the credentials
+	if body.OldPassword != nil && *body.OldPassword != "" {
+		var currentHash string
+		if err := s.DB.QueryRow(`SELECT "passwordHash" FROM "users" WHERE "$id" = ?`, userID).Scan(&currentHash); err != nil {
+			Fail(w, http.StatusUnauthorized, "general_unauthorized_scope", "No valid session")
+			return
+		}
+		if !VerifyLoginKey(currentHash, *body.OldPassword) {
+			Fail(w, http.StatusUnauthorized, "invalid_credentials", "Invalid current password")
+			return
+		}
 	}
 	hash := HashLoginKey(body.Password)
 	if _, err := s.DB.Exec(`UPDATE "users" SET "passwordHash" = ?, "passwordUpdate" = ? WHERE "$id" = ?`,

@@ -235,7 +235,7 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 	// the app requires a non-blank serverUrl + projectId to save the config;
 	// echo the request origin like the original function does
 	scheme := "http"
-	if r.TLS != nil {
+	if r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
 		scheme = "https"
 	}
 	cfg := admin.Settings{EmailEnabled: true, BulkLocationAPIThreshold: 3,

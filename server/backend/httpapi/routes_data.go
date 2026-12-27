@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http"
-	"sort"
 	"strconv"
 	"strings"
 
@@ -79,7 +78,11 @@ func (s *Server) handleHistoryUpload(w http.ResponseWriter, r *http.Request) {
 		if e.DateIdentifier == "" || e.HistoryData == "" {
 			continue
 		}
-		docID := store.ToDocID("ph" + body.DeviceID + e.DateIdentifier)
+		// hash scoped to owner+device+date: ToDocID caps at 36 chars, so the
+		// old "ph"+deviceId+date dropped the date entirely (a 43-char
+		// deviceId left no room) and every day overwrote the same row
+		sum := sha256.Sum256([]byte(user.ID + "|" + body.DeviceID + "|" + e.DateIdentifier))
+		docID := "ph" + hex.EncodeToString(sum[:])[:30]
 		if upsert("personal_history", docID, map[string]any{
 			"ownerUserId":       user.ID,
 			"deviceId":          body.DeviceID,
@@ -108,7 +111,15 @@ func (s *Server) handleHistoryUpload(w http.ResponseWriter, r *http.Request) {
 		if g.GroupID == "" || g.LocationID == "" {
 			continue
 		}
-		if _, err := s.Docs.Get("locations", g.LocationID); err != nil {
+		if !s.isGroupMember(g.GroupID, user.ID) {
+			groupResult["errors"] = append(groupResult["errors"].([]any), map[string]any{
+				"groupId": g.GroupID, "key": g.LocationID,
+				"error": map[string]any{"type": "forbidden", "message": "Caller is not a member of this group", "code": 403},
+			})
+			continue
+		}
+		loc, locErr := s.Docs.Get("locations", g.LocationID)
+		if locErr != nil || str(loc, "groupId") != g.GroupID {
 			groupResult["errors"] = append(groupResult["errors"].([]any), map[string]any{
 				"groupId": g.GroupID, "key": g.LocationID,
 				"error": map[string]any{"type": "not_found", "message": "Location not found", "code": 404},
@@ -136,7 +147,11 @@ func (s *Server) handleHistoryUpload(w http.ResponseWriter, r *http.Request) {
 			if k.MemberID == "" || k.HistoryKeyVersion == "" || k.EncryptedHistoryKey == "" {
 				continue
 			}
-			if upsert("group_history_keys", store.NewID(), map[string]any{
+			// deterministic id: retries re-upload the same key instead of
+			// appending duplicate rows on every attempt
+			sum := sha256.Sum256([]byte(g.GroupID + "|" + k.MemberID + "|" + k.HistoryKeyVersion))
+			keyDocID := "ghk" + hex.EncodeToString(sum[:])[:30]
+			if upsert("group_history_keys", keyDocID, map[string]any{
 				"groupId":             g.GroupID,
 				"memberId":            k.MemberID,
 				"memberUserId":        user.ID,
@@ -155,7 +170,8 @@ func (s *Server) handleHistoryUpload(w http.ResponseWriter, r *http.Request) {
 
 // POST /history/group/read
 func (s *Server) handleHistoryReadGroup(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.requireUser(w, r); !ok {
+	user, ok := s.requireUser(w, r)
+	if !ok {
 		return
 	}
 	var body struct {
@@ -164,6 +180,10 @@ func (s *Server) handleHistoryReadGroup(w http.ResponseWriter, r *http.Request) 
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.GroupID == "" || body.DateKeys == nil {
 		Fail(w, http.StatusBadRequest, "validation_error", "Missing groupId or dateKeys")
+		return
+	}
+	if !s.isGroupMember(body.GroupID, user.ID) {
+		Fail(w, http.StatusForbidden, "forbidden", "Caller is not a member of this group")
 		return
 	}
 	vals := make([]any, len(body.DateKeys))
@@ -227,7 +247,8 @@ func (s *Server) handleHistoryReadPersonal(w http.ResponseWriter, r *http.Reques
 
 // PATCH /history/group
 func (s *Server) handleHistoryUpdateGroup(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.requireUser(w, r); !ok {
+	user, ok := s.requireUser(w, r)
+	if !ok {
 		return
 	}
 	var body struct {
@@ -241,6 +262,14 @@ func (s *Server) handleHistoryUpdateGroup(w http.ResponseWriter, r *http.Request
 	updated := 0
 	for _, e := range body.Entries {
 		if e.ID == "" || e.HistoryData == "" {
+			continue
+		}
+		// only the member whose history this is, or the group owner
+		existing, err := s.Docs.Get("group_history", e.ID)
+		if err != nil {
+			continue
+		}
+		if str(existing, "memberUserId") != user.ID && !s.isGroupOwner(str(existing, "groupId"), user.ID) {
 			continue
 		}
 		if _, err := s.Docs.Update("group_history", e.ID, map[string]any{
@@ -255,7 +284,8 @@ func (s *Server) handleHistoryUpdateGroup(w http.ResponseWriter, r *http.Request
 
 // PATCH /history/personal
 func (s *Server) handleHistoryUpdatePersonal(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.requireUser(w, r); !ok {
+	user, ok := s.requireUser(w, r)
+	if !ok {
 		return
 	}
 	var body struct {
@@ -271,6 +301,10 @@ func (s *Server) handleHistoryUpdatePersonal(w http.ResponseWriter, r *http.Requ
 		if e.ID == "" || e.HistoryData == "" {
 			continue
 		}
+		existing, err := s.Docs.Get("personal_history", e.ID)
+		if err != nil || str(existing, "ownerUserId") != user.ID {
+			continue
+		}
 		if _, err := s.Docs.Update("personal_history", e.ID, map[string]any{
 			"historyData":       e.HistoryData,
 			"historyKeyVersion": e.HistoryKeyVersion,
@@ -283,7 +317,7 @@ func (s *Server) handleHistoryUpdatePersonal(w http.ResponseWriter, r *http.Requ
 
 // DELETE /history/group
 func (s *Server) handleHistoryDeleteGroup(w http.ResponseWriter, r *http.Request) {
-	_, ok := s.requireUser(w, r)
+	user, ok := s.requireUser(w, r)
 	if !ok {
 		return
 	}
@@ -302,17 +336,31 @@ func (s *Server) handleHistoryDeleteGroup(w http.ResponseWriter, r *http.Request
 		if e.ID == "" {
 			continue
 		}
+		existing, err := s.Docs.Get("group_history", e.ID)
+		if err != nil {
+			continue
+		}
+		if str(existing, "memberUserId") != user.ID && !s.isGroupOwner(str(existing, "groupId"), user.ID) {
+			continue
+		}
 		_ = s.Docs.Delete("group_history", e.ID)
 		deleted++
 	}
 	if body.StartDateKey != nil || body.LocationIDs != nil {
+		if !s.isGroupMember(body.GroupID, user.ID) {
+			OK(w, map[string]any{"deleted": deleted})
+			return
+		}
+		isOwner := s.isGroupOwner(body.GroupID, user.ID)
 		docs, err := s.Docs.List("group_history", []store.Query{
 			{Method: "equal", Attribute: "groupId", Values: []any{body.GroupID}},
 		})
 		if err == nil {
-			// oldest-first ordering for the range check
-			sort.Slice(docs, func(i, j int) bool { return false })
 			for _, d := range docs {
+				// non-owners may only clear their own member history
+				if !isOwner && str(d, "memberUserId") != user.ID {
+					continue
+				}
 				if len(body.LocationIDs) > 0 && !contains(body.LocationIDs, str(d, "locationId")) {
 					continue
 				}
@@ -351,16 +399,28 @@ func (s *Server) handleHistoryDeletePersonal(w http.ResponseWriter, r *http.Requ
 		if e.ID == "" {
 			continue
 		}
+		existing, err := s.Docs.Get("personal_history", e.ID)
+		if err != nil || str(existing, "ownerUserId") != user.ID {
+			continue
+		}
 		_ = s.Docs.Delete("personal_history", e.ID)
 		deleted++
 	}
 	if body.StartDateKey != nil || body.LocationIDs != nil {
+		// the client sends personal_locations doc ids (ToDocID("ploc"+deviceId));
+		// history rows carry the deviceId, so match on the derived doc id
+		// (also accept raw deviceIds for compatibility)
+		locIDs := map[string]bool{}
+		for _, id := range body.LocationIDs {
+			locIDs[id] = true
+		}
 		docs, err := s.Docs.List("personal_history", []store.Query{
 			{Method: "equal", Attribute: "ownerUserId", Values: []any{user.ID}},
 		})
 		if err == nil {
 			for _, d := range docs {
-				if len(body.LocationIDs) > 0 && !contains(body.LocationIDs, str(d, "locationId")) {
+				devID := str(d, "deviceId")
+				if len(body.LocationIDs) > 0 && !locIDs[devID] && !locIDs[store.ToDocID("ploc"+devID)] {
 					continue
 				}
 				date := str(d, "dateIdentifier")
@@ -531,6 +591,10 @@ func (s *Server) handlePrivacyZoneCreate(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	groupID := firstNonEmpty(body.GroupID, user.ID)
+	if groupID != user.ID && !s.isGroupMember(groupID, user.ID) {
+		Fail(w, http.StatusForbidden, "forbidden", "Caller is not a member of this group")
+		return
+	}
 	doc, err := s.Docs.Create("privacy_zones", store.NewID(), map[string]any{
 		"ownerUserId":    user.ID,
 		"groupId":        groupID,
@@ -547,7 +611,8 @@ func (s *Server) handlePrivacyZoneCreate(w http.ResponseWriter, r *http.Request)
 
 // PATCH /privacy-zones
 func (s *Server) handlePrivacyZoneUpdate(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.requireUser(w, r); !ok {
+	user, ok := s.requireUser(w, r)
+	if !ok {
 		return
 	}
 	var body struct {
@@ -565,6 +630,15 @@ func (s *Server) handlePrivacyZoneUpdate(w http.ResponseWriter, r *http.Request)
 		Fail(w, http.StatusBadRequest, "validation_error", "Missing privacyZoneId or zoneData")
 		return
 	}
+	existing, err := s.Docs.Get("privacy_zones", body.PrivacyZoneID)
+	if err != nil {
+		Fail(w, http.StatusNotFound, "not_found", "Privacy zone not found")
+		return
+	}
+	if !s.canManageGroupResource(user.ID, existing) {
+		Fail(w, http.StatusForbidden, "forbidden", "Not allowed")
+		return
+	}
 	data := map[string]any{"resourceData": zoneData}
 	if n, ok := body.UserKeyVersion.(float64); ok && n == float64(int(n)) {
 		data["userKeyVersion"] = n
@@ -579,7 +653,8 @@ func (s *Server) handlePrivacyZoneUpdate(w http.ResponseWriter, r *http.Request)
 
 // DELETE /privacy-zones
 func (s *Server) handlePrivacyZoneDelete(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.requireUser(w, r); !ok {
+	user, ok := s.requireUser(w, r)
+	if !ok {
 		return
 	}
 	var body struct {
@@ -591,6 +666,15 @@ func (s *Server) handlePrivacyZoneDelete(w http.ResponseWriter, r *http.Request)
 	zoneID := firstNonEmpty(body.PrivacyZoneID, body.ID)
 	if zoneID == "" {
 		Fail(w, http.StatusBadRequest, "validation_error", "Missing privacyZoneId")
+		return
+	}
+	existing, err := s.Docs.Get("privacy_zones", zoneID)
+	if err != nil {
+		OK(w, map[string]any{})
+		return
+	}
+	if !s.canManageGroupResource(user.ID, existing) {
+		Fail(w, http.StatusForbidden, "forbidden", "Not allowed")
 		return
 	}
 	_ = s.Docs.Delete("privacy_zones", zoneID)
@@ -637,6 +721,10 @@ func (s *Server) handleKeysUpdateMember(w http.ResponseWriter, r *http.Request) 
 	_ = json.NewDecoder(r.Body).Decode(&body)
 	if body.GroupID == "" || body.SignedPublicKey == "" || body.EncryptedMemberPersonalKeys == "" {
 		Fail(w, http.StatusBadRequest, "validation_error", "Missing fields")
+		return
+	}
+	if !s.isGroupMember(body.GroupID, user.ID) {
+		Fail(w, http.StatusForbidden, "forbidden", "Caller is not a member of this group")
 		return
 	}
 	memberKeyVersion := num(map[string]any{"v": body.UserKeyVersion}, "v")
@@ -803,8 +891,18 @@ func (s *Server) handleKeysUpdateLocation(w http.ResponseWriter, r *http.Request
 		Fail(w, http.StatusBadRequest, "validation_error", "Missing locationData.locationId or deviceId")
 		return
 	}
-	if _, err := s.Docs.Get("locations", body.Loc.LocationID); err != nil {
+	locDoc, err := s.Docs.Get("locations", body.Loc.LocationID)
+	if err != nil {
 		Fail(w, http.StatusNotFound, "not_found", "Location doc not found")
+		return
+	}
+	groupID := firstNonEmpty(body.GroupID, str(locDoc, "groupId"))
+	if str(locDoc, "groupId") != groupID || !s.isGroupMember(groupID, user.ID) {
+		Fail(w, http.StatusForbidden, "forbidden", "Caller is not a member of this group")
+		return
+	}
+	if !s.ownsLocationRow("locations", user.ID, locDoc) {
+		Fail(w, http.StatusForbidden, "forbidden", "Not allowed to update this location")
 		return
 	}
 	existing, _ := s.Docs.List("group_device_keys", []store.Query{
@@ -897,11 +995,16 @@ func (s *Server) handleKeysUpdateSpace(w http.ResponseWriter, r *http.Request) {
 		Fail(w, http.StatusBadRequest, "validation_error", "Missing deviceId")
 		return
 	}
-	_, _ = s.Docs.Update("personal_locations", store.ToDocID(body.DeviceID), map[string]any{
-		"locationData":    body.LocationData,
-		"status":          body.Status,
-		"locationHistory": body.LocationHistory,
-	})
+	// rows are keyed by a deterministic "ploc"+deviceId doc id (capped at 36
+	// chars) — the old lookup passed the bare deviceId and silently missed
+	locID := store.ToDocID("ploc" + body.DeviceID)
+	if loc, err := s.Docs.Get("personal_locations", locID); err == nil && str(loc, "ownerUserId") == user.ID {
+		_, _ = s.Docs.Update("personal_locations", locID, map[string]any{
+			"locationData":    body.LocationData,
+			"status":          body.Status,
+			"locationHistory": body.LocationHistory,
+		})
+	}
 	docs, _ := s.Docs.List("devices", []store.Query{
 		{Method: "equal", Attribute: "ownerUserId", Values: []any{user.ID}},
 		{Method: "equal", Attribute: "deviceId", Values: []any{body.DeviceID}},
@@ -943,6 +1046,11 @@ func (s *Server) handleMemberBlock(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewDecoder(r.Body).Decode(&body)
 	if body.GroupID == "" || body.UserID == "" {
 		Fail(w, http.StatusBadRequest, "validation_error", "Missing groupId or userId")
+		return
+	}
+	// removing a member from a group is the group owner's call
+	if !s.isGroupOwner(body.GroupID, user.ID) {
+		Fail(w, http.StatusForbidden, "forbidden", "Only the group owner can block members")
 		return
 	}
 	_, _ = s.Docs.Create("blocked", store.NewID(), map[string]any{
@@ -1106,6 +1214,15 @@ func (s *Server) handleKeysUpdateGroup(w http.ResponseWriter, r *http.Request) {
 		if p.PlaceID == "" || p.PlaceData == "" {
 			continue
 		}
+		place, err := s.Docs.Get("places", p.PlaceID)
+		if err != nil {
+			continue
+		}
+		// only places that belong to the group being rotated
+		placeGroup := str(place, "groupId")
+		if placeGroup != str(groups[0], "$id") && placeGroup != body.GroupID {
+			continue
+		}
 		_, _ = s.Docs.Update("places", p.PlaceID, map[string]any{"resourceData": p.PlaceData})
 	}
 	OK(w, map[string]any{})
@@ -1200,6 +1317,10 @@ func (s *Server) handlePlaceCreate(w http.ResponseWriter, r *http.Request) {
 			Fail(w, http.StatusBadRequest, "validation_error", "Missing groupId")
 			return
 		}
+		if !s.isGroupMember(groupID, user.ID) {
+			Fail(w, http.StatusForbidden, "forbidden", "Caller is not a member of this group")
+			return
+		}
 	}
 	kv, _ := body.KeyVersion.(float64)
 	place := map[string]any{
@@ -1228,7 +1349,8 @@ func (s *Server) handlePlaceCreate(w http.ResponseWriter, r *http.Request) {
 
 // PATCH /places
 func (s *Server) handlePlaceUpdate(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.requireUser(w, r); !ok {
+	user, ok := s.requireUser(w, r)
+	if !ok {
 		return
 	}
 	var body struct {
@@ -1238,6 +1360,15 @@ func (s *Server) handlePlaceUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.PlaceID == "" || body.PlaceData == "" {
 		Fail(w, http.StatusBadRequest, "validation_error", "Missing placeId or placeData")
+		return
+	}
+	existing, err := s.Docs.Get("places", body.PlaceID)
+	if err != nil {
+		Fail(w, http.StatusNotFound, "not_found", "Place not found")
+		return
+	}
+	if !s.canManageGroupResource(user.ID, existing) {
+		Fail(w, http.StatusForbidden, "forbidden", "Not allowed")
 		return
 	}
 	data := map[string]any{"resourceData": body.PlaceData}
@@ -1254,7 +1385,8 @@ func (s *Server) handlePlaceUpdate(w http.ResponseWriter, r *http.Request) {
 
 // DELETE /places
 func (s *Server) handlePlaceDelete(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.requireUser(w, r); !ok {
+	user, ok := s.requireUser(w, r)
+	if !ok {
 		return
 	}
 	var body struct {
@@ -1263,6 +1395,15 @@ func (s *Server) handlePlaceDelete(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewDecoder(r.Body).Decode(&body)
 	if body.PlaceID == "" {
 		Fail(w, http.StatusBadRequest, "validation_error", "Missing placeId")
+		return
+	}
+	existing, err := s.Docs.Get("places", body.PlaceID)
+	if err != nil {
+		OK(w, map[string]any{})
+		return
+	}
+	if !s.canManageGroupResource(user.ID, existing) {
+		Fail(w, http.StatusForbidden, "forbidden", "Not allowed")
 		return
 	}
 	settings, _ := s.Docs.List("places_settings", []store.Query{
@@ -1475,6 +1616,10 @@ func (s *Server) handleEventsPlaces(w http.ResponseWriter, r *http.Request) {
 		OK(w, map[string]any{})
 		return
 	}
+	if !s.isGroupMember(groupID, user.ID) && str(place, "ownerUserId") != user.ID {
+		Fail(w, http.StatusForbidden, "forbidden", "Not allowed")
+		return
+	}
 	content, _ := json.Marshal(map[string]any{
 		"memberUserId": user.ID, "locationId": nilIfEmpty(body.LocationID),
 		"placeId": body.PlaceID, "event": nilIfEmpty(body.Event),
@@ -1497,6 +1642,10 @@ func (s *Server) handleEventsBatteryGroup(w http.ResponseWriter, r *http.Request
 	_ = json.NewDecoder(r.Body).Decode(&body)
 	if body.GroupID == "" {
 		Fail(w, http.StatusBadRequest, "validation_error", "Missing groupId")
+		return
+	}
+	if !s.isGroupMember(body.GroupID, user.ID) {
+		Fail(w, http.StatusForbidden, "forbidden", "Caller is not a member of this group")
 		return
 	}
 	content, _ := json.Marshal(map[string]any{
@@ -1538,6 +1687,10 @@ func (s *Server) handleEventsStatus(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewDecoder(r.Body).Decode(&body)
 	if body.GroupID == "" || body.StatusKey == "" {
 		Fail(w, http.StatusBadRequest, "validation_error", "Missing groupId or statusKey")
+		return
+	}
+	if !s.isGroupMember(body.GroupID, user.ID) {
+		Fail(w, http.StatusForbidden, "forbidden", "Caller is not a member of this group")
 		return
 	}
 	content, _ := json.Marshal(map[string]any{

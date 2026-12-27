@@ -27,7 +27,7 @@ func (s *Server) storePreKeys(userID string, keys any) {
 		if keyID == "" || !ok || encKeys == "" {
 			continue
 		}
-		_, _ = s.Docs.Create("personal_id_keys", store.ToDocID("pre"+keyID[:min(30, len(keyID))]), map[string]any{
+		_, _ = s.Docs.Create("personal_id_keys", store.ToDocID("pre"+trunc(userID, 8)+keyID[:min(24, len(keyID))]), map[string]any{
 			"ownerUserId":          userID,
 			"encryptedUserKeys":    encKeys,
 			"integrity":            str(kk, "integrity"),
@@ -38,7 +38,9 @@ func (s *Server) storePreKeys(userID string, keys any) {
 	}
 }
 
-// revokeFor deletes every personal code owned by the user.
+// revokeFor deletes every personal code owned by the user, along with its
+// unconsumed pre-keys — stale pre-keys from an old code must not be handed
+// out for a newly created code (they decrypt with the wrong key material).
 func (s *Server) revokeFor(userID string) int {
 	codes, err := s.Docs.List("personal_ids", []store.Query{
 		{Method: "equal", Attribute: "ownerUserId", Values: []any{userID}},
@@ -51,6 +53,15 @@ func (s *Server) revokeFor(userID string) int {
 		if id, ok := d["$id"].(string); ok {
 			_ = s.Docs.Delete("personal_ids", id)
 			removed++
+		}
+	}
+	if keys, err := s.Docs.List("personal_id_keys", []store.Query{
+		{Method: "equal", Attribute: "ownerUserId", Values: []any{userID}},
+	}); err == nil {
+		for _, k := range keys {
+			if id, ok := k["$id"].(string); ok {
+				_ = s.Docs.Delete("personal_id_keys", id)
+			}
 		}
 	}
 	return removed

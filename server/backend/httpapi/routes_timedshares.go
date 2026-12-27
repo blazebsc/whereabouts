@@ -31,23 +31,32 @@ func (s *Server) handleTimedShareCreate(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	payload := str(body, "payload")
-	expiresAt := str(body, "expiresAt")
+	expiresAtRaw := str(body, "expiresAt")
 	if payload == "" || len(payload) > 100000 {
 		Fail(w, http.StatusBadRequest, "validation_error", "Invalid payload")
 		return
 	}
-	if expiresAt == "" {
+	if expiresAtRaw == "" {
 		Fail(w, http.StatusBadRequest, "validation_error", "Missing expiresAt")
 		return
 	}
+	expiresTime, parseErr := time.Parse(time.RFC3339, expiresAtRaw)
+	if parseErr != nil {
+		Fail(w, http.StatusBadRequest, "validation_error", "Invalid expiresAt")
+		return
+	}
+	if !expiresTime.After(time.Now()) {
+		Fail(w, http.StatusBadRequest, "validation_error", "expiresAt must be in the future")
+		return
+	}
+	// canonical UTC form for lexical comparisons (purge, admin listing)
+	expiresAt := expiresTime.UTC().Format("2006-01-02T15:04:05.000Z")
 	// panel-configurable cap on share duration
 	if s.Admin != nil && s.Admin.Config != nil {
 		if maxH := s.Admin.Config.Get().MaxShareHours; maxH > 0 {
-			if t, err := time.Parse(time.RFC3339, expiresAt); err == nil {
-				if time.Until(t) > time.Duration(maxH)*time.Hour {
-					Fail(w, http.StatusBadRequest, "validation_error", "Share duration exceeds the server limit")
-					return
-				}
+			if time.Until(expiresTime) > time.Duration(maxH)*time.Hour {
+				Fail(w, http.StatusBadRequest, "validation_error", "Share duration exceeds the server limit")
+				return
 			}
 		}
 	}
@@ -94,6 +103,12 @@ func (s *Server) handleTimedShareReadPublic(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	expiresAt, _ := doc["expiresAt"].(string)
+	// expiry is enforced here, not just by the lazy sweep on create
+	if exp, parseErr := time.Parse(time.RFC3339, expiresAt); parseErr != nil || !exp.After(time.Now()) {
+		_ = s.Docs.Delete("timed_shares", shareID)
+		Fail(w, http.StatusGone, "gone", "This share has expired or was stopped")
+		return
+	}
 	OK(w, map[string]any{"payload": doc["payload"], "expiresAt": expiresAt})
 }
 
@@ -150,6 +165,10 @@ func (s *Server) handleTimedShareUpdate(w http.ResponseWriter, r *http.Request) 
 	}
 	if doc["ownerUserId"] != user.ID {
 		Fail(w, http.StatusForbidden, "forbidden", "Not your share")
+		return
+	}
+	if exp, parseErr := time.Parse(time.RFC3339, str(doc, "expiresAt")); parseErr != nil || !exp.After(time.Now()) {
+		Fail(w, http.StatusGone, "gone", "This share has expired or was stopped")
 		return
 	}
 	if _, err := s.Docs.Update("timed_shares", shareID, map[string]any{"payload": payload}); err != nil {
