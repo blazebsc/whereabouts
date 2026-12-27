@@ -37,6 +37,11 @@
                         class="w-full px-4 py-2.5 bg-muted/50 border border-border rounded-xl text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary">
                 </div>
                 <div>
+                    <label class="block text-sm font-medium text-foreground mb-1.5">Admin session TTL (hours, 1-168)</label>
+                    <input type="number" id="adminSessionHours" min="1" max="168"
+                        class="w-full px-4 py-2.5 bg-muted/50 border border-border rounded-xl text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary">
+                </div>
+                <div>
                     <label class="block text-sm font-medium text-foreground mb-1.5">Max share hours</label>
                     <input type="number" id="maxShareHours" min="1"
                         class="w-full px-4 py-2.5 bg-muted/50 border border-border rounded-xl text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary">
@@ -105,7 +110,7 @@
     import { api, $, esc, fmtDate } from '/js/admin.js';
 
     const boolIds = ['emailEnabled', 'registrationOpen', 'maintenanceMode'];
-    const numIds = ['sessionTTLDays', 'maxShareHours', 'bulkLocationApiThreshold', 'planGracePeriodFallbackSeconds', 'requestLogLines'];
+    const numIds = ['sessionTTLDays', 'adminSessionHours', 'maxShareHours', 'bulkLocationApiThreshold', 'planGracePeriodFallbackSeconds', 'requestLogLines'];
     const strIds = ['photonURL', 'mapTilerToken', 'defaultPremiumPlan'];
 
     // camelCase -> "Groups limit"

@@ -125,6 +125,7 @@ func (s *Server) handleKeysUpdateUser(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	s.audit("api.keys.user", user.ID, "")
 	OK(w, doc)
 }
 
@@ -169,6 +170,11 @@ func (s *Server) handleGroupCreate(w http.ResponseWriter, r *http.Request) {
 	userKeyVersion, _ := body["userKeyVersion"].(float64)
 	if userKeyVersion < 0 {
 		Fail(w, http.StatusBadRequest, "validation_error", "userKeyVersion must be a non-negative integer")
+		return
+	}
+	if respondLimit(w, s.activePlan().GroupsLimit,
+		s.countRows("groups", store.Query{Method: "equal", Attribute: "ownerUserId", Values: []any{user.ID}}),
+		"groups") {
 		return
 	}
 	groupID := store.NewID()

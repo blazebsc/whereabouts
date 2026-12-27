@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"app/store"
 )
@@ -65,6 +66,16 @@ func (s *Server) handleHistoryUpload(w http.ResponseWriter, r *http.Request) {
 	}
 	personalResult := map[string]any{"uploadedEntries": []any{}, "uploadedHistoryKeys": []any{}, "errors": []any{}}
 	groupResult := map[string]any{"uploadedEntries": []any{}, "uploadedHistoryKeys": []any{}, "errors": []any{}}
+	plan := s.activePlan()
+	// plan retention: entries older than the plan's history window are dropped
+	historyCutoff := func(days int64) string {
+		if days < 0 {
+			return ""
+		}
+		return time.Now().UTC().AddDate(0, 0, -int(days)).Format("2006-01-02")
+	}
+	personalCutoff := historyCutoff(plan.PersonalHistoryDaysLimit)
+	groupCutoff := historyCutoff(plan.HistoryDaysLimit)
 
 	upsert := func(table, docID string, data map[string]any) bool {
 		if _, err := s.Docs.Create(table, docID, data); err == nil {
@@ -76,6 +87,9 @@ func (s *Server) handleHistoryUpload(w http.ResponseWriter, r *http.Request) {
 
 	for _, e := range append(body.Personal.Entries, body.Personal.RetryEntries...) {
 		if e.DateIdentifier == "" || e.HistoryData == "" {
+			continue
+		}
+		if personalCutoff != "" && e.DateIdentifier < personalCutoff {
 			continue
 		}
 		// hash scoped to owner+device+date: ToDocID caps at 36 chars, so the
@@ -128,6 +142,9 @@ func (s *Server) handleHistoryUpload(w http.ResponseWriter, r *http.Request) {
 		}
 		for _, e := range append(g.Entries, g.RetryEntries...) {
 			if e.DateIdentifier == "" || e.HistoryData == "" {
+				continue
+			}
+			if groupCutoff != "" && e.DateIdentifier < groupCutoff {
 				continue
 			}
 			docID := store.ToDocID("gh" + g.LocationID[:min(20, len(g.LocationID))] + e.DateIdentifier)
@@ -595,6 +612,11 @@ func (s *Server) handlePrivacyZoneCreate(w http.ResponseWriter, r *http.Request)
 		Fail(w, http.StatusForbidden, "forbidden", "Caller is not a member of this group")
 		return
 	}
+	if respondLimit(w, s.activePlan().PrivacyZonesLimit, s.countRows("privacy_zones", store.Query{
+		Method: "equal", Attribute: "ownerUserId", Values: []any{user.ID},
+	}), "privacy zones") {
+		return
+	}
 	doc, err := s.Docs.Create("privacy_zones", store.NewID(), map[string]any{
 		"ownerUserId":    user.ID,
 		"groupId":        groupID,
@@ -678,6 +700,7 @@ func (s *Server) handlePrivacyZoneDelete(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	_ = s.Docs.Delete("privacy_zones", zoneID)
+	s.audit("api.privacy_zone.delete", zoneID, "")
 	OK(w, map[string]any{})
 }
 
@@ -1119,6 +1142,7 @@ func (s *Server) handleMemberBlock(w http.ResponseWriter, r *http.Request) {
 		Fail(w, http.StatusInternalServerError, "general_error", "Failed to block member")
 		return
 	}
+	s.audit("api.member.block", body.UserID, body.GroupID)
 	OK(w, map[string]any{})
 }
 
@@ -1285,6 +1309,7 @@ func (s *Server) handleKeysUpdateGroup(w http.ResponseWriter, r *http.Request) {
 		Fail(w, http.StatusInternalServerError, "general_error", "Failed to rotate group keys")
 		return
 	}
+	s.audit("api.keys.group.rotate", body.GroupID, "")
 	OK(w, map[string]any{})
 }
 
@@ -1382,6 +1407,18 @@ func (s *Server) handlePlaceCreate(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	plan := s.activePlan()
+	if personal {
+		if respondLimit(w, plan.PersonalPlacesLimit, s.countRows("places", store.Query{
+			Method: "equal", Attribute: "groupId", Values: []any{user.ID},
+		}), "personal places") {
+			return
+		}
+	} else if respondLimit(w, plan.PlacesLimit, s.countRows("places", store.Query{
+		Method: "equal", Attribute: "groupId", Values: []any{groupID},
+	}), "places") {
+		return
+	}
 	kv, _ := body.KeyVersion.(float64)
 	place := map[string]any{
 		"ownerUserId":       user.ID,
@@ -1473,6 +1510,7 @@ func (s *Server) handlePlaceDelete(w http.ResponseWriter, r *http.Request) {
 		_ = s.Docs.Delete("places_settings", d["$id"].(string))
 	}
 	_ = s.Docs.Delete("places", body.PlaceID)
+	s.audit("api.place.delete", body.PlaceID, "")
 	OK(w, map[string]any{})
 }
 
@@ -1830,6 +1868,11 @@ func (s *Server) handleUserDeviceRegister(w http.ResponseWriter, r *http.Request
 	if current != nil {
 		doc, err = s.Docs.Update("devices", current["$id"].(string), data)
 	} else {
+		if respondLimit(w, s.activePlan().DevicesLimit,
+			s.countRows("devices", store.Query{Method: "equal", Attribute: "ownerUserId", Values: []any{user.ID}}),
+			"devices") {
+			return
+		}
 		doc, err = s.Docs.Create("devices", store.ToDocID(deviceID), data)
 	}
 	if err != nil {

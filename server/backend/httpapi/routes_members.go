@@ -56,6 +56,11 @@ func (s *Server) handleMemberCreate(w http.ResponseWriter, r *http.Request) {
 		Fail(w, http.StatusForbidden, "forbidden", "Only the group owner can add members")
 		return
 	}
+	if respondLimit(w, s.activePlan().MembersLimit,
+		s.countRows("group_members", store.Query{Method: "equal", Attribute: "groupId", Values: []any{str(groups[0], "$id")}}),
+		"members") {
+		return
+	}
 
 	groupKeyVersion := num(body, "groupKeyVersion")
 	if groupKeyVersion == 0 {
@@ -268,6 +273,7 @@ func (s *Server) handleMemberDelete(w http.ResponseWriter, r *http.Request) {
 		Fail(w, http.StatusInternalServerError, "general_error", "Failed to remove member")
 		return
 	}
+	s.audit("api.member.remove", memberID, str(doc, "groupId"))
 	OK(w, map[string]any{})
 }
 
@@ -413,6 +419,15 @@ func (s *Server) handleLocationCreatePersonal(w http.ResponseWriter, r *http.Req
 		Fail(w, http.StatusBadRequest, "validation_error", "Missing deviceId")
 		return
 	}
+	docID := store.ToDocID("ploc" + deviceID)
+	// re-announcing an existing device is an update, not a new device
+	if existing, err := s.Docs.Get("personal_locations", docID); err != nil || str(existing, "ownerUserId") != user.ID {
+		if respondLimit(w, s.activePlan().PersonalDevicesLimit,
+			s.countRows("personal_locations", store.Query{Method: "equal", Attribute: "ownerUserId", Values: []any{user.ID}}),
+			"personal devices") {
+			return
+		}
+	}
 	loc := map[string]any{
 		"deviceId":         deviceID,
 		"ownerUserId":      user.ID,
@@ -424,7 +439,6 @@ func (s *Server) handleLocationCreatePersonal(w http.ResponseWriter, r *http.Req
 		"locationHistory":  nil,
 		"status":           body["status"],
 	}
-	docID := store.ToDocID("ploc" + deviceID)
 	doc, err := s.Docs.Create("personal_locations", docID, loc)
 	if err != nil && err != store.ErrDuplicate {
 		Fail(w, http.StatusInternalServerError, "general_error", "Failed to create personal location")

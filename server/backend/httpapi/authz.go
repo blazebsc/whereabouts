@@ -6,6 +6,14 @@ import (
 	"app/store"
 )
 
+// audit records a sensitive client-side action in the admin audit trail
+// when the panel is configured (the Admin struct exists even when disabled).
+func (s *Server) audit(op, target, detail string) {
+	if s != nil && s.Admin != nil {
+		s.Admin.Audit(op, target, detail)
+	}
+}
+
 // groupDoc resolves a group by raw id or by its stored doc id ("g"+raw).
 func (s *Server) groupDoc(groupID string) (map[string]any, bool) {
 	if groupID == "" {

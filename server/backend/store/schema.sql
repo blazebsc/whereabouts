@@ -380,10 +380,27 @@ CREATE TABLE IF NOT EXISTS "sessions" (
 CREATE TABLE IF NOT EXISTS "admin_sessions" (
   "tokenHash" TEXT PRIMARY KEY,
   "createdAt" TEXT NOT NULL,
-  "expiry" TEXT NOT NULL
+  "expiry" TEXT NOT NULL,
+  "lastSeenAt" TEXT
 );
 
 CREATE INDEX IF NOT EXISTS "idx_admin_sessions_expiry" ON "admin_sessions" (expiry);
+
+-- storage_files (client-encrypted blobs: profile photos, group images)
+CREATE TABLE IF NOT EXISTS "storage_files" (
+  "bucketId" TEXT NOT NULL,
+  "fileId" TEXT NOT NULL,
+  "ownerUserId" TEXT NOT NULL,
+  "groupId" TEXT NOT NULL DEFAULT '',
+  "mimeType" TEXT NOT NULL DEFAULT 'application/octet-stream',
+  "size" INTEGER NOT NULL,
+  "data" BLOB NOT NULL,
+"$createdAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  "$updatedAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  PRIMARY KEY ("bucketId", "fileId")
+);
+CREATE INDEX IF NOT EXISTS "idx_storage_files_owner" ON "storage_files" (ownerUserId);
+CREATE INDEX IF NOT EXISTS "idx_storage_files_group" ON "storage_files" (groupId);
 
 -- admin_audit (durable record of destructive/config admin actions)
 CREATE TABLE IF NOT EXISTS "admin_audit" (

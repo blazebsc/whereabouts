@@ -84,6 +84,10 @@ func (s *Server) handlePersonalCodeCreate(w http.ResponseWriter, r *http.Request
 		Fail(w, http.StatusBadRequest, "validation_error", "Missing fields")
 		return
 	}
+	if s.activePlan().ParalinoIdsLimit == 0 {
+		Fail(w, http.StatusForbidden, "plan_limit_reached", "Plan limit reached: personal codes")
+		return
+	}
 	_ = s.revokeFor(user.ID)
 	_, err := s.Docs.Create("personal_ids", store.ToDocID("pc"+keyID[:min(30, len(keyID))]), map[string]any{
 		"keyId":                 keyID,
@@ -97,6 +101,7 @@ func (s *Server) handlePersonalCodeCreate(w http.ResponseWriter, r *http.Request
 		return
 	}
 	s.storePreKeys(user.ID, body["keys"])
+	s.audit("api.personal_code.create", user.ID, keyID)
 	OK(w, map[string]any{})
 }
 
@@ -202,6 +207,7 @@ func (s *Server) handlePersonalCodeDelete(w http.ResponseWriter, r *http.Request
 		return
 	}
 	removed := s.revokeFor(user.ID)
+	s.audit("api.personal_code.delete", user.ID, "")
 	OK(w, map[string]any{"removed": removed})
 }
 

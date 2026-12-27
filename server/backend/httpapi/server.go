@@ -153,8 +153,21 @@ func (s *Server) Mux() http.Handler {
 	mux.HandleFunc("GET /tablesdb/{db}/tables/{table}/rows/{rowId}", s.requireUserWrap(s.handleRowsGet))
 	mux.HandleFunc("PATCH /tablesdb/{db}/tables/{table}/rows/{rowId}", s.requireUserWrap(s.handleRowsUpdate))
 	mux.HandleFunc("DELETE /tablesdb/{db}/tables/{table}/rows/{rowId}", s.requireUserWrap(s.handleRowsDelete))
+	// encrypted blob storage (profile photos / group images)
+	mux.HandleFunc("PUT /storage/buckets/{bucketId}/files/{fileId}", s.handleStorageUpload)
+	mux.HandleFunc("POST /storage/buckets/{bucketId}/files", s.handleStorageUpload)
+	mux.HandleFunc("GET /storage/buckets/{bucketId}/files/{fileId}/download", s.handleStorageDownload)
+	mux.HandleFunc("GET /storage/buckets/{bucketId}/files/{fileId}", s.handleStorageMetadata)
+	mux.HandleFunc("DELETE /storage/buckets/{bucketId}/files/{fileId}", s.handleStorageDelete)
+
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "version": s.Version})
+	})
+	// root: minimal 200 for the app's connectivity ping (HEAD serverUrl)
+	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]string{
+			"service": "whereabouts", "status": "ok", "version": s.Version, "admin": "/admin/",
+		})
 	})
 	// clients prefix every call with /v1 — strip it so
 	// /v1/account, /v1/functions/api/executions etc. resolve to the same
@@ -164,6 +177,15 @@ func (s *Server) Mux() http.Handler {
 	v1 := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/v1/") {
 			r.URL.Path = strings.TrimPrefix(r.URL.Path, "/v1")
+			// binary downloads must stream through untouched (a ciphertext
+			// body could otherwise be mistaken for an enveloped JSON reply)
+			if strings.HasPrefix(r.URL.Path, "/storage/") && strings.HasSuffix(r.URL.Path, "/download") {
+				if !limitBody(w, r) {
+					return
+				}
+				mux.ServeHTTP(w, r)
+				return
+			}
 			// /login is a function-style route called directly (non-SDK):
 			// the client parses the full {"data": ...} envelope there.
 			bw := &bareWriter{ResponseWriter: w, keepEnvelope: r.URL.Path == "/login"}
@@ -206,6 +228,8 @@ func bodyLimitForPath(path string) int64 {
 		return 64 << 10
 	case strings.HasPrefix(path, "/admin/api/"):
 		return 1 << 20
+	case strings.HasPrefix(path, "/storage/"):
+		return 8 << 20
 	default:
 		return 2 << 20
 	}

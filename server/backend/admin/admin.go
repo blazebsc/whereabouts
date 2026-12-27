@@ -142,6 +142,11 @@ type Admin struct {
 	Log     *slog.Logger
 	Start   time.Time
 	Version string
+
+	// TOTPSecret enables optional RFC 6238 2FA on admin login when non-empty.
+	TOTPSecret   []byte
+	totpMu       sync.Mutex
+	totpLastStep int64
 }
 
 // RequestLog — a small ring buffer of recent requests.
@@ -253,21 +258,39 @@ func (a *Admin) tokenOK(r *http.Request) bool {
 	return false
 }
 
-// sessionValid reports whether the session token exists and is unexpired;
-// expired rows are deleted lazily.
+// adminIdleTimeout is the sliding inactivity limit for browser admin
+// sessions, on top of the absolute AdminSessionHours cap.
+const adminIdleTimeout = 30 * time.Minute
+
+// sessionValid reports whether the session token exists, is unexpired, and
+// was active within the idle timeout. Expired/idle rows are deleted lazily
+// and the sliding lastSeenAt is refreshed on use.
 func (a *Admin) sessionValid(token string) bool {
 	if a.DB == nil {
 		return false
 	}
-	var expiry string
-	err := a.DB.QueryRow(`SELECT "expiry" FROM "admin_sessions" WHERE "tokenHash" = ?`, sessionTokenHash(token)).Scan(&expiry)
+	hash := sessionTokenHash(token)
+	var expiry, createdAt string
+	var lastSeen sql.NullString
+	err := a.DB.QueryRow(`SELECT "expiry", "createdAt", "lastSeenAt" FROM "admin_sessions" WHERE "tokenHash" = ?`, hash).
+		Scan(&expiry, &createdAt, &lastSeen)
 	if err != nil {
 		return false
 	}
-	if exp, perr := time.Parse(time.RFC3339, expiry); perr == nil && time.Now().UTC().After(exp) {
-		_, _ = a.DB.Exec(`DELETE FROM "admin_sessions" WHERE "tokenHash" = ?`, sessionTokenHash(token))
+	now := time.Now().UTC()
+	if exp, perr := time.Parse(time.RFC3339, expiry); perr == nil && now.After(exp) {
+		_, _ = a.DB.Exec(`DELETE FROM "admin_sessions" WHERE "tokenHash" = ?`, hash)
 		return false
 	}
+	seen := createdAt
+	if lastSeen.Valid && lastSeen.String != "" {
+		seen = lastSeen.String
+	}
+	if t, perr := time.Parse(time.RFC3339, seen); perr == nil && now.Sub(t) > adminIdleTimeout {
+		_, _ = a.DB.Exec(`DELETE FROM "admin_sessions" WHERE "tokenHash" = ?`, hash)
+		return false
+	}
+	_, _ = a.DB.Exec(`UPDATE "admin_sessions" SET "lastSeenAt" = ? WHERE "tokenHash" = ?`, now.Format(time.RFC3339), hash)
 	return true
 }
 
@@ -277,11 +300,18 @@ func (a *Admin) createSession() (string, time.Time, error) {
 		return "", time.Time{}, err
 	}
 	token := base64.RawURLEncoding.EncodeToString(buf)
-	expiry := time.Now().UTC().Add(12 * time.Hour)
+	hours := 12
+	if a.Config != nil {
+		if h := a.Config.Get().AdminSessionHours; h > 0 {
+			hours = h
+		}
+	}
+	expiry := time.Now().UTC().Add(time.Duration(hours) * time.Hour)
 	// sweep expired sessions opportunistically
 	_, _ = a.DB.Exec(`DELETE FROM "admin_sessions" WHERE "expiry" < ?`, time.Now().UTC().Format(time.RFC3339))
-	_, err := a.DB.Exec(`INSERT INTO "admin_sessions" ("tokenHash", "createdAt", "expiry") VALUES (?, ?, ?)`,
-		sessionTokenHash(token), time.Now().UTC().Format(time.RFC3339), expiry.Format(time.RFC3339))
+	now := time.Now().UTC().Format(time.RFC3339)
+	_, err := a.DB.Exec(`INSERT INTO "admin_sessions" ("tokenHash", "createdAt", "expiry", "lastSeenAt") VALUES (?, ?, ?, ?)`,
+		sessionTokenHash(token), now, expiry.Format(time.RFC3339), now)
 	return token, expiry, err
 }
 
@@ -290,6 +320,15 @@ func (a *Admin) deleteSession(token string) {
 		return
 	}
 	_, _ = a.DB.Exec(`DELETE FROM "admin_sessions" WHERE "tokenHash" = ?`, sessionTokenHash(token))
+}
+
+// Audit records a destructive/config action in the durable admin_audit
+// trail. Exported so the API handlers can log sensitive client actions too.
+func (a *Admin) Audit(op, target, detail string) {
+	if a == nil || a.DB == nil {
+		return
+	}
+	a.audit(op, target, detail)
 }
 
 // audit records a destructive/config admin action durably (the struct log
@@ -318,6 +357,7 @@ func (a *Admin) guard(next http.HandlerFunc) http.HandlerFunc {
 func (a *Admin) login(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Token string `json:"token"`
+		Code  string `json:"code"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&body)
 	ip := adminClientIP(r)
@@ -330,6 +370,12 @@ func (a *Admin) login(w http.ResponseWriter, r *http.Request) {
 		// damp brute-force guessing of the shared token on top of the limiter
 		time.Sleep(300 * time.Millisecond)
 		jsonError(w, http.StatusUnauthorized, "wrong token")
+		return
+	}
+	if !a.CheckTOTP(body.Code, time.Now()) {
+		a.recordLoginFailure(ip)
+		time.Sleep(300 * time.Millisecond)
+		jsonError(w, http.StatusUnauthorized, "wrong or missing authenticator code")
 		return
 	}
 	a.resetLoginFailure(ip)
@@ -345,7 +391,7 @@ func (a *Admin) login(w http.ResponseWriter, r *http.Request) {
 		HttpOnly: true,
 		Secure:   adminIsHTTPS(r),
 		SameSite: http.SameSiteStrictMode,
-		MaxAge:   12 * 3600,
+		MaxAge:   a.adminSessionMaxAge(),
 	})
 	a.audit("admin.login", "", "")
 	writeJSON(w, map[string]any{"ok": true})
@@ -445,6 +491,16 @@ func jsonError(w http.ResponseWriter, code int, msg string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(code)
 	_ = json.NewEncoder(w).Encode(map[string]any{"error": msg})
+}
+
+func (a *Admin) adminSessionMaxAge() int {
+	hours := 12
+	if a.Config != nil {
+		if h := a.Config.Get().AdminSessionHours; h > 0 {
+			hours = h
+		}
+	}
+	return hours * 3600
 }
 
 // apiHealth — version, uptime, db size.
@@ -880,7 +936,14 @@ func (a *Admin) backupPrefix() string {
 // newest 5 backups, and audits the creation. Shared by the admin API
 // handler and the nightly scheduled task.
 func (a *Admin) Backup() (string, error) {
-	name := a.backupPrefix() + time.Now().UTC().Format("20060102-150405") + ".db"
+	base := a.backupPrefix() + time.Now().UTC().Format("20060102-150405")
+	name := base + ".db"
+	for i := 1; ; i++ {
+		if _, err := os.Stat(name); os.IsNotExist(err) {
+			break
+		}
+		name = fmt.Sprintf("%s-%d.db", base, i)
+	}
 	quoted := strings.ReplaceAll(name, "'", "''")
 	if _, err := a.DB.Exec(`VACUUM INTO '` + quoted + `'`); err != nil {
 		return "", err
@@ -953,6 +1016,31 @@ func (a *Admin) apiBackupDownload(w http.ResponseWriter, r *http.Request) {
 	a.audit("backup.download", file, "")
 	w.Header().Set("Content-Disposition", `attachment; filename="`+file+`"`)
 	http.ServeContent(w, r, file, info.ModTime(), f)
+}
+
+// RestoreBackup validates a backup snapshot, saves a pre-restore snapshot,
+// closes the live DB handle, and atomically swaps the backup into place.
+// The caller must restart the process to reopen the restored database.
+func (a *Admin) RestoreBackup(backupPath string) (string, error) {
+	if a == nil || a.DB == nil || a.DBPath == "" {
+		return "", fmt.Errorf("database path is not configured")
+	}
+	if err := store.ValidateDatabaseFile(backupPath); err != nil {
+		return "", err
+	}
+	a.audit("restore", filepath.Base(backupPath), "")
+	safety, err := a.Backup()
+	if err != nil {
+		return "", fmt.Errorf("pre-restore snapshot: %w", err)
+	}
+	safetyPath := filepath.Join(filepath.Dir(a.DBPath), safety)
+	if err := a.DB.Close(); err != nil {
+		return "", fmt.Errorf("close database: %w", err)
+	}
+	if err := store.ReplaceDatabaseFile(a.DBPath, backupPath); err != nil {
+		return "", err
+	}
+	return safetyPath, nil
 }
 
 // apiAudit — the durable admin action trail, newest first.

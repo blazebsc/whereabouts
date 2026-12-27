@@ -132,6 +132,7 @@ func (s *Server) handleAccountCreate(w http.ResponseWriter, r *http.Request) {
 	// auto-login: issue the session immediately (create + session flow)
 	token, expiry := s.Sessions.Create(userID, body.Email)
 	setSessionCookie(w, r, token, expiry)
+	s.audit("api.account.create", userID, "")
 	OK(w, s.userJSON(userID, body.Email, body.Name, "{}"))
 }
 
@@ -435,6 +436,7 @@ func (s *Server) handleAccountPassword(w http.ResponseWriter, r *http.Request) {
 		current, _ := s.resolveSession(r)
 		s.Sessions.RevokeOthers(userID, current)
 	}
+	s.audit("api.account.password", userID, "")
 	var email, name, prefs string
 	_ = s.DB.QueryRow(`SELECT "email", "name", "prefs" FROM "users" WHERE "$id" = ?`, userID).Scan(&email, &name, &prefs)
 	OK(w, s.userJSON(userID, email, name, prefs))

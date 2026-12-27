@@ -52,15 +52,22 @@ func New(env *config.Env, app *laravel.App) Services {
 		logger.Error("admin panel disabled: invalid ADMIN_TOKEN", "err", err)
 		adminToken = ""
 	}
+	totpSecret, err := admin.ValidateTOTPSecret(env.String("ADMIN_TOTP_SECRET", ""))
+	if err != nil {
+		logger.Error("admin panel disabled: invalid ADMIN_TOTP_SECRET", "err", err)
+		adminToken = ""
+		totpSecret = nil
+	}
 	panel := &admin.Admin{
-		DB:      db,
-		DBPath:  dbPath,
-		Token:   adminToken,
-		Config:  cfg,
-		ReqLog:  reqLog,
-		Log:     logger,
-		Start:   time.Now(),
-		Version: "0.1.0",
+		DB:         db,
+		DBPath:     dbPath,
+		Token:      adminToken,
+		TOTPSecret: totpSecret,
+		Config:     cfg,
+		ReqLog:     reqLog,
+		Log:        logger,
+		Start:      time.Now(),
+		Version:    "0.1.0",
 	}
 
 	sessions := httpapi.NewSessionStore(db)

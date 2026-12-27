@@ -39,6 +39,7 @@ type Settings struct {
 	RegistrationOpen            bool         `json:"registrationOpen"`
 	MaintenanceMode             bool         `json:"maintenanceMode"`
 	SessionTTLDays              int          `json:"sessionTTLDays"`
+	AdminSessionHours           int          `json:"adminSessionHours"`
 	PhotonURL                   string       `json:"photonURL"`
 	MapTilerToken               string       `json:"mapTilerToken"`
 	MaxShareHours               int          `json:"maxShareHours"`
@@ -56,6 +57,7 @@ func defaults() Settings {
 		RegistrationOpen:            true,
 		MaintenanceMode:             false,
 		SessionTTLDays:              90,
+		AdminSessionHours:           12,
 		PhotonURL:                   "https://photon.komoot.io",
 		MapTilerToken:               "",
 		MaxShareHours:               72,
@@ -107,6 +109,9 @@ func LoadConfig(db *sql.DB) *ConfigStore {
 			if s.SessionTTLDays > 0 {
 				c.val.SessionTTLDays = s.SessionTTLDays
 			}
+			if s.AdminSessionHours > 0 {
+				c.val.AdminSessionHours = s.AdminSessionHours
+			}
 			if s.PhotonURL != "" {
 				c.val.PhotonURL = s.PhotonURL
 			}
@@ -134,6 +139,30 @@ func LoadConfig(db *sql.DB) *ConfigStore {
 	return c
 }
 
+// DefaultPlanConfig returns the built-in plan shipped with the server.
+func DefaultPlanConfig() PlanConfig {
+	return defaults().Plans[0]
+}
+
+// ActivePlan returns the plan new resources are checked against: the plan
+// matching DefaultPremiumPlan, else the first configured plan, else the
+// built-in default. Safe on a nil store.
+func (c *ConfigStore) ActivePlan() PlanConfig {
+	if c == nil {
+		return DefaultPlanConfig()
+	}
+	s := c.Get()
+	if len(s.Plans) == 0 {
+		return DefaultPlanConfig()
+	}
+	for _, p := range s.Plans {
+		if p.PlanType == s.DefaultPremiumPlan {
+			return p
+		}
+	}
+	return s.Plans[0]
+}
+
 // Get returns the live settings.
 func (c *ConfigStore) Get() Settings {
 	c.mu.RLock()
@@ -145,6 +174,9 @@ func (c *ConfigStore) Get() Settings {
 func (c *ConfigStore) Save(db *sql.DB, s Settings) error {
 	if s.SessionTTLDays < 1 || s.SessionTTLDays > 3650 {
 		return errBadConfig("sessionTTLDays must be 1..3650")
+	}
+	if s.AdminSessionHours < 1 || s.AdminSessionHours > 168 {
+		return errBadConfig("adminSessionHours must be 1..168")
 	}
 	if s.MaxShareHours < 1 || s.MaxShareHours > 8760 {
 		return errBadConfig("maxShareHours must be 1..8760")

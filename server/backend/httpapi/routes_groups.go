@@ -73,6 +73,7 @@ func (s *Server) handleGroupDelete(w http.ResponseWriter, r *http.Request) {
 		Fail(w, http.StatusInternalServerError, "general_error", "Failed to delete group")
 		return
 	}
+	s.audit("api.group.delete", str(doc, "$id"), "")
 	OK(w, map[string]any{"deleted": deleted})
 }
 
@@ -160,6 +161,7 @@ func (s *Server) handleAccountChangeEmail(w http.ResponseWriter, r *http.Request
 		current, _ := s.resolveSession(r)
 		s.Sessions.RevokeOthers(userID, current)
 	}
+	s.audit("api.account.email", userID, body.Email)
 	var name, prefs string
 	_ = s.DB.QueryRow(`SELECT "name", "prefs" FROM "users" WHERE "$id" = ?`, userID).Scan(&name, &prefs)
 	OK(w, s.userJSON(userID, body.Email, name, prefs))
@@ -221,6 +223,7 @@ func (s *Server) handleAccountReset(w http.ResponseWriter, r *http.Request) {
 	} else {
 		s.Sessions.RevokeAll(user.ID)
 	}
+	s.audit("api.account.reset", user.ID, "")
 	OK(w, map[string]any{})
 }
 
@@ -234,6 +237,7 @@ func (s *Server) handleAccountDelete(w http.ResponseWriter, r *http.Request) {
 		Fail(w, http.StatusInternalServerError, "general_error", "Failed to delete account")
 		return
 	}
+	s.audit("api.account.delete", user.ID, "")
 	OK(w, map[string]any{})
 }
 
@@ -259,5 +263,6 @@ func (s *Server) handleUserDeviceDelete(w http.ResponseWriter, r *http.Request) 
 	for _, d := range docs {
 		_ = s.Docs.Delete("devices", d["$id"].(string))
 	}
+	s.audit("api.device.delete", body.DeviceID, "")
 	OK(w, map[string]any{})
 }

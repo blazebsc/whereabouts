@@ -5,7 +5,6 @@ import (
 
 	"go.laravel.com/config"
 	"go.laravel.com/routing"
-	"go.laravel.com/web"
 
 	"app/services"
 )
@@ -31,8 +30,7 @@ func Ported(route *routing.Router, cfg *config.Config) {
 	route.Handle("/health", lazyPorted{}).Timeout(0)
 	route.Handle("/admin", lazyPorted{}).Timeout(0)
 	route.Handle("/admin/{path...}", lazyPorted{}).Timeout(0)
-
-	route.Get("/", func(r *web.Request) *web.Response {
-		return web.Redirect("/admin/")
-	})
+	// root answers the app's connectivity ping with 200 (it HEADs serverUrl
+	// before every request); an admin redirect/404 made clients go offline
+	route.Handle("/", lazyPorted{}).Timeout(0)
 }

@@ -67,14 +67,44 @@ and a `Dockerfile` at `server/Dockerfile` (build context `server/backend/`).
 
 The binary schedules nightly housekeeping itself — a 03:00 UTC database
 backup (next to the DB file, newest 5 kept) and daily pruning of expired
-sessions and week-old push notifications (definitions in
-`server/backend/commands/schedule.go`, inspect with `schedule:list`). To
-run it in production, add one cron entry that invokes the scheduler every
-minute from the directory containing `.env`:
+sessions, week-old push notifications, expired timed shares, stale
+location-focus rows, and history beyond the active plan's retention window
+(definitions in `server/backend/commands/schedule.go`, inspect with
+`schedule:list`). To run it in production, add one cron entry that invokes
+the scheduler every minute from the directory containing `.env`:
 
 ```cron
 * * * * * cd /path/to/server/backend && ./whereabouts-server schedule:run >> /dev/null 2>&1
 ```
+
+### Backups: off-host copy and restore drill
+
+Backups contain account metadata and ciphertext (never plaintext locations or
+passwords), but they still belong off-host and encrypted. Example nightly
+off-host copy with [`age`](https://age-encryption.org) and `rclone`:
+
+```sh
+#!/bin/sh
+set -eu
+LATEST=$(ls -t /var/lib/whereabouts/whereabouts-backup-*.db | head -n 1)
+age -r age1replacewithyourrecipientpublickey "$LATEST" \
+  | rclone rcat "backup-remote:whereabouts/$(basename "$LATEST").age"
+```
+
+Put the recipient public key on the server; keep the private identity offline.
+Restore is an offline operation (stop the service first):
+
+```sh
+age -d -i age-key.txt whereabouts-20260101-030000.db.age > /tmp/restore.db
+systemctl stop whereabouts
+/path/to/whereabouts-server db:restore /tmp/restore.db
+systemctl start whereabouts
+```
+
+`db:restore` validates SQLite integrity and the core schema before touching the
+live file, writes a pre-restore snapshot next to the DB, removes stale
+`-wal`/`-shm` sidecars, and swaps the database atomically. The restored schema
+is migrated on next boot. Practice this drill periodically on a copy.
 
 ### Admin panel source
 
@@ -95,10 +125,16 @@ so the public URL is all users enter.
 ### 4. Configure via the admin panel
 
 Visit `https://api.example.com/admin` and unlock it with your admin token.
+Optionally protect admin login with TOTP 2FA: generate a base32 secret
+(`head -c 20 /dev/urandom | base32 | tr -d '='`), set `ADMIN_TOTP_SECRET` in
+the environment, restart, and add the secret to your authenticator app. The
+operator login screen then requires the 6-digit code. Admin sessions expire
+after 30 minutes idle, plus the absolute `adminSessionHours` setting (1-168 h).
+
 From there you control, among other things:
 
 - **Registration open/closed**, maintenance mode, email feature toggle
-- **Session TTL**, max share hours, history jitter
+- **Session TTL**, admin session lifetime, max share hours, history jitter
 - **Bulk location threshold**, plan grace period, default plan
 - **Plans** — limits and feature flags served to every client
 - **MapTiler token** — unlocks MapTiler styles and labeled hybrid satellite
@@ -176,7 +212,9 @@ Laravel mounts that handler as Bare routes in `server/backend/routes/ported.go`
 - **Admin token**: `ADMIN_TOKEN` must be at least 16 characters (use
   `openssl rand -hex 32`). Empty disables the panel; a weak token disables the
   panel with an error log at boot. Admin login is rate-limited per client IP
-  (persisted in SQLite) and uses a separate `a_session_admin` cookie.
+  (persisted in SQLite), uses a separate `a_session_admin` cookie, times out
+  after 30 minutes idle, and supports optional TOTP 2FA via
+  `ADMIN_TOTP_SECRET` (plus optional action in `admin_audit`).
 - **Sessions & hashing**: login keys are hashed server-side with Argon2id;
   session tokens are stored only as SHA-256 hashes. Password and email changes
   require the current login key and revoke other sessions unless the client
@@ -189,9 +227,25 @@ Laravel mounts that handler as Bare routes in `server/backend/routes/ported.go`
 - **Data files & backups**: the SQLite DB (plus `-wal`/`-shm`) and admin
   backups are chmod 0600. The systemd unit uses `UMask=0077` and hardening
   directives. Keep backups off-host/encrypted; they contain account metadata
-  and ciphertext (but never plaintext locations or passwords).
+  and ciphertext (but never plaintext locations or passwords). Restore with
+  `db:restore` while stopped; it validates the file, snapshots the current DB
+  first, and removes stale WAL/SHM sidecars.
+- **Encrypted blob storage**: profile/group images are uploaded as opaque
+  ciphertext (`/v1/storage/buckets/{profiles|groups}/files/...`); `profiles`
+  blobs are owner-only, `groups` blobs are group-member-only, capped at 5 MB,
+  and cleaned up by group/account cascades. The server never holds image keys.
+- **Plan enforcement & retention**: plan limits are enforced on creates
+  (groups/members/devices/places/zones/personal devices/personal codes) and
+  history uploads older than the retention window are dropped; the nightly
+  `prune-data` job enforces the same window for stored history, timed shares,
+  and stale focus rows.
+- **Audit trail**: destructive and sensitive actions (group/member/place/zone/
+  share/device deletes, key updates/rotations, account create/email/password/
+  reset/delete, storage upload/delete, and all admin mutations) are recorded in
+  `admin_audit` and visible in the panel's Audit page.
 - **Headers**: API/admin responses send `X-Content-Type-Options: nosniff`,
   `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY` (plus a CSP on the
   admin panel) and HSTS over HTTPS. Request bodies are size-limited per route.
-- **Verification**: CI runs `go test ./...`, `go vet ./...`, `govulncheck ./...`
-  and `pnpm audit` for the admin panel.
+- **Verification**: CI runs `gofmt` check, `go vet ./...`,
+  `go test -race ./...`, `govulncheck ./...` and `pnpm audit` for the admin
+  panel. See `SECURITY.md` for the threat model and hardening checklist.

@@ -138,6 +138,7 @@ func (s *Server) handleTimedShareStop(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = s.Docs.Delete("timed_shares", shareID)
+	s.audit("api.timed_share.stop", shareID, "")
 	OK(w, map[string]any{})
 }
 

@@ -56,6 +56,7 @@ func Open(path string) (*sql.DB, error) {
 	// EXISTS does not alter existing tables)
 	for _, spec := range []struct{ table, col, typ string }{
 		{"push_notifications", "readUserId", "TEXT"},
+		{"admin_sessions", "lastSeenAt", "TEXT"},
 	} {
 		if _, err := db.Exec(`ALTER TABLE "` + spec.table + `" ADD COLUMN "` + spec.col + `" ` + spec.typ); err != nil &&
 			!strings.Contains(err.Error(), "duplicate column") {
@@ -134,8 +135,10 @@ func isHexTokenHash(s string) bool {
 }
 
 // SchemaVersion is stored in PRAGMA user_version after Open applies schema.sql.
-// 1: original schema; 2: readUserId + derived doc-id fixes' indexes.
-const SchemaVersion = 3
+// 1: original schema; 2: readUserId + derived doc-id fixes' indexes;
+// 3: hardening tables/indexes; 4: admin_sessions.lastSeenAt;
+// 5: storage_files.
+const SchemaVersion = 5
 
 // migrateGroupKeyVersions — groups created with groupKeyVersion 0 (an older
 // binary wrote the client's userKeyVersion instead of the contract's
