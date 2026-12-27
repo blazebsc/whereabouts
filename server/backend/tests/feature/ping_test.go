@@ -464,6 +464,52 @@ func TestTablesDBOrQueryAndLimit(t *testing.T) {
 	}
 }
 
+// PushNotificationHandler queries push_notifications with
+// OR(equal deviceId [[deviceId, sessionId]], isNull deviceId). The nested
+// list is valid Appwrite value syntax and must not 500 the SQLite store.
+func TestTablesDBOrQueryWithListValue(t *testing.T) {
+	e := newTestEnv(t)
+	if _, err := e.svc.DB.Exec(`INSERT INTO push_notifications ("$id", type, importance, deviceId, readUserId) VALUES ('pn-a','sos','high','dev1',?), ('pn-b','sos','high',NULL,?)`, e.ownerID, e.ownerID); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	orQ := `{"method":"or","values":[{"method":"equal","attribute":"deviceId","values":[["dev1","sess1"]]},{"method":"isNull","attribute":"deviceId"}]}`
+	path := "/v1/tablesdb/data_main/tables/push_notifications/rows?queries[]=" + url.QueryEscape(orQ)
+	code, out := e.do(e.owner, "GET", path, nil)
+	if code != 200 {
+		t.Fatalf("list push_notifications: code=%d out=%v", code, out)
+	}
+	rows, _ := out["rows"].([]any)
+	if len(rows) != 2 {
+		t.Fatalf("rows=%d want 2: %v", len(rows), out)
+	}
+}
+
+// Session-invalid 401s must use the Appwrite error type the clients'
+// session monitor recognizes (general_unauthorized_scope); with a plain
+// "unauthorized" type the client never runs its expiry/logout flow and
+// a stale-token install spins forever on the loading screen.
+func TestUnauthorizedTypeIsGeneralUnauthorizedScope(t *testing.T) {
+	e := newTestEnv(t)
+	code, out := e.do(e.other, "GET", "/v1/account", nil)
+	_ = code
+	// outsider is logged in; use a fresh cookieless client instead
+	fresh := e.client()
+	code, out = e.do(fresh, "GET", "/v1/account", nil)
+	if code != 401 {
+		t.Fatalf("code=%d want 401, out=%v", code, out)
+	}
+	data, _ := out["data"].(map[string]any)
+	// bare /v1 shape: error payload is at top level after unwrap? the
+	// envelope for errors keeps {"data":{...}} — accept either location
+	errType, _ := data["type"].(string)
+	if errType == "" {
+		errType, _ = out["type"].(string)
+	}
+	if errType != "general_unauthorized_scope" {
+		t.Fatalf("401 type=%q want general_unauthorized_scope (out=%v)", errType, out)
+	}
+}
+
 func TestTablesDBUpdatePlansForbidden(t *testing.T) {
 	e := newTestEnv(t)
 	if _, err := e.svc.DB.Exec(`INSERT INTO plans ("$id", planType, billingPeriod) VALUES ('plan1','free','monthly')`); err != nil {

@@ -9,11 +9,11 @@ import (
 func (s *Server) requireAuth(w http.ResponseWriter, r *http.Request) bool {
 	token := BearerToken(r)
 	if token == "" {
-		Fail(w, http.StatusUnauthorized, "unauthorized", "No session token")
+		Fail(w, http.StatusUnauthorized, "general_unauthorized_scope", "No session token")
 		return false
 	}
 	if _, ok := s.Sessions.Resolve(token); !ok {
-		Fail(w, http.StatusUnauthorized, "unauthorized", "Session expired or invalid")
+		Fail(w, http.StatusUnauthorized, "general_unauthorized_scope", "Session expired or invalid")
 		return false
 	}
 	return true

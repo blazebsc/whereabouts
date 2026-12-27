@@ -194,7 +194,7 @@ func (s *Server) resolveSession(r *http.Request) (string, bool) {
 func (s *Server) requireSession(w http.ResponseWriter, r *http.Request) (userID string, ok bool) {
 	token, valid := s.resolveSession(r)
 	if !valid {
-		Fail(w, http.StatusUnauthorized, "unauthorized", "No valid session")
+		Fail(w, http.StatusUnauthorized, "general_unauthorized_scope", "No valid session")
 		return "", false
 	}
 	rec, _ := s.Sessions.Resolve(token)
@@ -213,7 +213,7 @@ func (s *Server) handleAccountGet(w http.ResponseWriter, r *http.Request) {
 		`SELECT "email", "name", "prefs" FROM "users" WHERE "$id" = ?`, userID,
 	).Scan(&email, &name, &prefs)
 	if err != nil {
-		Fail(w, http.StatusUnauthorized, "unauthorized", "User not found")
+		Fail(w, http.StatusUnauthorized, "general_unauthorized_scope", "User not found")
 		return
 	}
 	u := userJSON(userID, email, name, prefs)
@@ -262,12 +262,12 @@ func (s *Server) handleAccountSessionsList(w http.ResponseWriter, r *http.Reques
 func (s *Server) handleAccountSessionGet(w http.ResponseWriter, r *http.Request) {
 	token, ok := s.resolveSession(r)
 	if !ok {
-		Fail(w, http.StatusUnauthorized, "unauthorized", "No valid session")
+		Fail(w, http.StatusUnauthorized, "general_unauthorized_scope", "No valid session")
 		return
 	}
 	rec, found := s.Sessions.Resolve(token)
 	if !found {
-		Fail(w, http.StatusUnauthorized, "unauthorized", "No valid session")
+		Fail(w, http.StatusUnauthorized, "general_unauthorized_scope", "No valid session")
 		return
 	}
 	OK(w, sessionJSON(sessionIDFor(token), rec.UserID, token, rec.Expiry))
@@ -277,12 +277,12 @@ func (s *Server) handleAccountSessionGet(w http.ResponseWriter, r *http.Request)
 func (s *Server) handleAccountSessionRenew(w http.ResponseWriter, r *http.Request) {
 	token, ok := s.resolveSession(r)
 	if !ok {
-		Fail(w, http.StatusUnauthorized, "unauthorized", "No valid session")
+		Fail(w, http.StatusUnauthorized, "general_unauthorized_scope", "No valid session")
 		return
 	}
 	rec, found := s.Sessions.Resolve(token)
 	if !found {
-		Fail(w, http.StatusUnauthorized, "unauthorized", "No valid session")
+		Fail(w, http.StatusUnauthorized, "general_unauthorized_scope", "No valid session")
 		return
 	}
 	_, _ = s.DB.Exec(`DELETE FROM "sessions" WHERE "token" = ?`, token)

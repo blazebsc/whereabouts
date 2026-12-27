@@ -59,6 +59,18 @@ func TestListOrLimitAndEmptyValues(t *testing.T) {
 		t.Fatalf("limit rows=%d want 1", len(rows))
 	}
 
+	// nested list value (client sends [[a, b]] for membership) flattens
+	rows, err = ds.List("locations", []Query{{
+		Method: "equal", Attribute: "deviceId",
+		Values: []any{[]any{"dev-a", "dev-b"}},
+	}})
+	if err != nil {
+		t.Fatalf("nested equal list: %v", err)
+	}
+	if len(rows) != 3 {
+		t.Fatalf("nested equal rows=%d want 3", len(rows))
+	}
+
 	// empty values must not panic and must not match
 	rows, err = ds.List("locations", []Query{
 		{Method: "equal", Attribute: "deviceId", Values: []any{}},

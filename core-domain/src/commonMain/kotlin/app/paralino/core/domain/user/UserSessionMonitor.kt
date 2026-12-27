@@ -19,7 +19,10 @@ class UserSessionMonitor {
         const val invalidCredentials: String = "user_invalid_credentials"
 
         val unauthorizedTypes: List<String> = listOf(
-            "general_unauthorized_scope", userBlocked
+            "general_unauthorized_scope", userBlocked,
+            // older self-host backends send plain "unauthorized" for
+            // invalid/expired sessions — treat it as expiry too
+            "unauthorized"
         )
     }
 

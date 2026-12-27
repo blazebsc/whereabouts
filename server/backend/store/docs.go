@@ -333,24 +333,25 @@ func queryClause(q Query, cols map[string]string) (string, []any) {
 	}
 	col := `"` + q.Attribute + `"`
 	switch q.Method {
-	case "equal":
-		if len(q.Values) == 0 {
-			return "1 = 0", nil
-		}
-		ph := make([]string, len(q.Values))
-		for i := range q.Values {
-			ph[i] = "?"
-		}
-		return col + " IN (" + strings.Join(ph, ",") + ")", q.Values
-	case "notEqual":
-		if len(q.Values) == 0 {
+	case "equal", "notEqual":
+		// Clients pass a list value for membership: values is then a nested
+		// array ([[a, b]]). Appwrite flattens that; do the same here.
+		vals := flattenValues(q.Values)
+		if len(vals) == 0 {
+			if q.Method == "equal" {
+				return "1 = 0", nil
+			}
 			return "", nil
 		}
-		ph := make([]string, len(q.Values))
-		for i := range q.Values {
+		ph := make([]string, len(vals))
+		for i := range vals {
 			ph[i] = "?"
 		}
-		return col + " NOT IN (" + strings.Join(ph, ",") + ")", q.Values
+		op := " IN ("
+		if q.Method == "notEqual" {
+			op = " NOT IN ("
+		}
+		return col + op + strings.Join(ph, ",") + ")", vals
 	case "lessThan", "lessThanEqual", "greaterThan", "greaterThanEqual":
 		if len(q.Values) == 0 {
 			return "", nil
@@ -366,6 +367,25 @@ func queryClause(q Query, cols map[string]string) (string, []any) {
 		return col + " IS NOT NULL", nil
 	}
 	return "", nil
+}
+
+// flattenValues expands one level of nested value lists (and []string)
+// into a flat argument list, preserving scalars.
+func flattenValues(values []any) []any {
+	out := make([]any, 0, len(values))
+	for _, v := range values {
+		switch vv := v.(type) {
+		case []any:
+			out = append(out, flattenValues(vv)...)
+		case []string:
+			for _, s := range vv {
+				out = append(out, s)
+			}
+		default:
+			out = append(out, v)
+		}
+	}
+	return out
 }
 
 // queryFromMap converts a decoded wire query object

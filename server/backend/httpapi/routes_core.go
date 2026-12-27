@@ -28,7 +28,7 @@ func (s *Server) requireUser(w http.ResponseWriter, r *http.Request) (User, bool
 		err := s.DB.QueryRow(`SELECT "email" FROM "users" WHERE "$id" = ?`, userID).Scan(&email)
 		if err != nil {
 			// session for a user that no longer exists — dead credential
-			Fail(w, http.StatusUnauthorized, "unauthorized", "No valid session")
+			Fail(w, http.StatusUnauthorized, "general_unauthorized_scope", "No valid session")
 			return User{}, false
 		}
 		return User{ID: userID, Email: email}, true
@@ -39,13 +39,13 @@ func (s *Server) requireUser(w http.ResponseWriter, r *http.Request) (User, bool
 			var email string
 			err := s.DB.QueryRow(`SELECT "email" FROM "users" WHERE "$id" = ?`, rec.UserID).Scan(&email)
 			if err != nil {
-				Fail(w, http.StatusUnauthorized, "unauthorized", "No valid session")
+				Fail(w, http.StatusUnauthorized, "general_unauthorized_scope", "No valid session")
 				return User{}, false
 			}
 			return User{ID: rec.UserID, Email: rec.Email}, true
 		}
 	}
-	Fail(w, http.StatusUnauthorized, "unauthorized", "No valid session")
+	Fail(w, http.StatusUnauthorized, "general_unauthorized_scope", "No valid session")
 	return User{}, false
 }
 
