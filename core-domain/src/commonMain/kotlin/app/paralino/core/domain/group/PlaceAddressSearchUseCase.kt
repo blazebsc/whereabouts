@@ -9,6 +9,7 @@ import app.paralino.core.repo.api.IFunctionsApi
 import app.paralino.core.repo.api.ServerFunction
 import app.paralino.core.repo.api.runAndWait
 import app.paralino.core.repo.base.BaseRepository
+import app.paralino.core.utils.exceptions.GeocodingDisabledException
 import app.paralino.core.utils.extensions.roundToPrecision
 
 class PlaceAddressSearchUseCase(
@@ -45,7 +46,11 @@ class PlaceAddressSearchUseCase(
                 throw response.remoteException
             }
 
-            response.response<PlaceAddressSearchResponse>().data
+            val data = response.response<PlaceAddressSearchResponse>().data
+            if (data.disabled) {
+                throw GeocodingDisabledException()
+            }
+            data
         }
     }
 

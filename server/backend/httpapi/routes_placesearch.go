@@ -37,9 +37,16 @@ func (s *Server) handlePlacesSearch(w http.ResponseWriter, r *http.Request) {
 		params.Set("lon", fmt.Sprint(body.Lng))
 	}
 
-	photon := "https://photon.komoot.io"
-	if s.Admin != nil && s.Admin.Config != nil && s.Admin.Config.Get().PhotonURL != "" {
-		photon = s.Admin.Config.Get().PhotonURL
+	photon := ""
+	if s.Admin != nil && s.Admin.Config != nil {
+		photon = strings.TrimRight(strings.TrimSpace(s.Admin.Config.Get().PhotonURL), "/")
+	}
+	// Privacy mode: no geocoder configured (or an invalid one) means no
+	// outbound request at all. Clients surface the disabled flag clearly.
+	if u, err := url.Parse(photon); photon == "" || err != nil ||
+		(u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		OK(w, map[string]any{"results": []any{}, "disabled": true})
+		return
 	}
 	client := &http.Client{Timeout: 8 * time.Second}
 	resp, err := client.Get(photon + "/api?" + params.Encode())

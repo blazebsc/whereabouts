@@ -110,6 +110,13 @@ class GenericServerException(
     cause: Throwable? = null
 ) : BaseRemoteException(message = message, cause = cause, code = code, type = type)
 
+class GeocodingDisabledException : BaseRemoteException(
+    message = "Place search is disabled on this server",
+    cause = null,
+    code = null,
+    type = "geocoding_disabled"
+)
+
 class TimeoutException(message: String?, cause: Throwable? = null) : BaseRemoteException(message, cause)
 class DataStillLoadingException(message: String?, cause: Throwable? = null) : BaseRemoteException(message, cause)
 

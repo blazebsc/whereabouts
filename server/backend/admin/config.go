@@ -8,6 +8,7 @@ package admin
 import (
 	"database/sql"
 	"encoding/json"
+	"net/url"
 	"sync"
 )
 
@@ -53,12 +54,15 @@ type Settings struct {
 // defaults — the values the server shipped with.
 func defaults() Settings {
 	return Settings{
-		EmailEnabled:                true,
-		RegistrationOpen:            true,
-		MaintenanceMode:             false,
-		SessionTTLDays:              90,
-		AdminSessionHours:           12,
-		PhotonURL:                   "https://photon.komoot.io",
+		EmailEnabled:      true,
+		RegistrationOpen:  true,
+		MaintenanceMode:   false,
+		SessionTTLDays:    90,
+		AdminSessionHours: 12,
+		// Empty disables remote place search entirely (privacy-preserving
+		// default: no third-party geocoder is contacted until an operator
+		// configures one). Point this at a self-hosted Photon instance.
+		PhotonURL:                   "",
 		MapTilerToken:               "",
 		MaxShareHours:               72,
 		BulkLocationAPIThreshold:    3,
@@ -170,6 +174,13 @@ func (c *ConfigStore) Get() Settings {
 	return c.val
 }
 
+// SetPhotonURL overrides the geocoder URL at boot (used by PHOTON_URL).
+func (c *ConfigStore) SetPhotonURL(u string) {
+	c.mu.Lock()
+	c.val.PhotonURL = u
+	c.mu.Unlock()
+}
+
 // Save validates and persists new settings.
 func (c *ConfigStore) Save(db *sql.DB, s Settings) error {
 	if s.SessionTTLDays < 1 || s.SessionTTLDays > 3650 {
@@ -192,6 +203,12 @@ func (c *ConfigStore) Save(db *sql.DB, s Settings) error {
 	}
 	if s.DefaultPremiumPlan == "" {
 		return errBadConfig("defaultPremiumPlan is required")
+	}
+	if s.PhotonURL != "" {
+		u, err := url.Parse(s.PhotonURL)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			return errBadConfig("photonURL must be an http(s) URL, or empty to disable place search")
+		}
 	}
 	if len(s.Plans) == 0 {
 		return errBadConfig("at least one plan is required")

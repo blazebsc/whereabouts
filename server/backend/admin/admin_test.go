@@ -89,6 +89,32 @@ func TestAdminSessionLifecycle(t *testing.T) {
 	}
 }
 
+func TestPhotonURLDisabledByDefaultAndValidated(t *testing.T) {
+	a := testAdmin(t)
+	if a.Config.Get().PhotonURL != "" {
+		t.Fatalf("default PhotonURL = %q, want empty (disabled)", a.Config.Get().PhotonURL)
+	}
+	s := a.Config.Get()
+	for _, bad := range []string{"ftp://example.com", "not a url", "http://", "javascript:alert(1)"} {
+		s.PhotonURL = bad
+		if err := a.Config.Save(a.DB, s); err == nil {
+			t.Errorf("Save accepted invalid photonURL %q", bad)
+		}
+	}
+	s.PhotonURL = "http://photon.internal:2322"
+	if err := a.Config.Save(a.DB, s); err != nil {
+		t.Fatalf("Save rejected self-hosted photonURL: %v", err)
+	}
+	s.PhotonURL = ""
+	if err := a.Config.Save(a.DB, s); err != nil {
+		t.Fatalf("Save rejected empty photonURL: %v", err)
+	}
+	reloaded := LoadConfig(a.DB)
+	if reloaded.Get().PhotonURL != "" {
+		t.Fatalf("reloaded PhotonURL = %q, want empty", reloaded.Get().PhotonURL)
+	}
+}
+
 func TestLoginLimiterBlocksAfterMaxAttempts(t *testing.T) {
 	a := testAdmin(t)
 	ip := "203.0.113.9"

@@ -125,6 +125,29 @@ SPEED_LIMIT_PACK_PATH=/var/lib/whereabouts/speed-limits.txt
 Users load it in Settings → General → Speed limits (default URL is your
 server's `/speed-limits/pack`). Edit the URL in that dialog for a custom host.
 
+### Place search & map privacy
+
+Place search (`POST /v1/places/search`) is **disabled by default** so the
+server never silently forwards addresses or coordinates to a third-party
+geocoder. While disabled it returns `{"results": [], "disabled": true}`
+without any outbound request, and the app tells users to pick the location on
+the map instead. To enable it, run your own
+[Photon](https://github.com/komoot/photon) instance and set **Photon URL** in
+the admin panel (or `PHOTON_URL` in `.env` at boot), e.g.
+`http://photon:2322`. The configured URL must be `http(s)`, and clearing it
+disables search again immediately. Users can also turn off sending their
+coarse location (2 decimal places) with place searches in Settings → Place
+search.
+
+Map tiles are fetched directly by each device through MapLibre, not proxied by
+the server. Default styles use OpenFreeMap (`tiles.openfreemap.org`);
+configuring a MapTiler token switches styles and satellite imagery to
+MapTiler, and the keyless satellite fallback uses ESRI World Imagery. Those
+requests reveal the user's IP address and viewed map area to the tile
+provider, independently of E2EE location data. For full network privacy,
+leave the MapTiler token empty and use custom HTTPS style/tile URLs in the
+app's map settings pointing at self-hosted tiles.
+
 ### Crash detection & emergency settings
 
 Settings → General includes fork safety controls on all platforms: crash
@@ -170,6 +193,9 @@ From there you control, among other things:
 - **Session TTL**, admin session lifetime, max share hours, history jitter
 - **Bulk location threshold**, plan grace period, default plan
 - **Plans** — limits and feature flags served to every client
+- **Photon URL** — self-hosted geocoder for place search. Empty (default)
+  disables remote place search entirely; no third-party geocoder is ever
+  contacted. `PHOTON_URL` in `.env` overrides it at boot.
 - **MapTiler token** — unlocks MapTiler styles and labeled hybrid satellite
   for every user of your server. Without it everyone gets the free
   OpenFreeMap styles and keyless satellite.
@@ -263,6 +289,11 @@ Laravel mounts that handler as Bare routes in `server/backend/routes/ported.go`
   and ciphertext (but never plaintext locations or passwords). Restore with
   `db:restore` while stopped; it validates the file, snapshots the current DB
   first, and removes stale WAL/SHM sidecars.
+- **Geocoder privacy**: no third-party Photon default is baked in. Place
+  searches only leave the server when an operator explicitly configures a
+  self-hosted Photon URL, and the server validates that URL and rejects
+  non-HTTP schemes. Map tile requests go directly from the device to the tile
+  host (see *Place search & map privacy* above).
 - **Encrypted blob storage**: profile/group images are uploaded as opaque
   ciphertext (`/v1/storage/buckets/{profiles|groups}/files/...`); `profiles`
   blobs are owner-only, `groups` blobs are group-member-only, capped at 5 MB,

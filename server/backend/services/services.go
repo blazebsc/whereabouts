@@ -44,6 +44,9 @@ func New(env *config.Env, app *laravel.App) Services {
 
 	logger := slog.Default()
 	cfg := admin.LoadConfig(db)
+	if photonURL, ok := env.Lookup("PHOTON_URL"); ok {
+		cfg.SetPhotonURL(photonURL)
+	}
 	reqLog := admin.NewRequestLog(cfg.Get().RequestLogLines)
 	adminToken := env.String("ADMIN_TOKEN", "")
 	if err := admin.ValidateToken(adminToken); err != nil {

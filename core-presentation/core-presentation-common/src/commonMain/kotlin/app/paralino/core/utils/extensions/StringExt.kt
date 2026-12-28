@@ -7,6 +7,7 @@ import app.paralino.core.utils.exceptions.BaseRemoteException
 import app.paralino.core.utils.exceptions.DataStillLoadingException
 import app.paralino.core.utils.exceptions.DecryptionException
 import app.paralino.core.utils.exceptions.EncryptionException
+import app.paralino.core.utils.exceptions.GeocodingDisabledException
 import app.paralino.core.utils.exceptions.InternalConnectionException
 import app.paralino.core.utils.exceptions.MissingCryptoKeyException
 import app.paralino.core.utils.exceptions.MissingGroupKeyException
@@ -19,6 +20,7 @@ import app.paralino.core.utils.exceptions.UnverifiedUserException
 fun Throwable?.errorString(): String {
     val error = this
     return when (error) {
+        is GeocodingDisabledException -> MR.strings.error_geocoding_disabled.localizedString()
         is UnverifiedUserException -> MR.strings.info_email_confirm.localizedString()
         is RemoteConnectionException -> {
             when (error.code) {

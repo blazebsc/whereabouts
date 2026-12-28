@@ -572,7 +572,8 @@ data class PlaceAddressSearchPayload(
 
 @Serializable
 data class PlaceAddressSearchResponse(
-    val results: List<PlaceAddressSearchResult>
+    val results: List<PlaceAddressSearchResult>,
+    val disabled: Boolean = false
 )
 
 @Serializable
