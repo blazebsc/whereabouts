@@ -106,6 +106,39 @@ live file, writes a pre-restore snapshot next to the DB, removes stale
 `-wal`/`-shm` sidecars, and swaps the database atomically. The restored schema
 is migrated on next boot. Practice this drill periodically on a copy.
 
+### Offline speed-limit packs (optional)
+
+The app can show OSM speed limits on the speed bubble and highlight
+over-limit speeds. Lookups run entirely on-device — the client downloads one
+regional pack from the backend (`GET /speed-limits/pack`) and never sends
+coordinates for lookup.
+
+Generate a pack from OpenStreetMap `maxspeed` data (ODbL, (c) OpenStreetMap
+contributors) with the bundled tool:
+
+```sh
+python3 tools/speedlimit_pack.py --bbox 52.35,4.85,52.39,4.95 -o speed-limits.txt
+# then set on the server and restart:
+SPEED_LIMIT_PACK_PATH=/var/lib/whereabouts/speed-limits.txt
+```
+
+Users load it in Settings → General → Speed limits (default URL is your
+server's `/speed-limits/pack`). Edit the URL in that dialog for a custom host.
+
+### Crash detection & emergency settings
+
+Settings → General includes fork safety controls on all platforms: crash
+detection opt-in and limitations, two-wheeler mode, emergency SMS contacts,
+optional emergency-number auto-dial (Android `CALL_PHONE` if granted, otherwise
+dialer; iOS `tel:` prompt), and offline speed limits. Crash detection arms only
+while driving; poor GPS accuracy and noisy sensor baselines are rejected, and
+the shared detector requires impact + velocity drop + stillness (coaster rides
+and hard braking are filtered). It is a best-effort aid, not a guarantee.
+
+Circle SOS acknowledgements: when a member taps **I'm responding** on an SOS
+notification, the server stores the acknowledgement in `sos_alerts` and sends
+a `sos_ack` push to the sender and the rest of the circle.
+
 ### Admin panel source
 
 The panel UI source lives in `server/backend/admin-ui/`; rebuild the

@@ -76,15 +76,16 @@ func New(env *config.Env, app *laravel.App) Services {
 	}
 
 	srv := &httpapi.Server{
-		DB:            db,
-		Docs:          store.NewDocStore(db),
-		Sessions:      sessions,
-		Log:           logger,
-		Version:       "0.1.0",
-		MapTilerToken: env.String("MAPTILER_TOKEN", ""),
-		Admin:         panel,
-		ReqLog:        reqLog,
-		AuthGuard:     httpapi.NewLoginGuard(db),
+		DB:                 db,
+		Docs:               store.NewDocStore(db),
+		Sessions:           sessions,
+		Log:                logger,
+		Version:            "0.1.0",
+		MapTilerToken:      env.String("MAPTILER_TOKEN", ""),
+		Admin:              panel,
+		ReqLog:             reqLog,
+		AuthGuard:          httpapi.NewLoginGuard(db),
+		SpeedLimitPackPath: env.String("SPEED_LIMIT_PACK_PATH", ""),
 	}
 
 	return Services{

@@ -30,6 +30,7 @@ func Ported(route *routing.Router, cfg *config.Config) {
 	route.Handle("/health", lazyPorted{}).Timeout(0)
 	route.Handle("/admin", lazyPorted{}).Timeout(0)
 	route.Handle("/admin/{path...}", lazyPorted{}).Timeout(0)
+	route.Handle("/speed-limits/pack", lazyPorted{}).Timeout(0)
 	// root answers the app's connectivity ping with 200 (it HEADs serverUrl
 	// before every request); an admin redirect/404 made clients go offline
 	route.Handle("/", lazyPorted{}).Timeout(0)

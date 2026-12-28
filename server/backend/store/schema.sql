@@ -402,6 +402,20 @@ CREATE TABLE IF NOT EXISTS "storage_files" (
 CREATE INDEX IF NOT EXISTS "idx_storage_files_owner" ON "storage_files" (ownerUserId);
 CREATE INDEX IF NOT EXISTS "idx_storage_files_group" ON "storage_files" (groupId);
 
+-- sos_alerts (recent SOS/crash triggers, for circle acknowledgement)
+CREATE TABLE IF NOT EXISTS "sos_alerts" (
+  "$id" TEXT PRIMARY KEY,
+  "ownerUserId" TEXT NOT NULL,
+  "groupId" TEXT NOT NULL,
+  "reason" TEXT NOT NULL DEFAULT 'sos',
+  "severity" TEXT,
+  "createdAt" TEXT NOT NULL,
+  "expiresAt" TEXT NOT NULL,
+  "ackUserId" TEXT,
+  "ackAt" TEXT
+);
+CREATE INDEX IF NOT EXISTS "idx_sos_alerts_owner" ON "sos_alerts" (ownerUserId, groupId, createdAt);
+
 -- admin_audit (durable record of destructive/config admin actions)
 CREATE TABLE IF NOT EXISTS "admin_audit" (
   "id" INTEGER PRIMARY KEY AUTOINCREMENT,

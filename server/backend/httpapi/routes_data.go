@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -1324,6 +1325,8 @@ func (s *Server) handleSOS(w http.ResponseWriter, r *http.Request) {
 	var body map[string]any
 	_ = json.NewDecoder(r.Body).Decode(&body)
 	wanted := str(body, "groupId")
+	reason := firstNonEmpty(str(body, "reason"), "sos")
+	severity := str(body, "severity")
 
 	memberships, _ := s.Docs.List("group_members", []store.Query{
 		{Method: "equal", Attribute: "ownerUserId", Values: []any{user.ID}},
@@ -1355,11 +1358,30 @@ func (s *Server) handleSOS(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	now := store.NowUTCString()
+	expiresAt := time.Now().UTC().Add(2 * time.Hour).Format(time.RFC3339)
+	alertByGroup := map[string]string{}
+	for _, gid := range targetGroup {
+		if _, ok := alertByGroup[gid]; ok || gid == "" {
+			continue
+		}
+		id := store.NewID()
+		if _, err := s.DB.Exec(
+			`INSERT INTO "sos_alerts" ("$id", "ownerUserId", "groupId", "reason", "severity", "createdAt", "expiresAt") VALUES (?, ?, ?, ?, ?, ?, ?)`,
+			id, user.ID, gid, reason, severity, now, expiresAt,
+		); err == nil {
+			alertByGroup[gid] = id
+		}
+	}
+
 	for uid, gid := range targetGroup {
 		content, _ := json.Marshal(map[string]any{
 			"memberUserId": user.ID,
 			"groupId":      gid,
-			"triggerAt":    store.NowUTCString(),
+			"triggerAt":    now,
+			"alertId":      alertByGroup[gid],
+			"reason":       reason,
+			"severity":     severity,
 		})
 		_, _ = s.Docs.Create("push_notifications", store.NewID(), map[string]any{
 			"type": "sos", "importance": "high", "content": string(content),
@@ -1367,6 +1389,7 @@ func (s *Server) handleSOS(w http.ResponseWriter, r *http.Request) {
 			"readUserId": uid,
 		})
 	}
+	s.audit("api.sos.trigger", user.ID, fmt.Sprintf("alerted=%d", len(targetGroup)))
 	OK(w, map[string]any{"alerted": len(targetGroup)})
 }
 

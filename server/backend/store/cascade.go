@@ -11,7 +11,7 @@ func deleteGroupRows(tx *sql.Tx, groupID string) (int64, error) {
 		"group_members", "group_settings", "group_keys", "group_member_keys",
 		"group_device_keys", "group_history", "group_history_keys",
 		"personal_group_keys", "locations", "places", "places_settings",
-		"privacy_zones", "location_focus", "storage_files",
+		"privacy_zones", "location_focus", "storage_files", "sos_alerts",
 	} {
 		n, err := deleteWhere(tx, col, `"groupId" = ?`, groupID)
 		if err != nil {
@@ -107,6 +107,7 @@ func DeleteUserCascade(db *sql.DB, userID string) (int64, error) {
 		{"push_notifications", "readUserId"},
 		{"timed_shares", "ownerUserId"},
 		{"storage_files", "ownerUserId"},
+		{"sos_alerts", "ownerUserId"},
 		{"sessions", "userId"},
 	}
 	for _, spec := range memberScoped {

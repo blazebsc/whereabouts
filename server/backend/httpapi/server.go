@@ -21,15 +21,16 @@ import (
 // keys mirror backend/functions/api/src/main.js exactly — the app's
 // transport speaks that contract.
 type Server struct {
-	DB            *sql.DB
-	Docs          *store.DocStore
-	Sessions      *SessionStore
-	Log           *slog.Logger
-	Version       string
-	MapTilerToken string
-	Admin         *admin.Admin
-	ReqLog        *admin.RequestLog
-	AuthGuard     *LoginGuard
+	DB                 *sql.DB
+	Docs               *store.DocStore
+	Sessions           *SessionStore
+	Log                *slog.Logger
+	Version            string
+	MapTilerToken      string
+	Admin              *admin.Admin
+	ReqLog             *admin.RequestLog
+	AuthGuard          *LoginGuard
+	SpeedLimitPackPath string
 }
 
 // Mux builds the HTTP handler. Only the foundation routes are mounted in
@@ -91,6 +92,7 @@ func (s *Server) routeTable() map[string]http.HandlerFunc {
 		"POST /keys/location":              s.requireUserWrap(s.handleKeysUpdateLocation),
 		"POST /keys/space":                 s.requireUserWrap(s.handleKeysUpdateSpace),
 		"POST /sos":                        s.requireUserWrap(s.handleSOS),
+		"POST /sos/ack":                    s.requireUserWrap(s.handleSOSAck),
 		"PUT /privacy-zones":               s.requireUserWrap(s.handlePrivacyZoneCreate),
 		"PATCH /privacy-zones":             s.requireUserWrap(s.handlePrivacyZoneUpdate),
 		"DELETE /privacy-zones":            s.requireUserWrap(s.handlePrivacyZoneDelete),
@@ -163,6 +165,7 @@ func (s *Server) Mux() http.Handler {
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "version": s.Version})
 	})
+	mux.HandleFunc("GET /speed-limits/pack", s.handleSpeedLimitPack)
 	// root: minimal 200 for the app's connectivity ping (HEAD serverUrl)
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{
