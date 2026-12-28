@@ -4,7 +4,11 @@ import kotlinx.coroutines.flow.StateFlow
 
 enum class SosReason { MANUAL, CRASH }
 
-data class SosCountdown(val secondsLeft: Int, val reason: SosReason)
+data class SosCountdown(
+    val secondsLeft: Int,
+    val reason: SosReason,
+    val severity: String? = null,
+)
 
 interface ISafetyManager {
     /**

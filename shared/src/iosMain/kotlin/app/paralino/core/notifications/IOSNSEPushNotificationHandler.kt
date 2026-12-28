@@ -9,6 +9,7 @@ import app.paralino.core.domain.notifications.processors.LocationSharingStartedN
 import app.paralino.core.domain.notifications.processors.LowBatteryNotificationProcessor
 import app.paralino.core.domain.notifications.processors.NotificationPreCheckProcessor
 import app.paralino.core.domain.notifications.processors.PlaceActivityNotificationProcessor
+import app.paralino.core.domain.notifications.processors.SosAckNotificationProcessor
 import app.paralino.core.domain.notifications.processors.SosNotificationProcessor
 import app.paralino.core.domain.notifications.processors.StatusChangeNotificationProcessor
 import app.paralino.core.logg
@@ -39,6 +40,7 @@ class IOSNSEPushNotificationHandler constructor(
     private val placeActivityNotification: PlaceActivityNotificationProcessor by lazy { get() }
     private val lowBatteryNotification: LowBatteryNotificationProcessor by lazy { get() }
     private val sosNotification: SosNotificationProcessor by lazy { get() }
+    private val sosAckNotification: SosAckNotificationProcessor by lazy { get() }
     private val statusChangeNotification: StatusChangeNotificationProcessor by lazy { get() }
 
     suspend fun retrievePushPresenterPayload(
@@ -155,6 +157,7 @@ class IOSNSEPushNotificationHandler constructor(
             PushNotificationType.LOCATION_REQUEST -> null
             PushNotificationType.LOCATION_FOCUS -> null
             PushNotificationType.SOS -> sosNotification
+            PushNotificationType.SOS_ACK -> sosAckNotification
             PushNotificationType.STATUS_CHANGE -> statusChangeNotification
         }
     }

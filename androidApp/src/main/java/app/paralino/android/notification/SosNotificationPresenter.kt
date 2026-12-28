@@ -52,7 +52,7 @@ class SosNotificationPresenter(
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
 
-        val notification = NotificationCompat.Builder(context, channelId)
+        val builder = NotificationCompat.Builder(context, channelId)
             .setContentTitle(payload.title)
             .setContentText(payload.message ?: "Tap to open Whereabouts")
             .setCategory(NotificationCompat.CATEGORY_ALARM)
@@ -62,7 +62,24 @@ class SosNotificationPresenter(
             .setOngoing(true)
             .setAutoCancel(true)
             .setOnlyAlertOnce(false)
-            .build()
+
+        payload.actions.forEach { action ->
+            val ackIntent = Intent(context, SosAckReceiver::class.java).apply {
+                putExtra(SosAckReceiver.EXTRA_ALERT_ID, action.alertId)
+                putExtra(SosAckReceiver.EXTRA_MEMBER_USER_ID, action.memberUserId)
+                putExtra(SosAckReceiver.EXTRA_GROUP_ID, action.groupId)
+                putExtra(SosAckReceiver.EXTRA_NOTIFICATION_ID, payload.notificationId)
+            }
+            val actionPendingIntent = PendingIntent.getBroadcast(
+                context,
+                payload.notificationId xor action.id.hashCode(),
+                ackIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            builder.addAction(R.drawable.ic_notification_icon, action.title, actionPendingIntent)
+        }
+
+        val notification = builder.build()
 
         notificationManager.notify(payload.notificationId, notification)
     }

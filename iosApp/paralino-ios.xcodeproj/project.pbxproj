@@ -346,6 +346,7 @@
 				Provider/Logr.swift,
 				Provider/NotificationStatusProvider.swift,
 				Provider/PushNotificationPresenters.swift,
+				Safety/SafetyManagerIOS.swift,
 				Provider/PushSetupProvider.swift,
 				Provider/SealedClasses.swift,
 				Provider/ValueFormatter.swift,

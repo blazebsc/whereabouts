@@ -156,6 +156,14 @@ fun GeneralInfoScreen(
             onContactSupport = {
                 context.contactSupport()
             },
+            onSmsNumbersSaved = {
+                val activity = context as? Activity
+                if (activity != null) {
+                    activity.startActivity(
+                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${activity.packageName}"))
+                    )
+                }
+            },
             extraItems = {
                 // crash countdown banner: when active, SOS escalates unless cancelled
                 val countdown by safetyManager.countdownState.collectAsState()
@@ -218,11 +226,6 @@ fun GeneralInfoScreen(
                 CrashModelRow(context, scope)
                 NetworkPrivacyRow(context)
                 TimedShareRow(context)
-                SosSmsSettingsRow(
-                    appPrefs = appPrefs,
-                    context = context,
-                    scope = scope
-                )
             }
         )
     }
@@ -240,7 +243,7 @@ private fun SosCountdownBanner(secondsLeft: Int, reason: SosReason, onImOk: () -
     ) {
         Text(
             text = if (reason == SosReason.CRASH) {
-                "Crash detected — SOS in ${secondsLeft}s"
+                "Possible crash detected — SOS in ${secondsLeft}s"
             } else {
                 "SOS in ${secondsLeft}s"
             },

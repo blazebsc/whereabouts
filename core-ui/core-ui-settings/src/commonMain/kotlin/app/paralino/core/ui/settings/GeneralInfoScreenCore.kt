@@ -62,6 +62,7 @@ fun GeneralInfoScreenCore(
     onLicencesClick: () -> Unit,
     onShowOnboarding: () -> Unit,
     onContactSupport: () -> Unit,
+    onSmsNumbersSaved: () -> Unit = {},
     // platform-specific rows (e.g. fork update check); rendered after error reporting
     extraItems: @Composable ColumnScope.() -> Unit = {},
 ) {
@@ -165,6 +166,8 @@ fun GeneralInfoScreenCore(
                 }
             }
         }
+
+        ForkSafetySettingsSection(onSmsNumbersSaved = onSmsNumbersSaved)
 
         extraItems()
 

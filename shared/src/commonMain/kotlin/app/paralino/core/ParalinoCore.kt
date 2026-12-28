@@ -81,6 +81,7 @@ import app.paralino.core.domain.notifications.processors.GroupMemberDeletedNotif
 import app.paralino.core.domain.notifications.processors.LocationRequestNotificationProcessor
 import app.paralino.core.domain.notifications.processors.LocationSharingStartedNotificationsProcessor
 import app.paralino.core.domain.notifications.processors.LowBatteryNotificationProcessor
+import app.paralino.core.domain.notifications.processors.SosAckNotificationProcessor
 import app.paralino.core.domain.notifications.processors.SosNotificationProcessor
 import app.paralino.core.domain.notifications.processors.StatusChangeNotificationProcessor
 import app.paralino.core.domain.notifications.processors.NotificationPreCheckProcessor
@@ -444,6 +445,7 @@ val coreModule = module {
             get(), // locationRequestNotification
             get(), // lowBatteryNotificationProcessor
             get(), // sosNotificationProcessor
+            get(), // sosAckNotificationProcessor
             get(), // notificationPreCheck
             get(), // placePresenter
             get(), // groupPresenter
@@ -469,6 +471,7 @@ val coreModule = module {
     factory { LocationRequestNotificationProcessor(get(), get(), get(), get(), get(), get(), get()) }
     factory { LowBatteryNotificationProcessor(get(), get(), get(), get()) }
     factory { SosNotificationProcessor(get(), get(), get()) }
+    factory { SosAckNotificationProcessor(get(), get(), get()) }
     factory { StatusChangeNotificationProcessor(get(), get(), get()) }
 
     single { LocationPerformanceManager(get(), get(), get()) }

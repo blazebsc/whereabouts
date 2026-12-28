@@ -9,6 +9,7 @@ import kotlin.math.sqrt
 import app.paralino.core.resources.moko.*
 import app.paralino.core.db.AppPrefs
 import app.paralino.core.domain.privacyzone.nameOrDefault
+import app.paralino.core.domain.speedlimit.SpeedLimitStore
 import app.paralino.core.domain.user.PremiumStatusManager
 import app.paralino.core.models.base.GroupWithMembersOrUserSpace
 import app.paralino.core.models.base.ImageModel
@@ -629,6 +630,9 @@ class MapStateMapper(
                                 speedMps = location.locationData.data?.speed,
                                 speedText = location.locationData.data?.speed?.let {
                                     valueFormatter.getSpeedSmall(it)
+                                },
+                                speedLimitKmh = location.locationData.data?.let {
+                                    SpeedLimitStore.limitAt(it.lat, it.lng)
                                 }
                             )
                         }
@@ -665,6 +669,9 @@ class MapStateMapper(
                                 speedMps = location.locationData.data?.speed,
                                 speedText = location.locationData.data?.speed?.let {
                                     valueFormatter.getSpeedSmall(it)
+                                },
+                                speedLimitKmh = location.locationData.data?.let {
+                                    SpeedLimitStore.limitAt(it.lat, it.lng)
                                 }
                             )
                         }

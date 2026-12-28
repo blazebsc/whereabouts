@@ -171,6 +171,10 @@ public class LocationManager: NSObject, ObservableObject, CoreLocationManagerDel
             LocationLiveHandoffCoordinator.shared.renewMainAppIdleTimer()
         }
         
+        if let current = locations.last {
+            SafetyManagerIOS.shared.onLocation(current)
+        }
+
         guard let location = locations.last?.toLocationModel() else { return }
         let systemLocation = manager.location?.toLocationModel()
         let locationModel = LocationUpdateDataFromDevice.companion.getBetter(first: location, second: systemLocation)

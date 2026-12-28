@@ -74,6 +74,7 @@ enum class ServerFunction constructor(
     USER_CONFIG(method = "POST", path = "/v2/user/config"),
 
     SOS(method = "POST", path = "/sos"),
+    SOS_ACK(method = "POST", path = "/sos/ack"),
     EVENT_STATUS(method = "POST", path = "/ping/events/status"),
 
     EVENT_PLACES(method = "POST", path = "/ping/events/places"),

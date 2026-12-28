@@ -93,9 +93,10 @@ struct MapMarker: View {
         let hasBubble = tone != nil && !speedText.isEmpty
         let bigBubble = markerItem.data.focused && (pinSize / 1.2) >= 90
         let bubbleHeight: CGFloat = bigBubble ? 30 : 20
+        let speedLimit = markerItem.data.speedLimitLabel
         let withBubble = vii.overlay(alignment: .topLeading) {
             if hasBubble, let tone = tone {
-                SpeedBubble(tone: tone, text: speedText, big: bigBubble)
+                SpeedBubble(tone: tone, text: speedText, limitKmh: speedLimit, big: bigBubble)
                     .offset(
                         x: CGFloat(pinSize) * (markerItem.data.markerStyle == MapMarkerStyle.pin ? 0.885 : 0.93) + 4,
                         y: CGFloat(pinSize) * 0.5 - bubbleHeight - (bigBubble ? 6 : 2)
@@ -117,6 +118,7 @@ struct MapMarker: View {
 private struct SpeedBubble: View {
     let tone: MapSpeedTone
     let text: String
+    let limitKmh: String?
     let big: Bool
 
     var body: some View {
@@ -124,18 +126,21 @@ private struct SpeedBubble: View {
             if tone == MapSpeedTone.walk { return Color(red: 0.23, green: 0.51, blue: 0.96) }
             if tone == MapSpeedTone.bike { return Color(red: 0.06, green: 0.64, blue: 0.50) }
             if tone == MapSpeedTone.drive { return Color(red: 0.96, green: 0.62, blue: 0.04) }
-            return Color(red: 0.94, green: 0.27, blue: 0.27)
+            if tone == MapSpeedTone.fast { return Color(red: 0.94, green: 0.27, blue: 0.27) }
+            return Color(red: 0.86, green: 0.15, blue: 0.15)
         }()
         let emoji: String = {
             if tone == MapSpeedTone.walk { return "🚶" }
             if tone == MapSpeedTone.bike { return "🚴" }
             if tone == MapSpeedTone.drive { return "🚗" }
-            return "🏎"
+            if tone == MapSpeedTone.fast { return "🏎" }
+            return "🚨"
         }()
+        let displayText = (limitKmh?.isEmpty == false) ? "\(text) · \(limitKmh!)" : text
 
         HStack(spacing: big ? 3 : 2) {
             Text(emoji).font(.system(size: big ? 15 : 11))
-            Text(text)
+            Text(displayText)
                 .font(.system(size: big ? 14 : 10, weight: .semibold))
                 .foregroundColor(.white)
                 .lineLimit(1)
@@ -205,7 +210,8 @@ struct MapPin_Previews: PreviewProvider {
         accuracy: 0,
         shouldShowApproximateCircle: false,
         speedMps: nil,
-        speedText: nil
+        speedText: nil,
+        speedLimitKmh: nil
     )
     static var previews: some View {
         MapMarker(markerItem: MapAnnotatedItem(marker: data))

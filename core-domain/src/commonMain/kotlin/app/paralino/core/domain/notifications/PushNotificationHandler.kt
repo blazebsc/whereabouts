@@ -16,6 +16,7 @@ import app.paralino.core.domain.notifications.processors.PlaceDeletedNotificatio
 import app.paralino.core.domain.notifications.processors.PlaceUpdatedNotificationProcessor
 import app.paralino.core.domain.notifications.processors.PrivacyZoneCreatedNotificationProcessor
 import app.paralino.core.domain.notifications.processors.PrivacyZoneSyncNotificationProcessor
+import app.paralino.core.domain.notifications.processors.SosAckNotificationProcessor
 import app.paralino.core.domain.notifications.processors.SosNotificationProcessor
 import app.paralino.core.domain.notifications.processors.StatusChangeNotificationProcessor
 import app.paralino.core.domain.user.PersonalSpaceRefreshUseCase
@@ -46,6 +47,7 @@ class PushNotificationHandler constructor(
     private val locationRequestNotification: LocationRequestNotificationProcessor,
     private val lowBatteryNotificationProcessor: LowBatteryNotificationProcessor,
     private val sosNotificationProcessor: SosNotificationProcessor,
+    private val sosAckNotificationProcessor: SosAckNotificationProcessor,
     private val statusChangeNotificationProcessor: StatusChangeNotificationProcessor,
     private val notificationPreCheck: NotificationPreCheckProcessor,
     private val placePresenter: IPlaceActivityNotificationPresenter,
@@ -261,6 +263,7 @@ class PushNotificationHandler constructor(
             PushNotificationType.LOCATION_FOCUS -> locationRequestNotification
 
             PushNotificationType.SOS -> sosNotificationProcessor
+            PushNotificationType.SOS_ACK -> sosAckNotificationProcessor
             PushNotificationType.STATUS_CHANGE -> statusChangeNotificationProcessor
         }
     }
@@ -291,6 +294,7 @@ class PushNotificationHandler constructor(
             PushNotificationType.LOCATION_FOCUS -> null
 
             PushNotificationType.SOS -> sosPresenter
+            PushNotificationType.SOS_ACK -> groupPresenter
             PushNotificationType.STATUS_CHANGE -> groupPresenter
         }
     }

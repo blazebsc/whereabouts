@@ -84,6 +84,7 @@ fun MapMarkerContent(
         SpeedBubble(
             tone = speedTone,
             text = speedText,
+            limitKmh = state.speedLimitLabel,
             big = isBig,
             modifier = Modifier
                 .align(Alignment.TopStart)
@@ -96,6 +97,7 @@ fun MapMarkerContent(
 private fun SpeedBubble(
     tone: MapSpeedTone,
     text: String,
+    limitKmh: String?,
     big: Boolean,
     modifier: Modifier = Modifier
 ) {
@@ -104,13 +106,16 @@ private fun SpeedBubble(
         MapSpeedTone.BIKE -> Color(0xFF10A37F)
         MapSpeedTone.DRIVE -> Color(0xFFF59E0B)
         MapSpeedTone.FAST -> Color(0xFFEF4444)
+        MapSpeedTone.OVER_LIMIT -> Color(0xFFDC2626)
     }
     val emoji = when (tone) {
         MapSpeedTone.WALK -> "\uD83D\uDEB6"
         MapSpeedTone.BIKE -> "\uD83D\uDEB4"
         MapSpeedTone.DRIVE -> "\uD83D\uDE97"
         MapSpeedTone.FAST -> "\uD83C\uDFCE"
+        MapSpeedTone.OVER_LIMIT -> "\uD83D\uDEA8"
     }
+    val displayText = if (limitKmh.isNullOrBlank()) text else "$text · $limitKmh"
     val bubbleHeight = if (big) 30.dp else 20.dp
     val fontSize = if (big) 14.sp else 10.sp
     val paddingH = if (big) 9.dp else 6.dp
@@ -125,7 +130,7 @@ private fun SpeedBubble(
         Text(text = emoji, fontSize = if (big) 15.sp else 11.sp, maxLines = 1)
         Spacer(modifier = Modifier.width(if (big) 3.dp else 2.dp))
         Text(
-            text = text,
+            text = displayText,
             color = Color.White,
             fontSize = fontSize,
             fontWeight = FontWeight.SemiBold,

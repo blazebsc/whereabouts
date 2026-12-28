@@ -10,7 +10,9 @@ import app.paralino.core.models.location.MemberLocation
 import kotlin.math.pow
 import kotlin.math.roundToInt
 
-enum class MapSpeedTone { WALK, BIKE, DRIVE, FAST }
+enum class MapSpeedTone { WALK, BIKE, DRIVE, FAST, OVER_LIMIT }
+
+private const val SPEED_LIMIT_TOLERANCE_KMH = 5f
 
 private const val MIN_ZOOMED_FOCUSED_PIN_SIZE = 60
 
@@ -33,8 +35,12 @@ data class MapPinData constructor(
     val accuracy: Float = 0f,
     val shouldShowApproximateCircle: Boolean,
     val speedMps: Float? = null,
-    val speedText: String? = null
+    val speedText: String? = null,
+    val speedLimitKmh: Int? = null,
 ) {
+    val speedLimitLabel: String?
+        get() = speedLimitKmh?.takeIf { it > 0 }?.toString()
+
     // speed bubble tone next to the avatar while moving (hidden when stationary / stale)
     val speedTone: MapSpeedTone?
         get() {
@@ -42,6 +48,10 @@ data class MapPinData constructor(
             val mps = speedMps ?: return null
             val kmh = mps * 3.6f
             if (kmh < 3.6f) return null
+            val limit = speedLimitKmh
+            if (limit != null && limit > 0 && kmh > limit + SPEED_LIMIT_TOLERANCE_KMH) {
+                return MapSpeedTone.OVER_LIMIT
+            }
             return when {
                 kmh < 8f -> MapSpeedTone.WALK
                 kmh < 25f -> MapSpeedTone.BIKE

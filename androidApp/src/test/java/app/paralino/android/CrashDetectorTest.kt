@@ -1,6 +1,7 @@
 package app.paralino.android
 
-import app.paralino.android.safety.CrashDetector
+import app.paralino.core.domain.safety.CrashDetector
+import app.paralino.core.domain.safety.CrashSeverity
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -168,6 +169,96 @@ class CrashDetectorTest {
             tick(50)
             accel(if (i % 2 == 0) 0.6f else 1.6f) // road/engine motion
             i++
+        }
+        assertFalse(detector.hasEscalated)
+        assertEquals(0, escalatedCount)
+    }
+
+    /** Poor-accuracy fixes are ignored: never arm from junk. */
+    @Test
+    fun badAccuracyFixes_neverArm() {
+        repeat(80) {
+            detector.onSpeedSample(12f)
+            detector.onLocationSample(12f, 51.0, 5.0, now, accuracyMeters = 120f)
+            accel(1.0f)
+            tick(500)
+        }
+        assertFalse(detector.isArmed)
+        assertEquals(0, escalatedCount)
+    }
+
+    /** A bad post-impact fix must not cancel the accelerometer fallback. */
+    @Test
+    fun badAccuracyFixAfterImpact_doesNotCancelStillnessFallback() {
+        driveAt(14f, 35)
+        assertTrue(detector.isArmed)
+        accel(4.5f)
+        // garbage fix 1 degree away with poor accuracy would look like drift if trusted
+        detector.onLocationSample(14f, 52.0, 6.0, now, accuracyMeters = 200f)
+        var i = 0
+        while (!detector.hasEscalated && i < 200) {
+            tick(50)
+            accel(1.0f)
+            i++
+        }
+        assertTrue(detector.hasEscalated)
+        assertEquals(1, escalatedCount)
+    }
+
+    @Test
+    fun twoWheelerMode_armsAtLowerSpeedAndEscalates() {
+        val bike = CrashDetector { escalatedCount++ }
+        bike.twoWheelerMode = true
+        var t = 0L
+        repeat(30) { // 15s at ~21.6 km/h
+            t += 500
+            bike.onLocationSample(6f, 51.0, 5.0, t)
+            bike.onAccelerometerSample(CrashDetector.GRAVITY, t)
+        }
+        assertTrue(bike.isArmed)
+        bike.onAccelerometerSample(2.8f * CrashDetector.GRAVITY, t)
+        var i = 0
+        while (!bike.hasEscalated && i < 40) {
+            t += 500
+            bike.onLocationSample(0.5f, 51.0, 5.0, t)
+            bike.onAccelerometerSample(CrashDetector.GRAVITY, t)
+            i++
+        }
+        assertTrue(bike.hasEscalated)
+        assertEquals(1, escalatedCount)
+        org.junit.Assert.assertEquals(CrashSeverity.MINOR, bike.lastCrashSeverity)
+    }
+
+    @Test
+    fun severeCrash_reportsSeverity() {
+        driveAt(20f, 35) // ~72 km/h
+        accel(6.5f)
+        var i = 0
+        while (!detector.hasEscalated && i < 40) {
+            tick(500)
+            speed(0.5f)
+            accel(1.0f)
+            i++
+        }
+        assertTrue(detector.hasEscalated)
+        org.junit.Assert.assertEquals(CrashSeverity.SEVERE, detector.lastCrashSeverity)
+    }
+
+    @Test
+    fun noisyPreImpactBaseline_rejectsImpactCandidate() {
+        driveAt(14f, 35)
+        assertTrue(detector.isArmed)
+        // rattling / rough baseline well above 3.5g (alternating 0.5g and 2.5g)
+        repeat(30) {
+            tick(50)
+            accel(if (it % 2 == 0) 0.5f else 2.5f)
+        }
+        // now a strong spike does not open an impact window
+        accel(4.5f)
+        repeat(40) {
+            tick(500)
+            speed(0.5f)
+            accel(1.0f)
         }
         assertFalse(detector.hasEscalated)
         assertEquals(0, escalatedCount)

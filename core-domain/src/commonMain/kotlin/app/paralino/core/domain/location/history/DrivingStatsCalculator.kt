@@ -118,10 +118,18 @@ object TripSegmenter {
         val startMs: Long,
         val endMs: Long,
         val distanceKm: Float,
-        val maxSpeedKmh: Int
+        val maxSpeedKmh: Int,
+        val avgSpeedKmh: Int = 0,
+        val harshBraking: Int = 0,
+        val rapidAcceleration: Int = 0,
+        val sharpTurns: Int = 0,
     ) {
         val durationMin: Int get() = ((endMs - startMs) / 60_000L).toInt()
+        val durationSec: Int get() = ((endMs - startMs) / 1_000L).coerceAtLeast(0).toInt()
         val isReal: Boolean get() = distanceKm >= MIN_TRIP_KM
+        val events: DrivingEventSummary
+            get() = DrivingEventSummary(harshBraking, rapidAcceleration, sharpTurns)
+        val eventSummary: String? get() = events.summaryText
     }
 
     fun calculate(samples: List<DrivingStatsCalculator.Sample>): List<Trip> {
@@ -132,19 +140,28 @@ object TripSegmenter {
 
         val trips = mutableListOf<Trip>()
         var tripStart = 0L
+        var tripSampleStart = 0
         var tripDistance = 0.0
         var maxSpeed = 0f
         var inTrip = false
         var stationarySince = 0L
 
-        fun endTrip(endMs: Long) {
+        fun endTrip(endMs: Long, sliceEnd: Int) {
             if (inTrip) {
+                val slice = sorted.subList(tripSampleStart.coerceAtLeast(0), sliceEnd.coerceAtMost(sorted.size))
+                val events = DrivingEventDetector.summarize(DrivingEventDetector.detect(slice))
+                val durationSec = ((endMs - tripStart) / 1000f).coerceAtLeast(0f)
+                val avgKmh = if (durationSec > 0f) ((tripDistance / 1000f) / (durationSec / 3600f)).toInt() else 0
                 trips.add(
                     Trip(
                         startMs = tripStart,
                         endMs = endMs,
                         distanceKm = (tripDistance / 1000.0).toFloat(),
-                        maxSpeedKmh = (maxSpeed * 3.6f).toInt()
+                        maxSpeedKmh = (maxSpeed * 3.6f).toInt(),
+                        avgSpeedKmh = avgKmh,
+                        harshBraking = events.harshBraking,
+                        rapidAcceleration = events.rapidAcceleration,
+                        sharpTurns = events.sharpTurns,
                     )
                 )
             }
@@ -158,7 +175,7 @@ object TripSegmenter {
             val cur = sorted[i]
             val gapMs = cur.timeMs - prev.timeMs
             if (gapMs <= 0 || gapMs > DrivingStatsCalculator.MAX_GAP_MS) {
-                endTrip(cur.timeMs)
+                endTrip(prev.timeMs, i)
                 continue
             }
 
@@ -173,6 +190,7 @@ object TripSegmenter {
             if (!inTrip && moving) {
                 inTrip = true
                 tripStart = prev.timeMs
+                tripSampleStart = i - 1
                 tripDistance = 0.0
                 maxSpeed = 0f
                 stationarySince = 0L
@@ -187,14 +205,14 @@ object TripSegmenter {
             if (!moving) {
                 if (stationarySince == 0L) stationarySince = prev.timeMs
                 if (cur.timeMs - stationarySince >= STOP_SUSTAIN_MS) {
-                    endTrip(prev.timeMs)
+                    endTrip(prev.timeMs, i)
                 }
             } else {
                 stationarySince = 0L
             }
         }
 
-        if (inTrip) endTrip(sorted.last().timeMs)
+        if (inTrip) endTrip(sorted.last().timeMs, sorted.size)
 
         return trips.filter { it.isReal }
     }

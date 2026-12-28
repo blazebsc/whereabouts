@@ -70,7 +70,7 @@ class SosCountdownActivity : ComponentActivity() {
             ) {
                 Text(
                     text = when (countdown?.reason) {
-                        SosReason.CRASH -> "Possible crash detected"
+                        SosReason.CRASH -> if (countdown?.severity == "severe") "Possible severe crash detected" else "Possible crash detected"
                         else -> "SOS triggered"
                     },
                     color = Color(0xFFD14B28),

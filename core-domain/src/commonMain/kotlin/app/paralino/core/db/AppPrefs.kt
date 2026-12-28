@@ -133,6 +133,13 @@ class AppPrefs(
         const val keyCheckInUntil = "prefs.device.checkInUntil"
         const val keyDrivingSamples = "prefs.device.drivingSpeedSamples"
         const val keySafetyRecording = "prefs.device.safetyRecording"
+        const val keyCrashDetectionEnabled = "prefs.device.crashDetection.enabled"
+        const val keyCrashDetectionTwoWheeler = "prefs.device.crashDetection.twoWheeler"
+        const val keySosAutoDial = "prefs.device.sos.autoDial"
+        const val keySosEmergencyNumber = "prefs.device.sos.emergencyNumber"
+        const val keySpeedLimitEnabled = "prefs.device.speedLimit.enabled"
+        const val keySpeedLimitPackUrl = "prefs.device.speedLimit.packUrl"
+        const val keySpeedLimitPackData = "prefs.device.speedLimit.packData"
         const val keyMapTilerStylesToken = "prefs.device.mapTilerStylesToken"
         const val keySelfHostServerUrl = "prefs.device.selfHost.serverUrl"
         const val keySelfHostProjectId = "prefs.device.selfHost.projectId"
@@ -898,7 +905,50 @@ class AppPrefs(
         get() = provider.userSettings.getBoolean(keySafetyRecording, false)
         set(value) = provider.userSettings.putBoolean(keySafetyRecording, value)
 
-    /** Emergency contact numbers (comma-separated) texted on SOS/crash escalation. */
+    /** Crash detection opt-in (rule-based detector + countdown). */
+    var crashDetectionEnabled: Boolean
+        get() = provider.userSettings.getBoolean(keyCrashDetectionEnabled, true)
+        set(value) = provider.userSettings.putBoolean(keyCrashDetectionEnabled, value)
+
+    /** Use the cycle/motorcycle-tuned arming and impact thresholds. */
+    var crashDetectionTwoWheeler: Boolean
+        get() = provider.userSettings.getBoolean(keyCrashDetectionTwoWheeler, false)
+        set(value) = provider.userSettings.putBoolean(keyCrashDetectionTwoWheeler, value)
+
+    /** Call the emergency number automatically after SOS escalation. */
+    var sosAutoDial: Boolean
+        get() = provider.userSettings.getBoolean(keySosAutoDial, false)
+        set(value) = provider.userSettings.putBoolean(keySosAutoDial, value)
+
+    /** Emergency services number to dial when [sosAutoDial] is enabled. */
+    var sosEmergencyNumber: String
+        get() = provider.userSettings.getStringOrNull(keySosEmergencyNumber) ?: ""
+        set(value) {
+            if (value.isBlank()) provider.userSettings.remove(keySosEmergencyNumber)
+            else provider.userSettings.putString(keySosEmergencyNumber, value.trim())
+        }
+
+    /** Show speed-limit badges / over-limit alerts in the speed bubble. */
+    var speedLimitEnabled: Boolean
+        get() = provider.userSettings.getBoolean(keySpeedLimitEnabled, true)
+        set(value) = provider.userSettings.putBoolean(keySpeedLimitEnabled, value)
+
+    /** Optional custom speed-limit pack URL (blank = self-hosted server default). */
+    var speedLimitPackUrl: String
+        get() = provider.userSettings.getStringOrNull(keySpeedLimitPackUrl) ?: ""
+        set(value) {
+            if (value.isBlank()) provider.userSettings.remove(keySpeedLimitPackUrl)
+            else provider.userSettings.putString(keySpeedLimitPackUrl, value.trim())
+        }
+
+    /** Cached offline speed-limit pack text (generated from OSM maxspeed data). */
+    var speedLimitPackData: String
+        get() = provider.userSettings.getStringOrNull(keySpeedLimitPackData) ?: ""
+        set(value) {
+            if (value.isBlank()) provider.userSettings.remove(keySpeedLimitPackData)
+            else provider.userSettings.putString(keySpeedLimitPackData, value)
+        }
+
     /** Last device-status key pushed to the group (per group id), for change detection. */
     fun lastPushedStatus(groupId: String): String?
         = provider.userSettings.getStringOrNull("prefs.device.lastPushedStatus_" + groupId)

@@ -27,6 +27,16 @@ extension IPushNotificationPresenter.Payload {
         
         content.threadIdentifier = self.notificationGroupId ?? "paralino"
         content.sound = UNNotificationSound.default
+
+        if hasSosAckAction {
+            content.categoryIdentifier = "SOS_ALERT"
+            content.interruptionLevel = .timeSensitive
+            var info: [AnyHashable: Any] = [:]
+            if let alertId = sosAckAlertId { info["alertId"] = alertId }
+            if let memberUserId = sosAckMemberUserId { info["memberUserId"] = memberUserId }
+            if let groupId = sosAckGroupId { info["groupId"] = groupId }
+            content.userInfo = info
+        }
         
         return content
     }

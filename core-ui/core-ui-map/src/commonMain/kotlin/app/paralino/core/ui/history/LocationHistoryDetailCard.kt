@@ -169,8 +169,10 @@ fun LocationHistoryDetailCard(
                     }
                     trips.forEachIndexed { index, trip ->
                         val tripTenthKm = (trip.distanceKm * 10).roundToInt()
+                        val avgText = if (trip.avgSpeedKmh > 0) " · avg ${trip.avgSpeedKmh} km/h" else ""
+                        val eventText = trip.eventSummary?.let { " · $it" } ?: ""
                         Text(
-                            text = "Trip ${index + 1}: ${trip.durationMin} min · ${tripTenthKm / 10}.${tripTenthKm % 10} km · max ${trip.maxSpeedKmh} km/h",
+                            text = "Trip ${index + 1}: ${trip.durationMin} min · ${tripTenthKm / 10}.${tripTenthKm % 10} km · max ${trip.maxSpeedKmh} km/h$avgText$eventText",
                             style = MaterialTheme.typography.overline,
                             color = MaterialTheme.colors.onSurface.copy(alpha = 0.85f),
                             modifier = Modifier

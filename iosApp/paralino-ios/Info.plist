@@ -28,6 +28,8 @@
 		<string>moovit</string>
 		<string>maps</string>
 	</array>
+	<key>NSMotionUsageDescription</key>
+	<string>Used on-device to detect possible car crashes and start an SOS countdown.</string>
 	<key>TEAM_ID</key>
 	<string>$(TEAM_ID)</string>
 	<key>UIBackgroundModes</key>

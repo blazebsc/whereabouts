@@ -53,15 +53,31 @@ class SosNotificationProcessor(
             MR.strings.sos_notification_title.localizedString(name)
         }
 
+        val severityText = payload.severity?.takeIf { it.isNotBlank() }?.let { " ($it crash)" }
+        val body = severityText
+        val actions = if (!payload.alertId.isNullOrBlank()) {
+            listOf(
+                IPushNotificationPresenter.Payload.Action(
+                    id = "sos_ack",
+                    title = "I'm responding",
+                    type = IPushNotificationPresenter.Payload.Action.TYPE_SOS_ACK,
+                    alertId = payload.alertId,
+                    memberUserId = payload.memberUserId,
+                    groupId = payload.groupId,
+                )
+            )
+        } else emptyList()
+
         return IPushNotificationPresenter.Payload(
             notificationId = ("sos_${payload.memberUserId}").hashCode(),
             // never grouped — SOS must stand alone and be seen
             notificationGroupId = null,
             title = title,
-            message = null,
+            message = body,
             timeMillis = push.createdAt.toEpochMilliseconds(),
             timeInfo = null,
-            loggerTag = "sos_notification"
+            loggerTag = "sos_notification",
+            actions = actions,
         )
     }
 
@@ -69,6 +85,9 @@ class SosNotificationProcessor(
     private data class SosNotificationPayload constructor(
         val memberUserId: String,
         val groupId: String,
-        val triggerAt: String? = null
+        val triggerAt: String? = null,
+        val alertId: String? = null,
+        val reason: String? = null,
+        val severity: String? = null,
     )
 }

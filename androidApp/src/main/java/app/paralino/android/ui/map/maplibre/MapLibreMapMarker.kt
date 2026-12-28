@@ -199,6 +199,7 @@ private fun mapMarkerIcon(
         state.markerStyle,
         state.speedTone,
         state.speedText,
+        state.speedLimitKmh,
         zoom
     ).toTypedArray()
 

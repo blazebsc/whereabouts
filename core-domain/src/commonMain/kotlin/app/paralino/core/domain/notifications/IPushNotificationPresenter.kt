@@ -19,8 +19,28 @@ abstract class IPushNotificationPresenter(
         val message: String?,
         val timeMillis: Long?,
         val timeInfo: String?,
-        val loggerTag: String? = null
-    )
+        val loggerTag: String? = null,
+        val actions: List<Action> = emptyList()
+    ) {
+        data class Action(
+            val id: String,
+            val title: String,
+            val type: String = TYPE_SOS_ACK,
+            val alertId: String? = null,
+            val memberUserId: String? = null,
+            val groupId: String? = null,
+        ) {
+            companion object {
+                const val TYPE_SOS_ACK = "sos_ack"
+            }
+        }
+
+        // Swift-friendly accessors (avoid bridging the actions List in Swift).
+        val hasSosAckAction: Boolean get() = sosAckAlertId != null
+        val sosAckAlertId: String? get() = actions.firstOrNull { it.type == Action.TYPE_SOS_ACK }?.alertId
+        val sosAckMemberUserId: String? get() = actions.firstOrNull { it.type == Action.TYPE_SOS_ACK }?.memberUserId
+        val sosAckGroupId: String? get() = actions.firstOrNull { it.type == Action.TYPE_SOS_ACK }?.groupId
+    }
 
     companion object {
         val notificationGroupSystem = "system_messages"

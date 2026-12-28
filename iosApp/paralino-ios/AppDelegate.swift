@@ -34,8 +34,10 @@ class AppDelegate: NSObject, UIApplicationDelegate, ObservableObject, UNUserNoti
         Logr.i(tag:"delegate", message: "App start")
         
         UNUserNotificationCenter.current().delegate = self
+        registerNotificationCategories()
         
         locationManager.startMonitoringAppState()
+        SafetyManagerIOS.shared.start()
         coreAppManager.onAppStart()
         
         BackgroundRefresh.registerAppRefresh()
@@ -59,8 +61,43 @@ class AppDelegate: NSObject, UIApplicationDelegate, ObservableObject, UNUserNoti
         coreAppManager.onAppInactive()
     }
     
+    func registerNotificationCategories() {
+        let ack = UNNotificationAction(identifier: "SOS_ACK", title: "I'm responding", options: [])
+        let sos = UNNotificationCategory(identifier: "SOS_ALERT", actions: [ack], intentIdentifiers: [], options: [])
+        let imOk = UNNotificationAction(identifier: "SOS_IM_OK", title: "I'm OK", options: [])
+        let sendNow = UNNotificationAction(identifier: "SOS_SEND_NOW", title: "Send SOS now", options: [.foreground])
+        let countdown = UNNotificationCategory(
+            identifier: "SOS_COUNTDOWN",
+            actions: [imOk, sendNow],
+            intentIdentifiers: [],
+            options: [.customDismissAction]
+        )
+        UNUserNotificationCenter.current().setNotificationCategories([sos, countdown])
+    }
+
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification, withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
         completionHandler([.list, .banner, .badge, .sound])
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping () -> Void) {
+        switch response.actionIdentifier {
+        case "SOS_ACK":
+            let info = response.notification.request.content.userInfo
+            if let alertId = info["alertId"] as? String, !alertId.isEmpty {
+                IOSSafety.shared.sendSosAck(
+                    alertId: alertId,
+                    memberUserId: info["memberUserId"] as? String,
+                    groupId: info["groupId"] as? String
+                )
+            }
+        case "SOS_IM_OK":
+            SafetyManagerIOS.shared.cancelCountdown()
+        case "SOS_SEND_NOW":
+            SafetyManagerIOS.shared.escalateNow()
+        default:
+            break
+        }
+        completionHandler()
     }
     
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {

@@ -5,6 +5,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Intent
+import android.net.Uri
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -20,6 +21,8 @@ import android.os.SystemClock
 import android.telephony.SmsManager
 import app.paralino.android.tracking.LocationInitHandler
 import app.paralino.core.db.AppPrefs
+import app.paralino.core.domain.safety.CrashDetector
+import app.paralino.core.domain.safety.SosRequestPayload
 import app.paralino.core.logg
 import app.paralino.core.provider.ICoroutineScopeProvider
 import app.paralino.core.repo.api.IFunctionsApi
@@ -53,6 +56,8 @@ class SafetyManager(
     private val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
 
     private var escalationReason: SosReason? = null
+    private var escalationSeverity: String? = null
+    @Volatile private var crashEnabled: Boolean = appPrefs.crashDetectionEnabled
 
     private val _countdownState = MutableStateFlow<SosCountdown?>(null)
     override val countdownState: StateFlow<SosCountdown?> = _countdownState
@@ -110,11 +115,17 @@ class SafetyManager(
                 lastLat = loc.lat
                 lastLng = loc.lng
                 lastSpeed = speed
+                crashEnabled = appPrefs.crashDetectionEnabled
+                if (!crashEnabled) {
+                    detector.disarm()
+                    return@collect
+                }
+                detector.twoWheelerMode = appPrefs.crashDetectionTwoWheeler
                 detector.onSpeedSample(speed)
                 // crash detector timestamps must share the sensor event time
                 // base (CLOCK_BOOTTIME / elapsedRealtime) — epoch millis here
                 // made every post-impact location sample look days old
-                detector.onLocationSample(speed, loc.lat, loc.lng, SystemClock.elapsedRealtime())
+                detector.onLocationSample(speed, loc.lat, loc.lng, SystemClock.elapsedRealtime(), loc.rawHorizontalAccuracy)
             }
         }
     }
@@ -136,7 +147,7 @@ class SafetyManager(
                     bufferPos = (bufferPos + 1) % windowBuffer.size
                     if (bufferFilled < windowBuffer.size) bufferFilled++
                 }
-                detector.onAccelerometerSample(magnitude, eventNs / 1_000_000)
+                if (crashEnabled) detector.onAccelerometerSample(magnitude, eventNs / 1_000_000)
                 recordingWriter?.let { w ->
                     w.write("$ts,$x,$y,$z,$lastGyroX,$lastGyroY,$lastGyroZ,$lastPressure,$lastSpeed,$lastLat,$lastLng")
                     w.newLine()
@@ -145,11 +156,11 @@ class SafetyManager(
             Sensor.TYPE_GYROSCOPE -> {
                 lastGyroX = event.values[0]; lastGyroY = event.values[1]; lastGyroZ = event.values[2]
                 val omega = sqrt(lastGyroX * lastGyroX + lastGyroY * lastGyroY + lastGyroZ * lastGyroZ)
-                detector.onGyroscopeSample(omega, event.timestamp / 1_000_000)
+                if (crashEnabled) detector.onGyroscopeSample(omega, event.timestamp / 1_000_000)
             }
             Sensor.TYPE_PRESSURE -> {
                 lastPressure = event.values.firstOrNull() ?: return
-                detector.onPressureSample(lastPressure, event.timestamp / 1_000_000)
+                if (crashEnabled) detector.onPressureSample(lastPressure, event.timestamp / 1_000_000)
             }
         }
     }
@@ -162,7 +173,13 @@ class SafetyManager(
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
 
     private fun onSuspectedCrash() {
+        if (!appPrefs.crashDetectionEnabled) {
+            detector.resetAfterEscalation()
+            return
+        }
         if (_countdownState.value != null) return
+        val severity = detector.lastCrashSeverityLabel()
+        escalationSeverity = severity
 
         // model confirmation: score the 8 s sensor window. If the ring is not
         // full yet, pad the leading slots by repeating the oldest real sample
@@ -184,13 +201,13 @@ class SafetyManager(
             if (score < 0.3) {
                 // model is confident this isn't a crash — extended countdown
                 logg.i("safety", "Model says not a crash, extended countdown")
-                startCountdown(SosReason.CRASH, seconds = 90)
+                startCountdown(SosReason.CRASH, seconds = 90, severity = severity)
                 return
             }
         }
 
         logg.i("safety", "Suspected crash — starting countdown")
-        startCountdown(SosReason.CRASH)
+        startCountdown(SosReason.CRASH, severity = severity)
     }
 
     private fun registerCountdownChannel() {
@@ -253,13 +270,14 @@ class SafetyManager(
 
     // ---- countdown ----
 
-    private fun startCountdown(reason: SosReason, seconds: Int = CRASH_COUNTDOWN_SECONDS) {
+    private fun startCountdown(reason: SosReason, seconds: Int = CRASH_COUNTDOWN_SECONDS, severity: String? = null) {
         countdownJob?.cancel()
         escalationReason = reason
+        escalationSeverity = severity
         showCountdownNotification(reason)
         countdownJob = scope.defaultIOScope.launch {
             for (left in seconds downTo 1) {
-                _countdownState.value = SosCountdown(secondsLeft = left, reason = reason)
+                _countdownState.value = SosCountdown(secondsLeft = left, reason = reason, severity = severity)
                 delay(1_000)
             }
             escalate()
@@ -284,7 +302,7 @@ class SafetyManager(
         )
 
         val title = when (reason) {
-            SosReason.CRASH -> "Possible crash detected"
+            SosReason.CRASH -> if (escalationSeverity == "severe") "Possible severe crash detected" else "Possible crash detected"
             SosReason.MANUAL -> "SOS countdown"
         }
         val notification = NotificationCompat.Builder(context, COUNTDOWN_CHANNEL_ID)
@@ -311,6 +329,7 @@ class SafetyManager(
         dismissCountdownNotification()
         _countdownState.value = null
         escalationReason = null
+        escalationSeverity = null
         detector.resetAfterEscalation()
         logg.i("safety", "Crash countdown cancelled by user")
     }
@@ -320,32 +339,44 @@ class SafetyManager(
     override fun triggerSos() {
         if (_countdownState.value != null) return // crash countdown already escalating
         escalationReason = SosReason.MANUAL
+        escalationSeverity = null
         scope.defaultIOScope.launch { escalate() }
     }
 
     private suspend fun escalate() {
         val reason = escalationReason ?: SosReason.MANUAL
+        val severity = escalationSeverity ?: detector.lastCrashSeverityLabel()
         dismissCountdownNotification()
-        _countdownState.value = SosCountdown(secondsLeft = 0, reason = reason)
+        _countdownState.value = SosCountdown(secondsLeft = 0, reason = reason, severity = severity)
 
-        logg.i("safety", "Escalating SOS ($reason)")
+        logg.i("safety", "Escalating SOS ($reason severity=$severity)")
 
         // 1. in-app alerts to every group member
         try {
-            functionsApi.runAndWait(function = ServerFunction.SOS, data = null)
+            functionsApi.runAndWait(
+                function = ServerFunction.SOS,
+                data = SosRequestPayload(
+                    reason = if (reason == SosReason.CRASH) "crash" else "manual",
+                    severity = severity,
+                ),
+            )
         } catch (e: Exception) {
             logg.w("safety", "SOS call failed: ${e.message}")
         }
 
-        // 2. SMS to the user's configured emergency numbers
-        sendEmergencySms(reason)
+        // 2. SMS to the user's configured emergency contacts
+        sendEmergencySms(reason, severity)
+
+        // 3. optional auto-dial of the user's emergency number
+        maybeDialEmergencyNumber()
 
         _countdownState.value = null
         escalationReason = null
+        escalationSeverity = null
         detector.resetAfterEscalation()
     }
 
-    private fun sendEmergencySms(reason: SosReason) {
+    private fun sendEmergencySms(reason: SosReason, severity: String? = null) {
         val numbers = appPrefs.sosSmsNumbers.split(",", ";").map { it.trim() }.filter { it.isNotBlank() }
         if (numbers.isEmpty()) return
 
@@ -355,7 +386,7 @@ class SafetyManager(
         }
 
         val label = when (reason) {
-            SosReason.CRASH -> "possible car crash detected"
+            SosReason.CRASH -> if (severity == "severe") "possible severe car crash detected" else "possible car crash detected"
             SosReason.MANUAL -> "SOS triggered"
         }
         val locationLink = if (lastLat.isNaN()) "" else {
@@ -376,6 +407,26 @@ class SafetyManager(
             } catch (e: Exception) {
                 logg.w("safety", "Emergency SMS to $number failed: ${e.message}")
             }
+        }
+    }
+
+    private fun maybeDialEmergencyNumber() {
+        if (!appPrefs.sosAutoDial) return
+        val number = appPrefs.sosEmergencyNumber.trim()
+        if (number.isBlank()) return
+        val uri = Uri.fromParts("tel", number, null)
+        try {
+            context.startActivity(Intent(Intent.ACTION_CALL, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            logg.i("safety", "Emergency number dialed")
+        } catch (e: SecurityException) {
+            logg.w("safety", "CALL_PHONE not granted — opening dialer instead")
+            try {
+                context.startActivity(Intent(Intent.ACTION_DIAL, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            } catch (e2: Exception) {
+                logg.w("safety", "Could not open dialer: ${e2.message}")
+            }
+        } catch (e: Exception) {
+            logg.w("safety", "Could not dial emergency number: ${e.message}")
         }
     }
 
