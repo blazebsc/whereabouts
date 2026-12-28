@@ -153,7 +153,7 @@ fun ForkSafetySettingsSection(
         SafetyDialog(title = "Emergency SOS settings", onDismiss = { showEmergency = false }) {
             Text("Emergency contacts", style = MaterialTheme.typography.subtitle2)
             Text(
-                "Comma-separated phone numbers. On SOS or a confirmed crash each number receives a text with your location.",
+                "Comma-separated phone numbers. On Android, SOS or a confirmed crash texts each number your location. On iOS, SOS alerts go to your circle and auto-dial opens the call prompt.",
                 style = MaterialTheme.typography.body2,
                 color = MaterialTheme.colors.onSurface.copy(alpha = 0.7f)
             )
@@ -167,7 +167,7 @@ fun ForkSafetySettingsSection(
             )
             Spacer(Modifier.height(14.dp))
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("Auto-dial emergency number after SOS", modifier = Modifier.weight(1f))
+                Text("Auto-dial emergency number after crash SOS countdown", modifier = Modifier.weight(1f))
                 Switch(checked = autoDial, onCheckedChange = { autoDial = it })
             }
             if (autoDial) {
