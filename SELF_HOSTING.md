@@ -148,6 +148,31 @@ provider, independently of E2EE location data. For full network privacy,
 leave the MapTiler token empty and use custom HTTPS style/tile URLs in the
 app's map settings pointing at self-hosted tiles.
 
+### Encrypted profile & group photos
+
+Profile photos, group images and per-group member avatars are processed on the
+device (center-cropped to a 512 px JPEG) and encrypted with a fresh
+XChaCha20-Poly1305 key per image before upload. The image key lives only inside
+the existing E2EE `ImageModel` stored in encrypted group/member/profile data;
+the server stores opaque ciphertext in `storage_files` (max 5 MB) and never
+receives keys or plaintext pixels.
+
+- Own profile photo: `PATCH /v1/account/prefs` accepts `imageData` (base64
+  ciphertext), stores it in the `profiles` bucket (owner-only download) and
+  records only `imagePath` in the user's prefs.
+- Group image and member profile photo: `POST/PATCH /v1/groups` and
+  `PATCH /v1/members` accept `groupImageData`/`memberImageData` plus
+  `imagePath` to keep or clear; blobs go into the `groups` bucket scoped to the
+  group (only group members can download; outsiders get 404).
+- The app downloads only paths referenced by local rows, caches decrypted
+  images in memory and ciphertext under the app's private data directory, and
+  removes unreferenced/temporary files on start and logout (logout also wipes
+  the on-disk cache). Profile updates propagate an encrypted copy of the photo
+  to each group membership row, so circle members can see it without exposing
+  the owner-only profile blob.
+- Existing installs migrate the client database automatically to schema v33
+  (adds image path columns) and the server to schema version 7.
+
 ### Offline key recovery kit
 
 Because recovery email is unavailable, users can export an **offline master
@@ -314,10 +339,12 @@ Laravel mounts that handler as Bare routes in `server/backend/routes/ported.go`
   self-hosted Photon URL, and the server validates that URL and rejects
   non-HTTP schemes. Map tile requests go directly from the device to the tile
   host (see *Place search & map privacy* above).
-- **Encrypted blob storage**: profile/group images are uploaded as opaque
-  ciphertext (`/v1/storage/buckets/{profiles|groups}/files/...`); `profiles`
-  blobs are owner-only, `groups` blobs are group-member-only, capped at 5 MB,
-  and cleaned up by group/account cascades. The server never holds image keys.
+- **Encrypted blob storage**: profile, group and member avatar images are
+  uploaded as opaque ciphertext (`/v1/storage/buckets/{profiles|groups}/files/...`);
+  `profiles` blobs are owner-only, `groups` blobs are group-member-only,
+  capped at 5 MB, and cleaned up by group/account cascades. Uploads through
+  the profile/group/member update routes are scoped to the authenticated
+  owner/group role. The server never holds image keys or plaintext pixels.
 - **Plan enforcement & retention**: plan limits are enforced on creates
   (groups/members/devices/places/zones/personal devices/personal codes) and
   history uploads older than the retention window are dropped; the nightly

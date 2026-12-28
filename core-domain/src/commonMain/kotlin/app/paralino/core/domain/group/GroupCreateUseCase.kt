@@ -4,6 +4,9 @@ import app.paralino.core.crypto.CryptoCore
 import app.paralino.core.crypto.HashType
 import app.paralino.core.crypto.SimpleKeyPairData
 import app.paralino.core.domain.crypto.user.CryptoUserKeysLocalSource
+import app.paralino.core.domain.image.EncryptImageModelFileUseCase
+import app.paralino.core.domain.image.ImageSelection
+import app.paralino.core.domain.image.asSelection
 import app.paralino.core.domain.LimitedExecutionRepository
 import app.paralino.core.logg
 import app.paralino.core.models.base.ImageModel
@@ -36,12 +39,13 @@ class GroupCreateUseCase(
     private val groupRefresh: GroupRefreshUseCase,
     private val local: UserGroupLocalDataSource,
     private val functionsApi: IFunctionsApi,
-    private val personalCodesRepo: PersonalCodesRepository
+    private val personalCodesRepo: PersonalCodesRepository,
+    private val encryptImage: EncryptImageModelFileUseCase,
 ) : LimitedExecutionRepository() {
 
     private val groupKey = "group_create"
 
-    fun createGroup(name: String, image: ImageModel): Flow<String> {
+    fun createGroup(name: String, image: ImageSelection): Flow<String> {
         return getDataOnce(
             remote = {
                 createGroupImpl(
@@ -55,7 +59,7 @@ class GroupCreateUseCase(
             .startProcessing(groupKey)
     }
 
-    fun updateGroup(userGroup: UserGroup): Flow<Unit> {
+    fun updateGroup(userGroup: UserGroup, newImage: ImageSelection? = null): Flow<Unit> {
 
         val groupId = userGroup.id
 
@@ -65,7 +69,7 @@ class GroupCreateUseCase(
         }
 
         return getDataOnce(
-            remote = { remote.updateGroup(userGroup) },
+            remote = { remote.updateGroup(userGroup, newImage) },
             localUpdate = {
                 local.updateGroupOnly(it)
             }
@@ -76,11 +80,15 @@ class GroupCreateUseCase(
 
     private suspend fun createGroupImpl(
         name: String,
-        image: ImageModel,
+        image: ImageSelection,
     ): String {
         val user = userRepository.cachedUser!!
         val userData = user.data.data!!
-        val myData = MemberModelData(userData.userName, userData.userImage)
+        val groupImage = encryptImage.encryptIfNeededWithNewKey(image = image, currentImage = null)
+        val memberImage = userData.userImage?.let {
+            encryptImage.encryptIfNeededWithNewKey(image = it.asSelection(), currentImage = null)
+        }
+        val myData = MemberModelData(userData.userName, memberImage?.imageModel)
         val myIdentityKeys = userKeyRepo.signatureKeyPair()
 
         val exchangeKeyPair = cryptoCore.getNewCryptoKeyPair()
@@ -105,7 +113,7 @@ class GroupCreateUseCase(
 
         val groupData = UserGroupData(
             name = name,
-            image = image,
+            image = groupImage.imageModel,
             type = UserGroup.groupPrivateGroupId
         )
         val ownerVerificationSecret = cryptoCore.hashProvider.computeHash(
@@ -182,7 +190,9 @@ class GroupCreateUseCase(
                         myPrivateKey = myIdentityKeys.privateKey
                     )
                 }
-            }
+            },
+            groupImageData = groupImage.encryptedImageData,
+            memberImageData = memberImage?.encryptedImageData,
         )
 
         val response = try {

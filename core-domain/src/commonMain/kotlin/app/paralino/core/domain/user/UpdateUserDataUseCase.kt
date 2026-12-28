@@ -4,6 +4,9 @@ import app.paralino.core.crypto.CryptoCore
 import app.paralino.core.crypto.GroupMasterKey
 import app.paralino.core.domain.crypto.group.CryptoKEKLocalRepository
 import app.paralino.core.db.AppPrefs
+import app.paralino.core.domain.group.UpdateMemberProfileUseCase
+import app.paralino.core.domain.image.EncryptImageModelFileUseCase
+import app.paralino.core.domain.image.ImageSelection
 import app.paralino.core.domain.LimitedExecutionRepository
 import app.paralino.core.logg
 import app.paralino.core.models.Payload
@@ -14,6 +17,8 @@ import app.paralino.core.models.location.MemberModelData
 import app.paralino.core.models.raw.UpdateMemberData
 import app.paralino.core.models.raw.UpdateMemberFunctionPayload
 import app.paralino.core.models.user.PushProviderEndpointConfig
+import app.paralino.core.models.base.ImageModel
+import app.paralino.core.models.base.ImageType
 import app.paralino.core.models.user.UserMeData
 import app.paralino.core.provider.NotificationSocketServiceManager
 import app.paralino.core.repo.api.IFunctionsApi
@@ -42,75 +47,68 @@ class UpdateUserDataUseCase constructor(
     private val userRemoteSource: UserRemoteSource,
     private val userDevicesRemoteSource: UserDevicesRemoteSource,
     private val groupLocal: UserGroupLocalDataSource,
-    private val functionsApi: IFunctionsApi,
-    private val cryptoCore: CryptoCore,
-    private val cryptoKEKRepo: CryptoKEKLocalRepository,
     private val personalCodes: PersonalCodesRepository,
     private val appPrefs: AppPrefs,
     private val appConfigRepo: AppConfigRepository,
     private val notificationSocketServiceManager: NotificationSocketServiceManager,
     private val personalSpaceRepo: UserPersonalSpaceLocalDataSource,
-    private val userDeviceLocal: PersonalDevicesLocalDataSource
+    private val userDeviceLocal: PersonalDevicesLocalDataSource,
+    private val encryptImage: EncryptImageModelFileUseCase,
+    private val updateMemberProfile: UpdateMemberProfileUseCase,
 ) : LimitedExecutionRepository() {
 
-    fun updateUserData(data: UserMeData): Flow<Unit> {
+    fun updateUserData(
+        userName: String,
+        image: ImageSelection,
+        groupIds: Set<String>? = null,
+        updateDefaultProfile: Boolean = true,
+    ): Flow<Unit> {
         return getDataOnce(
             remote = {
-                val newData = userRemoteSource.updateUserData(data)
-                updateMemberDataInGroups(data)
-                personalCodes.updateUserCode(data)
-                newData
-            },
-            localUpdate = {
-                userRepo.updateLocalUser(it)
+                val profileImage = if (updateDefaultProfile) {
+                    encryptImage.encryptIfNeededWithNewKey(
+                        image = image,
+                        currentImage = userRepo.cachedUser?.data?.data?.userImage
+                    )
+                } else {
+                    null
+                }
+                val newData = if (profileImage != null) {
+                    userRemoteSource.updateUserData(
+                        data = UserMeData(
+                            userName = userName,
+                            userImage = profileImage.imageModel,
+                            imagePath = profileImage.imagePath
+                        ),
+                        imagePath = profileImage.imagePath,
+                        imageData = profileImage.encryptedImageData
+                    )
+                } else {
+                    null
+                }
+                updateMemberProfile.updateMembers(
+                    members = groupLocal.getMemberModelsForUser(appPrefs.userId)
+                        .filter { groupIds == null || it.groupId in groupIds },
+                    userName = userName,
+                    image = image
+                )
+                if (newData != null) {
+                    val personalCodeImage = profileImage?.imageModel?.let { model ->
+                        if (model.getImageType() == ImageType.fileWithKey) ImageModel.placeholder() else model
+                    }
+                    personalCodes.updateUserCode(
+                        UserMeData(
+                            userName = userName,
+                            userImage = personalCodeImage,
+                            imagePath = profileImage?.imagePath
+                        )
+                    )
+                    userRepo.updateLocalUser(newData)
+                }
             }
         )
             .startProcessing("update_user_data")
             .map { Unit }
-    }
-
-    private suspend fun updateMemberDataInGroups(data: UserMeData) {
-        val userMembers = groupLocal.getMemberModelsForUser(appPrefs.userId)
-
-        val nodes = userMembers.map { member ->
-
-            val groupKey = cryptoKEKRepo.getGroupKey(
-                groupId = member.groupId,
-                keyVersion = member.groupKeyVersion
-            )
-
-            if (groupKey !is GroupMasterKey.Valid)
-                throw MissingGroupKeyException(member.groupId, member.groupKeyVersion)
-
-            val memberData = cryptoCore.encryptDataWithKey(
-                data = BaseRemoteModule.formatter.encodeToString(
-                    MemberModelData(data.userName, data.userImage)
-                ),
-                key = groupKey.key
-            )
-
-            UpdateMemberData(
-                memberId = member.id,
-                groupKeyVersion = member.groupKeyVersion,
-                memberData = memberData,
-            )
-        }
-
-        if (nodes.isEmpty())
-            return
-
-        val payload = UpdateMemberFunctionPayload(
-            data = nodes
-        )
-
-        val response = functionsApi.runAndWait(
-            function = ServerFunction.MEMBER_UPDATE,
-            data = payload
-        )
-
-        if (!response.isSuccess) {
-            throw response.remoteException
-        }
     }
 
     suspend fun registerPushTokenIfNeeded(): Payload<Unit>? {

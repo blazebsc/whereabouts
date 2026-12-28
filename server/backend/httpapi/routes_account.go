@@ -383,13 +383,38 @@ func (s *Server) handleAccountPrefs(w http.ResponseWriter, r *http.Request) {
 	_ = s.DB.QueryRow(`SELECT "prefs" FROM "users" WHERE "$id" = ?`, userID).Scan(&current)
 	merged := map[string]any{}
 	_ = json.Unmarshal([]byte(current), &merged)
+	oldImagePath, _ := merged["imagePath"].(string)
 	for k, v := range body.Prefs {
+		if k == "imageData" {
+			continue
+		}
+		if k == "imagePath" {
+			if s, ok := v.(string); ok && s == "" {
+				delete(merged, "imagePath")
+				continue
+			}
+			if v == nil {
+				delete(merged, "imagePath")
+				continue
+			}
+		}
 		merged[k] = v
+	}
+	if encoded, _ := body.Prefs["imageData"].(string); strings.TrimSpace(encoded) != "" {
+		path, ok := s.saveImageData(w, "profiles", "", userID, encoded)
+		if !ok {
+			return
+		}
+		merged["imagePath"] = path
 	}
 	out, _ := json.Marshal(merged)
 	if _, err := s.DB.Exec(`UPDATE "users" SET "prefs" = ? WHERE "$id" = ?`, string(out), userID); err != nil {
 		Fail(w, http.StatusInternalServerError, "general_error", "Failed to update prefs")
 		return
+	}
+	newImagePath, _ := merged["imagePath"].(string)
+	if oldImagePath != "" && oldImagePath != newImagePath {
+		s.deleteStoragePath(oldImagePath, userID)
 	}
 	var email, name string
 	_ = s.DB.QueryRow(`SELECT "email", "name" FROM "users" WHERE "$id" = ?`, userID).Scan(&email, &name)

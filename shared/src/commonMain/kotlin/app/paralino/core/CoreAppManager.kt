@@ -1,6 +1,8 @@
 package app.paralino.core
 
 import app.paralino.core.db.AppPrefs
+import app.paralino.core.domain.image.ImageCleanupUseCase
+import app.paralino.core.domain.image.ImageDownloadMonitor
 import app.paralino.core.domain.location.ActiveSharingEngine
 import app.paralino.core.domain.location.history.DeleteObsoleteLocationHistoryUseCase
 import app.paralino.core.domain.user.ExpiredSessionHandler
@@ -38,7 +40,9 @@ class CoreAppManager(
     private val sessionRenewalHandler: SessionRenewalHandler,
     private val appConfig: AppConfigRepository,
     private val appPrefs: AppPrefs,
-    private val deleteObsoleteHistory: DeleteObsoleteLocationHistoryUseCase
+    private val deleteObsoleteHistory: DeleteObsoleteLocationHistoryUseCase,
+    private val imageCleanupUseCase: ImageCleanupUseCase,
+    private val imageDownloadMonitor: ImageDownloadMonitor,
 ) {
 
     private var sessionMonitorJob: Job? = null
@@ -93,6 +97,11 @@ class CoreAppManager(
                     .launchIn(scopeProvider.defaultIOScope)
 
                 activeSharingEngine.startMonitoring()
+
+                scopeProvider.defaultIOScope.launch {
+                    imageCleanupUseCase.cleanup()
+                }
+                imageDownloadMonitor.start()
 
                 // fork: history retention purge — once at start, then daily.
                 // Only runs when the user set a retention window; the use

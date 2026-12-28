@@ -78,6 +78,14 @@ func (s *Server) handleMemberCreate(w http.ResponseWriter, r *http.Request) {
 		"resourceData":     body["memberData"],
 		"paralinoId":       body["paralinoId"],
 		"locationIds":      []any{},
+		"imagePath":        nil,
+	}
+	if encoded, _ := body["memberImageData"].(string); strings.TrimSpace(encoded) != "" {
+		path, ok := s.saveImageData(w, "groups", groupID, user.ID, encoded)
+		if !ok {
+			return
+		}
+		member["imagePath"] = path
 	}
 	var memberDoc map[string]any
 	txErr := s.Docs.Transaction(func(tx *store.Tx) error {
@@ -170,6 +178,11 @@ func (s *Server) handleMemberUpdate(w http.ResponseWriter, r *http.Request) {
 			if mid == "" || !canUpdate(mid) {
 				continue
 			}
+			memberDoc, docErr := s.Docs.Get("group_members", mid)
+			if docErr != nil {
+				continue
+			}
+			oldImagePath := str(memberDoc, "imagePath")
 			updates := map[string]any{}
 			if v, ok := entry["memberData"].(string); ok {
 				updates["resourceData"] = v
@@ -177,10 +190,28 @@ func (s *Server) handleMemberUpdate(w http.ResponseWriter, r *http.Request) {
 			if v, ok := entry["groupKeyVersion"].(float64); ok {
 				updates["groupKeyVersion"] = v
 			}
+			if encoded, _ := entry["memberImageData"].(string); strings.TrimSpace(encoded) != "" {
+				path, ok := s.saveImageData(w, "groups", str(memberDoc, "groupId"), user.ID, encoded)
+				if !ok {
+					return
+				}
+				updates["imagePath"] = path
+			} else if v, exists := entry["imagePath"]; exists {
+				if imagePath, _ := v.(string); imagePath != "" {
+					updates["imagePath"] = imagePath
+				} else {
+					updates["imagePath"] = nil
+				}
+			} else if _, exists := entry["memberImageData"]; exists {
+				updates["imagePath"] = nil
+			}
 			if len(updates) == 0 {
 				continue
 			}
 			if _, err := s.Docs.Update("group_members", mid, updates); err == nil {
+				if newImagePath := imagePathFromUpdate(updates); oldImagePath != "" && oldImagePath != newImagePath {
+					s.deleteStoragePath(oldImagePath, user.ID)
+				}
 				updated++
 			}
 		}
@@ -201,6 +232,7 @@ func (s *Server) handleMemberUpdate(w http.ResponseWriter, r *http.Request) {
 		Fail(w, http.StatusForbidden, "forbidden", "Only the member or the group owner can update this member")
 		return
 	}
+	oldImagePath := str(doc, "imagePath")
 	updates := map[string]any{}
 	if v, ok := body["resourceData"]; ok {
 		updates["resourceData"] = v
@@ -208,10 +240,26 @@ func (s *Server) handleMemberUpdate(w http.ResponseWriter, r *http.Request) {
 	if v, ok := body["verification"]; ok {
 		updates["verification"] = v
 	}
+	if encoded, _ := body["imageData"].(string); strings.TrimSpace(encoded) != "" {
+		path, ok := s.saveImageData(w, "groups", str(doc, "groupId"), user.ID, encoded)
+		if !ok {
+			return
+		}
+		updates["imagePath"] = path
+	} else if v, exists := body["imagePath"]; exists {
+		if imagePath, _ := v.(string); imagePath != "" {
+			updates["imagePath"] = imagePath
+		} else {
+			updates["imagePath"] = nil
+		}
+	}
 	doc, err = s.Docs.Update("group_members", memberID, updates)
 	if err != nil {
 		Fail(w, http.StatusInternalServerError, "general_error", "Failed to update member")
 		return
+	}
+	if newImagePath := imagePathFromUpdate(updates); oldImagePath != "" && oldImagePath != newImagePath {
+		s.deleteStoragePath(oldImagePath, user.ID)
 	}
 	OK(w, doc)
 }

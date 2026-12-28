@@ -24,6 +24,8 @@ makes the whole stack yours:
   Location, messages, alerts — all E2E encrypted, all stored where you put it.
 - **No third-party calls.** No Sentry, no GlitchTip, no Google services, no
   analytics. Maps are MapLibre (self-hosted tiles or your MapTiler key).
+  Profile and group photos are client-encrypted before upload (opaque blobs on
+  your server).
 - **Single-URL setup.** The app asks for your server URL on first launch and
   configures itself.
 

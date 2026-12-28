@@ -33,12 +33,32 @@ func (s *Server) handleGroupUpdate(w http.ResponseWriter, r *http.Request) {
 		Fail(w, http.StatusForbidden, "forbidden", "Only the group owner can update the group")
 		return
 	}
-	doc, err := s.Docs.Update("groups", str(existing, "$id"), map[string]any{
+	oldImagePath := str(existing, "imagePath")
+	updates := map[string]any{
 		"resourceData": body["groupData"],
-	})
+	}
+	if encoded, _ := body["groupImageData"].(string); strings.TrimSpace(encoded) != "" {
+		path, ok := s.saveImageData(w, "groups", str(existing, "$id"), user.ID, encoded)
+		if !ok {
+			return
+		}
+		updates["imagePath"] = path
+	} else if v, exists := body["imagePath"]; exists {
+		if imagePath, _ := v.(string); imagePath != "" {
+			updates["imagePath"] = imagePath
+		} else {
+			updates["imagePath"] = nil
+		}
+	} else if _, exists := body["groupImageData"]; exists {
+		updates["imagePath"] = nil
+	}
+	doc, err := s.Docs.Update("groups", str(existing, "$id"), updates)
 	if err != nil {
 		Fail(w, http.StatusInternalServerError, "general_error", "Failed to update group")
 		return
+	}
+	if newImagePath := imagePathFromUpdate(updates); oldImagePath != "" && oldImagePath != newImagePath {
+		s.deleteStoragePath(oldImagePath, user.ID)
 	}
 	OK(w, doc)
 }

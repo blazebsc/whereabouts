@@ -37,6 +37,8 @@ kotlin {
             implementation(project(":core-presentation-common"))
             implementation(project(":core-resources-icons"))
             implementation(project(":core-resources-moko"))
+            implementation(project.dependencies.platform(libs.koin.bom))
+            implementation(libs.koin.core)
         }
 
         androidMain.dependencies {

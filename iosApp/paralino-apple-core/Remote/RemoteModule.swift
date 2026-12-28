@@ -169,6 +169,44 @@ class RemoteModule: IRemoteModule {
         return (try JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
     }
 
+    /// Raw binary download (encrypted images). Same cookie handling/errors
+    /// as requestJson.
+    func requestData(
+        method: String,
+        path: String,
+        query: [(String, String)] = []
+    ) async throws -> Data {
+        guard var components = URLComponents(string: baseUrl) else {
+            throw HttpStatusError(code: 0, type: nil, response: "Invalid URL")
+        }
+        components.path = components.path + path
+        if !query.isEmpty {
+            components.queryItems = query.map { URLQueryItem(name: $0.0, value: $0.1) }
+        }
+        guard let url = components.url else {
+            throw HttpStatusError(code: 0, type: nil, response: "Invalid URL")
+        }
+        var request = URLRequest(url: url, timeoutInterval: 20)
+        request.httpMethod = method
+        let cookies = loadCookies(for: url)
+        if !cookies.isEmpty {
+            request.setValue(
+                cookies.map { "\($0.name)=\($0.value)" }.joined(separator: "; "),
+                forHTTPHeaderField: "Cookie"
+            )
+        }
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse else {
+            throw HttpStatusError(code: 0, type: nil, response: "No response")
+        }
+        saveCookies(from: http, for: url)
+        guard (200..<300).contains(http.statusCode) else {
+            let text = String(data: data, encoding: .utf8) ?? ""
+            throw HttpStatusError(code: http.statusCode, type: parseErrorType(text), response: text)
+        }
+        return data
+    }
+
     private func parseErrorType(_ text: String) -> String? {
         guard let data = text.data(using: .utf8),
               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {

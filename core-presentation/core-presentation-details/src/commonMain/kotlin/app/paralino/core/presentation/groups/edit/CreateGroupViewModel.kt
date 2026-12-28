@@ -5,6 +5,8 @@ import app.paralino.core.domain.group.GroupCreateUseCase
 import app.paralino.core.domain.user.RefreshEverythingUseCase
 import app.paralino.core.models.CryptoResource
 import app.paralino.core.models.Payload
+import app.paralino.core.domain.image.ImageSelection
+import app.paralino.core.domain.image.asSelection
 import app.paralino.core.models.base.ImageModel
 import app.paralino.core.models.data
 import app.paralino.core.models.group.UserGroup
@@ -103,7 +105,7 @@ class CreateGroupViewModel(
                         CreateGroupState(
                             isNewGroup = false,
                             name = group.name,
-                            image = group.image,
+                            image = group.image.asSelection(),
                             hasNameError = false,
                             isLoading = false,
                             alertDialog = it.data?.alertDialog,
@@ -136,7 +138,7 @@ class CreateGroupViewModel(
 
             is CreateGroupScreenUiEvent.OnGroupNameChange -> updateName(event.name)
             is CreateGroupScreenUiEvent.OnGroupSuggestionClicked -> {
-                updateImage(event.suggestionChipData.image)
+                updateImage(event.suggestionChipData.image.asSelection())
                 updateName(event.suggestionChipData.name)
             }
         }
@@ -160,16 +162,18 @@ class CreateGroupViewModel(
 
         val group = groupFlow.value.data
         val image = uiState.data.image
+        val imageModel = (image as? ImageSelection.Existing)?.model
+            ?: ImageModel.placeholder()
 
         if (group != null) {
             val newData = when (group.data) {
                 is CryptoResource.Ready, is CryptoResource.WrongKeyOrData, is CryptoResource.NotInitialized -> {
                     CryptoResource.Ready(
                         group.data.data
-                            ?.copy(name = filteredName, image = image)
+                            ?.copy(name = filteredName, image = imageModel)
                             ?: UserGroupData(
                                 name = filteredName,
-                                image = image,
+                                image = imageModel,
                                 type = UserGroup.groupPrivateGroupId
                             )
                     )
@@ -178,7 +182,7 @@ class CreateGroupViewModel(
                 else -> group.data
             }
             val newGroup = group.copy(data = newData)
-            createGroup.updateGroup(newGroup)
+            createGroup.updateGroup(newGroup, newImage = image)
                 .map { group.id }
                 .processGroupFlow()
         } else {
@@ -229,6 +233,10 @@ class CreateGroupViewModel(
     }
 
     fun updateImage(image: ImageModel) {
+        updateImage(image.asSelection())
+    }
+
+    fun updateImage(image: ImageSelection) {
         _uiState.update {
             it.mapSuccess { it.copy(image = image) }
         }

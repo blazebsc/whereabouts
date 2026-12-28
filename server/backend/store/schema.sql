@@ -76,6 +76,7 @@ CREATE TABLE IF NOT EXISTS "groups" (
   "planExpiresAt" TEXT,
   "provider" TEXT,
   "groupPlans" TEXT,
+  "imagePath" TEXT,
 "$id" TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
   "$createdAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   "$updatedAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
@@ -90,6 +91,7 @@ CREATE TABLE IF NOT EXISTS "group_members" (
   "resourceData" TEXT NOT NULL,
   "paralinoId" TEXT,
   "locationIds" TEXT,
+  "imagePath" TEXT,
 "$id" TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
   "$createdAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   "$updatedAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
@@ -270,6 +272,7 @@ CREATE TABLE IF NOT EXISTS "places" (
   "resourceData" TEXT NOT NULL,
   "isInPersonalSpace" INTEGER NOT NULL,
   "eventKeys" TEXT,
+  "imagePath" TEXT,
 "$id" TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
   "$createdAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   "$updatedAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))

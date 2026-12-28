@@ -73,9 +73,18 @@ class UserRemoteSource constructor(
         api.confirmEmail(userId, secret)
     }
 
-    suspend fun updateUserData(data: UserMeData): UserMeRaw {
-        val payload = userMapper.core2Remote(data)
-        return api.updateUserData(payload.toPostJson())
+    suspend fun updateUserData(
+        data: UserMeData,
+        imagePath: String? = null,
+        imageData: String? = null
+    ): UserMeRaw {
+        val payload = userMapper.core2Remote(data).toPostJson().toMutableMap()
+        // empty string clears the stored path when switching back to an emoji
+        payload["imagePath"] = imagePath ?: ""
+        if (imageData != null) {
+            payload["imageData"] = imageData
+        }
+        return api.updateUserData(payload)
     }
 
     suspend fun updateEmail(email: String, password: String): UserMeRaw {

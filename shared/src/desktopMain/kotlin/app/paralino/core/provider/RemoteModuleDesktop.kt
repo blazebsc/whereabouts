@@ -153,6 +153,30 @@ class RemoteModuleDesktop(
         }
     }
 
+    suspend fun requestBytes(
+        method: String,
+        path: String,
+        query: List<Pair<String, String>> = emptyList()
+    ): ByteArray = withContext(Dispatchers.IO) {
+        val url = baseUrl.toHttpUrl().newBuilder().apply {
+            path.trim('/').split('/').filter { it.isNotEmpty() }.forEach { addPathSegment(it) }
+            query.forEach { (name, value) -> addQueryParameter(name, value) }
+        }.build()
+        val builder = Request.Builder().url(url).header("accept", "*/*")
+        when (method.uppercase()) {
+            "GET" -> builder.get()
+            "DELETE" -> builder.delete()
+            else -> builder.method(method.uppercase(), "".toRequestBody(JSON_MEDIA_TYPE))
+        }
+        http.newCall(builder.build()).execute().use { response ->
+            if (!response.isSuccessful) {
+                val text = response.body?.string().orEmpty()
+                throw HttpStatusException(response.code, parseErrorType(text), text)
+            }
+            response.body?.bytes() ?: ByteArray(0)
+        }
+    }
+
     private fun parseErrorType(text: String): String? = try {
         val obj = Json.parseToJsonElement(text) as? JsonObject ?: return null
         (obj["type"] as? JsonPrimitive)?.contentOrNull

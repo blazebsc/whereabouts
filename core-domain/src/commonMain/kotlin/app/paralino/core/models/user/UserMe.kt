@@ -40,5 +40,6 @@ data class UserMe constructor(
 @Serializable
 data class UserMeData constructor(
     val userImage: ImageModel? = null,
-    val userName: String = ""
+    val userName: String = "",
+    val imagePath: String? = null
 )

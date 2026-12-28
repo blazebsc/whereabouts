@@ -13,10 +13,24 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.material.Text
+import androidx.compose.material.TextButton
+import app.paralino.core.domain.image.ImageSelection
+import app.paralino.core.domain.image.PickedImageResult
+import app.paralino.core.models.base.ImageModel
+import app.paralino.core.presentation.imagepicker.ImageCropConfig
+import app.paralino.core.presentation.imagepicker.ImageProcessor
+import app.paralino.core.ui.imagepicker.rememberPhotoPickerLauncher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import app.paralino.core.resources.moko.*
 import app.paralino.core.models.Payload
 import app.paralino.core.models.data
@@ -85,11 +99,29 @@ fun GroupCreateScreenCore(
         }
 
         is Payload.Success -> {
+            val scope = rememberCoroutineScope()
+            val launchPhotoPicker = rememberPhotoPickerLauncher { result ->
+                if (result is PickedImageResult.Picked) {
+                    scope.launch {
+                        val photo = withContext(Dispatchers.Default) {
+                            runCatching {
+                                val decoded = ImageProcessor.decode(result.bytes, maxSize = 2048) ?: return@runCatching null
+                                val cropped = ImageProcessor.crop(decoded, ImageCropConfig(), outputSize = 512)
+                                ImageProcessor.encodeJpeg(cropped, quality = 75)
+                            }.getOrNull()
+                        }
+                        if (photo != null && photo.isNotEmpty()) {
+                            vm.updateImage(ImageSelection.NewPhoto(photo))
+                        }
+                    }
+                }
+            }
             GroupCreateScreen(
                 state = finalState.data,
                 onImageClick = {
                     onBottomSheetAction(BottomSheetPickerType.EmojiPickerBottomSheet(Emojis.groupEmojis))
                 },
+                onPickPhoto = launchPhotoPicker,
                 onEvent = {
                     vm.onEvent(it)
                 }
@@ -102,6 +134,7 @@ fun GroupCreateScreenCore(
 private fun GroupCreateScreen(
     state: CreateGroupState,
     onImageClick: () -> Unit,
+    onPickPhoto: () -> Unit = {},
     onEvent: (CreateGroupScreenUiEvent) -> Unit
 ) {
     val focusManager = LocalFocusManager.current
@@ -135,14 +168,18 @@ private fun GroupCreateScreen(
                 focusManager = focusManager,
                 shakeImage = state.isNewGroup,
                 isImageInlineWithName = false,
-                image = state.image,
+                image = (state.image as? ImageSelection.Existing)?.model ?: ImageModel.placeholder(),
+                imageSelection = state.image,
                 name = state.name,
                 namePlaceholder = null,
                 maxTextLength = CreateGroupState.groupNameLengthLimit,
                 hint = stringResource(MR.strings.group_create_name_placeholder),
                 hasNameError = state.hasNameError,
                 suggestions = state.suggestions,
-                bottomContent = {},
+                bottomContent = {
+                    Spacer(Modifier.height(8.dp))
+                    TextButton(onClick = onPickPhoto) { Text("Choose photo") }
+                },
                 onImageClick = onImageClick,
                 onNameChanged = { onEvent(CreateGroupScreenUiEvent.OnGroupNameChange(it)) },
                 onSuggestionSelected = {

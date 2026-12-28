@@ -16,13 +16,17 @@ data class CreateGroupPayload constructor(
     val memberVerification: String,
     val groupData: String,
     val memberData: String,
-    val paralinoId: String?
+    val paralinoId: String?,
+    val groupImageData: String? = null,
+    val memberImageData: String? = null,
 )
 
 @Serializable
 data class UpdateGroupPayload constructor(
     val groupId: String,
-    val groupData: String
+    val groupData: String,
+    val imagePath: String? = null,
+    val groupImageData: String? = null,
 )
 
 @Serializable
@@ -39,7 +43,8 @@ data class CreateGroupMemberPayload constructor(
     val memberSignedPublicKey: String,
     val memberIdentityKey: String,
     val memberData: String,
-    val paralinoId: String?
+    val paralinoId: String?,
+    val memberImageData: String? = null,
 )
 
 @Serializable
@@ -148,6 +153,8 @@ data class UpdateMemberData constructor(
     val memberId: String,
     val groupKeyVersion: Long,
     val memberData: String,
+    val imagePath: String? = null,
+    val memberImageData: String? = null,
 )
 
 @Serializable

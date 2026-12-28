@@ -50,6 +50,16 @@ class FakeCryptoServiceProvider(
         return "enc(${key})::${data}"
     }
 
+    override fun encryptBytesWithSymmetricKey(data: ByteArray, key: String): ByteArray {
+        return "enc(${key})::".encodeToByteArray() + data
+    }
+
+    override fun decryptBytesWithSymmetricKey(data: ByteArray, key: String): ByteArray {
+        val prefix = "enc(${key})::".encodeToByteArray()
+        check(data.size >= prefix.size && prefix.indices.all { data[it] == prefix[it] }) { "Wrong key" }
+        return data.copyOfRange(prefix.size, data.size)
+    }
+
     override fun decryptDataWithSymmetricKey(data: String, key: String): String {
         val prefix = "enc(${key})::"
         check(data.startsWith(prefix)) { "Wrong key" }

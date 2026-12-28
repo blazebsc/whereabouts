@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"app/store"
 )
@@ -197,6 +198,15 @@ func (s *Server) handleGroupCreate(w http.ResponseWriter, r *http.Request) {
 		"planExpiresAt":    nil,
 		"groupPlans":       []any{},
 	}
+	if encoded, _ := body["groupImageData"].(string); strings.TrimSpace(encoded) != "" {
+		path, ok := s.saveImageData(w, "groups", groupDocID, user.ID, encoded)
+		if !ok {
+			return
+		}
+		group["imagePath"] = path
+	} else {
+		group["imagePath"] = nil
+	}
 	// 2. the creator as first member (settings doc id MUST equal member id)
 	member := map[string]any{
 		"ownerUserId":      user.ID,
@@ -207,6 +217,14 @@ func (s *Server) handleGroupCreate(w http.ResponseWriter, r *http.Request) {
 		"resourceData":     body["memberData"],
 		"paralinoId":       body["paralinoId"],
 		"locationIds":      []any{},
+		"imagePath":        nil,
+	}
+	if encoded, _ := body["memberImageData"].(string); strings.TrimSpace(encoded) != "" {
+		path, ok := s.saveImageData(w, "groups", groupDocID, user.ID, encoded)
+		if !ok {
+			return
+		}
+		member["imagePath"] = path
 	}
 	// 3. per-member settings
 	settings := map[string]any{

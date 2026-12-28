@@ -212,7 +212,7 @@ private fun mapMarkerIcon(
             mokoPainterResource(Emojis.getResourceFromIcon(it))
         }
         ImageType.placeholder -> painterResource(Res.drawable.ic_person)
-        null -> null
+        ImageType.fileWithKey, null -> null
     }
     val textMeasurer = rememberTextMeasurer()
     return remember(state.markerId, state.active, state.focused, state.image, state.markerStyle, density) {

@@ -30,6 +30,7 @@ kotlin {
         commonMain.dependencies {
             // resource used in generic settings
             implementation(libs.jetbrains.compose.components.resources)
+            implementation(libs.jetbrains.compose.ui.graphics)
             implementation(libs.kotlinx.coroutines.core)
             implementation(libs.kotlinx.datetime)
             implementation(libs.kotlinx.serialization.json)

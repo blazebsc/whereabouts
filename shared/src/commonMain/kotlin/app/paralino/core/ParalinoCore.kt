@@ -1,6 +1,13 @@
 package app.paralino.core
 
 import app.paralino.core.domain.location.engine.LocationFilterProcessor
+import app.paralino.core.domain.image.EncryptImageModelFileUseCase
+import app.paralino.core.domain.image.ImageCleanupUseCase
+import app.paralino.core.domain.image.ImageDownloadMonitor
+import app.paralino.core.domain.image.ImageFilesDataSource
+import app.paralino.core.domain.image.ResolveEncryptedImageFileUseCase
+import app.paralino.core.domain.group.UpdateMemberProfileUseCase
+import app.paralino.core.ui.components.EncryptedImageLoader
 import app.paralino.core.app_rating.AppRatingManager
 import app.paralino.core.crypto.AlphabetType
 import app.paralino.core.crypto.CryptoCore
@@ -309,7 +316,7 @@ val dataSourceModule = module {
     single { UserRemoteSource(get(), get(), get(), get(), get()) }
     single { UserDevicesRemoteSource(get(), get(), get(), get(), get(), get()) }
     single { LocationRemoteSource(get(), get(), get(), get(), get(), get(), get()) }
-    single { GroupsRemoteSource(get(), get(), get(), get(), get(), get(), get(), get(), get()) }
+    single { GroupsRemoteSource(get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
     single { PlacesRemoteSource(get(), get(), get(), get(), get(), get(), get()) }
     single { PlacesGetRemoteSource(get(), get(), get()) }
     single { PrivacyZonesGetRemoteSource(get(), get()) }
@@ -327,7 +334,13 @@ val dataSourceModule = module {
 }
 
 val coreModule = module {
-    single { CoreAppManager(get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
+    factory { ImageCleanupUseCase() }
+    single { ImageFilesDataSource() }
+    single { ImageDownloadMonitor(get(), get(), get(), get()) }
+    single { ResolveEncryptedImageFileUseCase(get(), get(), get(), get()) }
+    single { EncryptedImageLoader(get(), get(), get()) }
+    factory { EncryptImageModelFileUseCase(get(), get()) }
+    single { CoreAppManager(get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
     single { GeofenceRegistrationMonitor(get(), get(), get(), get(), get()) }
     single { ActiveSharingEngine(get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
     single { RealtimeSubscriptionManager(get(), get()) }
@@ -350,7 +363,8 @@ val coreModule = module {
     factory { ClearUserLocationUseCase(get(), get(), get(), get(), get(), get()) }
     factory { RealtimeEventsMaker(get(), get()) }
     factory { UserMemberIdUseCase(get(), get(), get(), get()) }
-    single { UpdateUserDataUseCase(get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
+    single { UpdateUserDataUseCase(get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
+    single { UpdateMemberProfileUseCase(get(), get(), get(), get(), get(), get(), get()) }
     factory { RawCryptoPresentation(get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
     single { PlaceActivityUploadEngine(get(), get(), get(), get(), get(), get(), get()) }
     factory { GroupBatterySettingsUpdateUseCase(get(), get(), get()) }
@@ -359,16 +373,16 @@ val coreModule = module {
     single { NotificationSocketServiceManager(get(), get(), get()) }
 
     single { ExpiredSessionHandler(get(), get(), get()) }
-    single { LogoutUseCase(get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
+    single { LogoutUseCase(get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
     single { RegisterDeviceForSharingUseCase(get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
     single { RealtimeEventsProcessor(get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
     single { GroupCryptoKeyRotation(get(), get(), get(), get(), get(), get(), get(), get(), get()) }
     single { GroupMemberRemoveUseCase(get(), get(), get(), get(), get(), get(), get(), get()) }
-    single { GroupMemberAddUseCase(get(), get(), get(), get(), get(), get(), get()) }
+    single { GroupMemberAddUseCase(get(), get(), get(), get(), get(), get(), get(), get()) }
     single { GroupRefreshUseCase(get(), get(), get(), get(), get(), get(), get()) }
     single { GroupPreRefreshUseCase(get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
     single { GroupRemoveUseCase(get(), get(), get(), get(), get(), get(), get()) }
-    single { GroupCreateUseCase(get(), get(), get(), get(), get(), get(), get(), get()) }
+    single { GroupCreateUseCase(get(), get(), get(), get(), get(), get(), get(), get(), get()) }
     single { PendingGroupJoinWelcomeUseCase(get()) }
     single { RefreshEverythingUseCase(get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
     single { GetMemberWithLocationsUseCase(get(), get(), get(), get()) }

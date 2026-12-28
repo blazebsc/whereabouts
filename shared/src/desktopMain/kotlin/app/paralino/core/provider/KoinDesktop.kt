@@ -94,6 +94,7 @@ import app.paralino.core.repo.location.IGeofenceManager
 import app.paralino.core.repo.api.IDocumentsApi
 import app.paralino.core.repo.api.IFunctionsApi
 import app.paralino.core.repo.api.IRealtimeApi
+import app.paralino.core.repo.api.IStorageApi
 import app.paralino.core.repo.api.IUserApi
 import app.paralino.core.repo.location.LocationPerformanceManager
 import app.paralino.core.repo.places.IPlacesActivityProcessor
@@ -143,6 +144,7 @@ object KoinDesktop {
             single<IUserApi> { UserApiDesktop(get()) }
             single<IFunctionsApi> { FunctionsApiDesktop(get(), get()) }
             single<IRealtimeApi> { RealtimeApiDesktop(get()) }
+            single<IStorageApi> { StorageApiDesktop(get()) }
             single<ICoroutineScopeProvider> { CoroutineScopeProviderDesktop() }
             single {
                 val driverFactory = SqlDriverFactory()

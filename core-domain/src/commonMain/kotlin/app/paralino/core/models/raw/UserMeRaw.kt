@@ -25,13 +25,15 @@ data class UserMeRaw constructor(
 data class UserMeDataRaw constructor(
     var userImage: String?,
     var userName: String?,
-    var userKeyVersion: Long?
+    var userKeyVersion: Long?,
+    var imagePath: String? = null,
 ) {
     fun toPostJson(): Map<String, Any> {
         return mutableMapOf<String, Any>().apply {
             userImage?.let { put("userImage", it) }
             userName?.let { put("userName", it) }
             userKeyVersion?.let { put("userKeyVersion", it) }
+            imagePath?.let { put("imagePath", it) }
         }
     }
 
@@ -41,6 +43,7 @@ data class UserMeDataRaw constructor(
                 userImage = prefs["userImage"] as? String,
                 userName = prefs["userName"] as? String,
                 userKeyVersion = (prefs["userKeyVersion"] as? Number?)?.toLong(),
+                imagePath = prefs["imagePath"] as? String,
             )
         }
     }

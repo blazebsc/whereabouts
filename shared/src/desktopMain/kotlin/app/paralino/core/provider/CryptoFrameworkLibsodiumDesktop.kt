@@ -148,9 +148,21 @@ class CryptoFrameworkLibsodiumDesktop : ICryptoServiceProvider {
         }
     }
 
+    override fun encryptBytesWithSymmetricKey(data: ByteArray, key: String): ByteArray {
+        val decodedKey = key.decodeAsCipherPayload()
+        if (decodedKey.algorithm != CipherAlgType.DEFAULT) {
+            throw UnsupportedEncryptionSchemeException("algorithm: ${decodedKey.algorithm}")
+        }
+        return encryptAeadBytes(data = data, key = decodedKey.decodeData())
+    }
+
     private fun encryptAead(data: String, key: ByteArray): ByteArray {
+        return encryptAeadBytes(data = data.toByteArray(Charsets.UTF_8), key = key)
+    }
+
+    private fun encryptAeadBytes(data: ByteArray, key: ByteArray): ByteArray {
         val nonce = ByteArray(AEAD_NPUBBYTES).also { sodium.randombytes_buf(it, it.size.toLong()) }
-        val messageBytes = data.toByteArray(Charsets.UTF_8)
+        val messageBytes = data
         val cipherBytes = ByteArray(AEAD_ABYTES + messageBytes.size)
 
         val result = sodium.crypto_aead_xchacha20poly1305_ietf_encrypt(
@@ -192,8 +204,22 @@ class CryptoFrameworkLibsodiumDesktop : ICryptoServiceProvider {
         }
     }
 
+    override fun decryptBytesWithSymmetricKey(data: ByteArray, key: String): ByteArray {
+        val decodedKey = key.decodeAsCipherPayload()
+        if (decodedKey.algorithm != CipherAlgType.DEFAULT) {
+            throw UnsupportedEncryptionSchemeException("algorithm: ${decodedKey.algorithm}")
+        }
+        return decryptAeadBytes(source = data, key = decodedKey.decodeData())
+    }
+
     private fun decryptAead(cipher: CipherAlg, key: ByteArray): String {
-        val source = cipher.decodeData()
+        return String(decryptAeadBytes(source = cipher.decodeData(), key = key), Charsets.UTF_8)
+    }
+
+    private fun decryptAeadBytes(source: ByteArray, key: ByteArray): ByteArray {
+        if (source.size < AEAD_NPUBBYTES + AEAD_ABYTES) {
+            throw DecryptionException(type = "symmetric", message = "Message too short.")
+        }
         val nonce = source.sliceArray(0 until AEAD_NPUBBYTES)
         val cipherBytes = source.sliceArray(AEAD_NPUBBYTES until source.size)
         val messageBytes = ByteArray(cipherBytes.size - AEAD_ABYTES)
@@ -203,7 +229,7 @@ class CryptoFrameworkLibsodiumDesktop : ICryptoServiceProvider {
             cipherBytes, cipherBytes.size.toLong(), null, 0, nonce, key
         )
         if (result != 0) throw DecryptionException(type = "symmetric", message = "Could not decrypt message.")
-        return String(messageBytes, Charsets.UTF_8)
+        return messageBytes
     }
 
     override fun deriveSymmetricKey(key: String, derivedKeyId: Long, context: String): String {

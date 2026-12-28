@@ -1,6 +1,8 @@
 package httpapi
 
 import (
+	"encoding/base64"
+	"errors"
 	"io"
 	"net/http"
 	"regexp"
@@ -218,4 +220,79 @@ func (s *Server) handleStorageDelete(w http.ResponseWriter, r *http.Request) {
 	}
 	s.audit("api.storage.delete", bucketID+"/"+fileID, "")
 	OK(w, map[string]any{"deleted": true})
+}
+
+// decodeImageBase64 accepts standard/URL base64 with or without padding and
+// an optional data: URL prefix. The bytes are already client-encrypted.
+func decodeImageBase64(encoded string) ([]byte, error) {
+	trimmed := strings.TrimSpace(encoded)
+	if strings.HasPrefix(trimmed, "data:") {
+		if i := strings.Index(trimmed, ","); i > 0 {
+			trimmed = trimmed[i+1:]
+		}
+	}
+	if trimmed == "" {
+		return nil, errors.New("empty image data")
+	}
+	for _, enc := range []*base64.Encoding{
+		base64.StdEncoding,
+		base64.RawStdEncoding,
+		base64.URLEncoding,
+		base64.RawURLEncoding,
+	} {
+		if b, err := enc.DecodeString(trimmed); err == nil {
+			return b, nil
+		}
+	}
+	return nil, errors.New("invalid base64 image data")
+}
+
+// saveImageData stores an uploaded client-encrypted image blob and returns
+// the "<bucket>/<fileId>" reference persisted on the owning row.
+func (s *Server) saveImageData(w http.ResponseWriter, bucketID, groupID, ownerUserID, encoded string) (string, bool) {
+	data, err := decodeImageBase64(encoded)
+	if err != nil {
+		Fail(w, http.StatusBadRequest, "validation_error", "Invalid image data")
+		return "", false
+	}
+	if len(data) == 0 || len(data) > maxStorageFileBytes {
+		Fail(w, http.StatusRequestEntityTooLarge, "payload_too_large", "Image too large (max 5 MB)")
+		return "", false
+	}
+	if !validStorageBuckets[bucketID] || (bucketID == "groups" && groupID == "") {
+		Fail(w, http.StatusBadRequest, "validation_error", "Invalid image bucket")
+		return "", false
+	}
+	fileID := store.NewID()
+	now := time.Now().UTC().Format("2006-01-02T15:04:05.000Z")
+	_, err = s.DB.Exec(`INSERT INTO "storage_files" ("bucketId", "fileId", "ownerUserId", "groupId", "mimeType", "size", "data", "$createdAt", "$updatedAt")
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		bucketID, fileID, ownerUserID, groupID, "application/octet-stream", len(data), data, now, now)
+	if err != nil {
+		Fail(w, http.StatusInternalServerError, "general_error", "Failed to store image")
+		return "", false
+	}
+	s.audit("api.storage.upload", bucketID+"/"+fileID, "")
+	return bucketID + "/" + fileID, true
+}
+
+// deleteStoragePath removes a replaced blob so old photos do not linger.
+// Callers are authorized routes that already verified ownership/membership.
+func (s *Server) deleteStoragePath(path, ownerUserID string) {
+	parts := strings.SplitN(path, "/", 2)
+	if len(parts) != 2 || !validStorageBuckets[parts[0]] || !validStorageID(parts[1]) || ownerUserID == "" {
+		return
+	}
+	// only the uploader's own blob can be replaced here, so a maliciously
+	// crafted stored imagePath can never delete another user's/groups's blob
+	_, _ = s.DB.Exec(`DELETE FROM "storage_files" WHERE "bucketId"=? AND "fileId"=? AND "ownerUserId"=?`,
+		parts[0], parts[1], ownerUserID)
+}
+
+func imagePathFromUpdate(updates map[string]any) string {
+	if v, ok := updates["imagePath"]; ok {
+		p, _ := v.(string)
+		return p
+	}
+	return ""
 }

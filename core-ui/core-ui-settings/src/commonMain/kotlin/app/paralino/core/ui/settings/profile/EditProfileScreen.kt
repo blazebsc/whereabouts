@@ -13,6 +13,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.material.TextButton
+import androidx.compose.material.Text
+import androidx.compose.runtime.rememberCoroutineScope
+import app.paralino.core.domain.image.ImageSelection
+import app.paralino.core.domain.image.PickedImageResult
+import app.paralino.core.models.base.ImageModel
+import app.paralino.core.presentation.imagepicker.ImageCropConfig
+import app.paralino.core.presentation.imagepicker.ImageProcessor
+import app.paralino.core.ui.imagepicker.rememberPhotoPickerLauncher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import app.paralino.core.resources.moko.*
 import app.paralino.core.presentation.common.BottomSheetPickerType
 import app.paralino.core.presentation.settings.editprofile.EditProfileScreenEvent
@@ -51,12 +65,30 @@ fun EditProfileScreen(
         }
     }
 
+    val scope = rememberCoroutineScope()
+    val launchPhotoPicker = rememberPhotoPickerLauncher { result ->
+        if (result is PickedImageResult.Picked) {
+            scope.launch {
+                val photo = withContext(Dispatchers.Default) {
+                    runCatching {
+                        val decoded = ImageProcessor.decode(result.bytes, maxSize = 2048) ?: return@runCatching null
+                        val cropped = ImageProcessor.crop(decoded, ImageCropConfig(), outputSize = 512)
+                        ImageProcessor.encodeJpeg(cropped, quality = 75)
+                    }.getOrNull()
+                }
+                if (photo != null && photo.isNotEmpty()) {
+                    vm.onImageChange(ImageSelection.NewPhoto(photo))
+                }
+            }
+        }
+    }
     EditProfileScreen(
         state = uiState,
         canShakeImage = false,
         onImageClick = {
             onBottomSheetAction(BottomSheetPickerType.EmojiPickerBottomSheet(Emojis.userEmojis))
         },
+        onPickPhoto = launchPhotoPicker,
         onNameChange = { vm.onNameChange(it) },
         onConfirm = { vm.proceed() }
     )
@@ -67,6 +99,7 @@ fun EditProfileScreen(
     state: EditProfileScreenState,
     canShakeImage: Boolean,
     onImageClick: () -> Unit,
+    onPickPhoto: () -> Unit = {},
     onNameChange: (String) -> Unit,
     onConfirm: () -> Unit,
 ) {
@@ -98,14 +131,18 @@ fun EditProfileScreen(
                 focusManager = focusManager,
                 shakeImage = canShakeImage,
                 isImageInlineWithName = false,
-                image = state.image,
+                image = (state.image as? ImageSelection.Existing)?.model ?: ImageModel.placeholder(),
+                imageSelection = state.image,
                 name = state.name,
                 namePlaceholder = null,
                 maxTextLength = EditProfileScreenState.profileNameLengthLimit,
                 hint = stringResource(MR.strings.settings_profile_name_placeholder),
                 hasNameError = state.hasNameError,
                 suggestions = emptyList(),
-                bottomContent = {},
+                bottomContent = {
+                    Spacer(Modifier.height(8.dp))
+                    TextButton(onClick = onPickPhoto) { Text("Choose photo") }
+                },
                 onImageClick = onImageClick,
                 onNameChanged = onNameChange,
                 onSuggestionSelected = {}

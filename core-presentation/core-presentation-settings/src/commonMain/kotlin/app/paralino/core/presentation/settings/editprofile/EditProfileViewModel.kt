@@ -1,5 +1,7 @@
 package app.paralino.core.presentation.settings.editprofile
 
+import app.paralino.core.domain.image.ImageSelection
+import app.paralino.core.domain.image.asSelection
 import app.paralino.core.domain.user.UpdateUserDataUseCase
 import app.paralino.core.models.Payload
 import app.paralino.core.models.base.ImageModel
@@ -49,8 +51,7 @@ class EditProfileViewModel constructor(
             )
             messageDispatcher.showSnackbar(errorText)
         } else if (!updateUserData.isProcessingAny()){
-            val userData = UserMeData(userImage = image, userName = name)
-            updateUserData.updateUserData(userData)
+            updateUserData.updateUserData(userName = name, image = image)
                 .mapToPayload { it }
                 .onEach { result ->
                     when (result) {
@@ -73,6 +74,10 @@ class EditProfileViewModel constructor(
     }
 
     fun onImageChange(image: ImageModel) {
+        onImageChange(image.asSelection())
+    }
+
+    fun onImageChange(image: ImageSelection) {
         if (_uiState.value.actionLoading == true) return
         _uiState.update { it.copy(image = image) }
     }

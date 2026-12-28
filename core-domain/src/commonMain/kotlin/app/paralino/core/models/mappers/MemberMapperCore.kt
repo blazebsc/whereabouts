@@ -351,7 +351,8 @@ class MemberMapperCore constructor(
             paralinoId = paralinoIdData,
             verificationResult = verification,
             enforceMemberAuthentication = group.enforceMemberAuthentication,
-            createdAt = model.member.createdAt
+            createdAt = model.member.createdAt,
+            imagePath = model.member.imagePath,
         )
 
         return MemberModelWithLocations(
@@ -397,6 +398,8 @@ class MemberMapperCore constructor(
                     key = groupKey.key
                 ).let {
                     BaseRemoteModule.formatter.decodeFromString<MemberModelData>(it)
+                }.let {
+                    it.copy(image = it.image?.withPath(model.imagePath))
                 }.let {
                     if (verification is VerificationResult.Verified) {
                         CryptoResource.Ready(it)
