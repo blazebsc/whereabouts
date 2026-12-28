@@ -46,6 +46,8 @@ import kotlinx.coroutines.launch
 @Composable
 fun ForkSafetySettingsSection(
     onSmsNumbersSaved: () -> Unit = {},
+    onSaveRecoveryKitFile: ((String) -> Unit)? = null,
+    onPrintRecoveryKit: ((String) -> Unit)? = null,
 ) {
     val prefs = remember { runCatching { AppPrefs.instance }.getOrNull() } ?: return
 
@@ -135,6 +137,11 @@ fun ForkSafetySettingsSection(
         packUrl = SpeedLimitStore.defaultPackUrl()
         showSpeed = true
     }
+
+    RecoveryKitSettingsSection(
+        onSaveFile = onSaveRecoveryKitFile,
+        onPrint = onPrintRecoveryKit,
+    )
 
     if (showLimits) {
         SafetyDialog(title = "Crash detection limitations", onDismiss = { showLimits = false }) {

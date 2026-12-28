@@ -76,6 +76,13 @@ kotlin {
             api(libs.kotlinx.coroutines.android)
         }
 
+        getByName("desktopTest") {
+            dependencies {
+                implementation(kotlin("test"))
+                implementation(libs.qrcode.kotlin)
+            }
+        }
+
         getByName("desktopMain") {
             dependencies {
                 implementation(project.dependencies.platform(libs.koin.bom))

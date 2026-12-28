@@ -287,6 +287,8 @@ object SettingsScreens {
         openLicencesScreen: () -> Unit,
         onShowOnboarding: () -> Unit,
         onContactSupport: () -> Unit,
+        onSaveRecoveryKitFile: (String) -> Unit = {},
+        onPrintRecoveryKit: (String) -> Unit = {},
     ) = ComposeUIViewController {
         RootScreenIOS {
             GeneralInfoScreenCore(
@@ -295,7 +297,9 @@ object SettingsScreens {
                 paddingValues = PaddingValues(),
                 onLicencesClick = openLicencesScreen,
                 onShowOnboarding = onShowOnboarding,
-                onContactSupport = onContactSupport
+                onContactSupport = onContactSupport,
+                onSaveRecoveryKitFile = onSaveRecoveryKitFile,
+                onPrintRecoveryKit = onPrintRecoveryKit,
             )
         }
     }

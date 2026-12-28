@@ -1659,6 +1659,41 @@ private fun DesktopGeneralInfo(appState: DesktopAppState) {
                     )
                 }
             },
+            onSaveRecoveryKitFile = { content ->
+                runCatching {
+                    val chooser = javax.swing.JFileChooser()
+                    chooser.selectedFile = java.io.File("whereabouts-recovery-kit.txt")
+                    if (chooser.showSaveDialog(null) == javax.swing.JFileChooser.APPROVE_OPTION) {
+                        chooser.selectedFile.writeText(content)
+                    }
+                }
+            },
+            onPrintRecoveryKit = { content ->
+                runCatching {
+                    val job = java.awt.print.PrinterJob.getPrinterJob()
+                    val lines = content.lines().flatMap { line ->
+                        if (line.length <= 96) listOf(line) else line.chunked(96)
+                    }
+                    val linesPerPage = 58
+                    job.setJobName("Whereabouts recovery kit")
+                    job.setPrintable { graphics, pageFormat, pageIndex ->
+                        val start = pageIndex * linesPerPage
+                        if (start >= lines.size) {
+                            return@setPrintable java.awt.print.Printable.NO_SUCH_PAGE
+                        }
+                        val g2 = graphics as java.awt.Graphics2D
+                        g2.translate(pageFormat.imageableX, pageFormat.imageableY)
+                        g2.font = java.awt.Font(java.awt.Font.MONOSPACED, java.awt.Font.PLAIN, 8)
+                        lines.drop(start).take(linesPerPage).forEachIndexed { index, line ->
+                            g2.drawString(line, 18f, 24f + index * 11f)
+                        }
+                        java.awt.print.Printable.PAGE_EXISTS
+                    }
+                    if (job.printDialog()) {
+                        job.print()
+                    }
+                }
+            },
         )
     }
 }

@@ -34,6 +34,8 @@ kotlin {
             implementation(libs.jetbrains.compose.material)
             implementation(libs.jetbrains.compose.components.resources)
             implementation(libs.kotlinx.datetime)
+            implementation(project.dependencies.platform(libs.koin.bom))
+            implementation(libs.koin.core)
             implementation(libs.aboutLibraries.core)
             implementation(libs.aboutLibraries.compose.core)
             implementation(libs.aboutLibraries.compose.m2)
@@ -47,6 +49,7 @@ kotlin {
             implementation(project(":core-resources-moko"))
             implementation(project(":core-ui-common"))
             implementation(project(":core-ui-details"))
+            implementation(libs.qrcode.kotlin)
         }
 
         androidMain.dependencies {

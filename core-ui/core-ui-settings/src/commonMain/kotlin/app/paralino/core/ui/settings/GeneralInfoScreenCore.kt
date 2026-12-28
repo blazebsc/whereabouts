@@ -63,6 +63,8 @@ fun GeneralInfoScreenCore(
     onShowOnboarding: () -> Unit,
     onContactSupport: () -> Unit,
     onSmsNumbersSaved: () -> Unit = {},
+    onSaveRecoveryKitFile: ((String) -> Unit)? = null,
+    onPrintRecoveryKit: ((String) -> Unit)? = null,
     // platform-specific rows (e.g. fork update check); rendered after error reporting
     extraItems: @Composable ColumnScope.() -> Unit = {},
 ) {
@@ -167,7 +169,11 @@ fun GeneralInfoScreenCore(
             }
         }
 
-        ForkSafetySettingsSection(onSmsNumbersSaved = onSmsNumbersSaved)
+        ForkSafetySettingsSection(
+            onSmsNumbersSaved = onSmsNumbersSaved,
+            onSaveRecoveryKitFile = onSaveRecoveryKitFile,
+            onPrintRecoveryKit = onPrintRecoveryKit,
+        )
 
         extraItems()
 

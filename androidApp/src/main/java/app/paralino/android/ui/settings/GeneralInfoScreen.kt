@@ -2,9 +2,13 @@ package app.paralino.android.ui.settings
 
 import android.Manifest
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.print.PrintManager
 import android.provider.Settings
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -40,6 +44,8 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import app.paralino.android.BuildConfig
 import app.paralino.android.safety.CrashModelUpdater
 import app.paralino.android.safety.ISafetyManager
@@ -142,6 +148,25 @@ fun GeneralInfoScreen(
         val appPrefs = remember { GlobalContext.get().get<AppPrefs>() }
         val updateStatus by appUpdateManager.updateState.collectAsState()
         var isCheckingUpdate by remember { mutableStateOf(false) }
+        var pendingRecoveryKit by remember { mutableStateOf<String?>(null) }
+        val saveRecoveryKitLauncher = rememberLauncherForActivityResult(
+            ActivityResultContracts.CreateDocument("text/plain")
+        ) { uri ->
+            val content = pendingRecoveryKit
+            pendingRecoveryKit = null
+            if (uri != null && content != null) {
+                val saved = runCatching {
+                    context.contentResolver.openOutputStream(uri)?.use { output ->
+                        output.write(content.toByteArray(Charsets.UTF_8))
+                    } ?: error("Could not open destination")
+                }.isSuccess
+                Toast.makeText(
+                    context,
+                    if (saved) "Recovery kit saved" else "Could not save recovery kit",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
 
         GeneralInfoScreenCore(
             appState = appState,
@@ -163,6 +188,13 @@ fun GeneralInfoScreen(
                         Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${activity.packageName}"))
                     )
                 }
+            },
+            onSaveRecoveryKitFile = { content ->
+                pendingRecoveryKit = content
+                saveRecoveryKitLauncher.launch("whereabouts-recovery-kit.txt")
+            },
+            onPrintRecoveryKit = { content ->
+                printRecoveryKit(context, content)
             },
             extraItems = {
                 // crash countdown banner: when active, SOS escalates unless cancelled
@@ -640,4 +672,22 @@ private fun TimedShareRow(context: android.content.Context) {
             color = MaterialTheme.colors.primary
         )
     }
+}
+
+private fun printRecoveryKit(context: Context, content: String) {
+    val printManager = context.getSystemService(Context.PRINT_SERVICE) as? PrintManager ?: return
+    val escaped = content
+        .replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+    val html = "<html><body style=\"font-family:monospace;white-space:pre-wrap;word-break:break-all;font-size:10pt\">" +
+        escaped + "</body></html>"
+    val webView = WebView(context)
+    webView.webViewClient = object : WebViewClient() {
+        override fun onPageFinished(view: WebView?, url: String?) {
+            val adapter = view?.createPrintDocumentAdapter("Whereabouts recovery kit") ?: return
+            printManager.print("Whereabouts recovery kit", adapter, null)
+        }
+    }
+    webView.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null)
 }

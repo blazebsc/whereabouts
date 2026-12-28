@@ -106,6 +106,8 @@ import app.paralino.core.domain.user.PasswordConfirmationUseCase
 import app.paralino.core.domain.user.PersonalBatterySettingsUpdateUseCase
 import app.paralino.core.domain.user.PersonalSpaceRefreshUseCase
 import app.paralino.core.domain.user.PremiumStatusManager
+import app.paralino.core.domain.recovery.RecoveryKitCodec
+import app.paralino.core.domain.recovery.RecoveryKitUseCase
 import app.paralino.core.domain.user.RecoverAccountUseCase
 import app.paralino.core.domain.user.RefreshEverythingUseCase
 import app.paralino.core.domain.user.ResetPasswordUseCase
@@ -336,6 +338,8 @@ val coreModule = module {
     factory { ChangeCredentialsUseCase(get(), get(), get(), get(), get(), get(), get(), get(), get()) }
     factory { RecoverAccountUseCase(get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
     factory { PasswordConfirmationUseCase(get(), get(), get(), get(), get(), get(), get()) }
+    factory { RecoveryKitCodec(get()) }
+    factory { RecoveryKitUseCase(get(), get(), get(), get(), get(), get(), get()) }
     factory { ConvertAccountUseCase(get(), get(), get(), get()) }
     factory { ExpiredSessionRecovery(get(), get(), get(), get(), get(), get()) }
     factory { SessionRenewalHandler(get(), get(), get(), get()) }

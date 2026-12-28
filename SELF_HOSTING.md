@@ -148,6 +148,26 @@ provider, independently of E2EE location data. For full network privacy,
 leave the MapTiler token empty and use custom HTTPS style/tile URLs in the
 app's map settings pointing at self-hosted tiles.
 
+### Offline key recovery kit
+
+Because recovery email is unavailable, users can export an **offline master
+key recovery kit** from Settings → General → *Master key recovery kit*. The
+kit contains the user's master key and identity key record encrypted with a
+separate recovery passphrase (Argon2id + XChaCha20-Poly1305) and is shown as
+armored text, a QR code (when it fits), and can be saved to a file or printed.
+The plaintext keys never leave the device and are never sent to the server.
+
+To restore, sign in (or reset keys) and use *Restore kit* with the current
+account password. The recovered identity key becomes active, a fresh key is
+wrapped under the current password and uploaded as ciphertext, and both the
+recovered legacy key versions and the account's previous key versions are
+retained in the encrypted key record so older groups/history/places can be
+decrypted again. Restoring reactivates the kit's identity key; if the account
+was reset and already joined new groups with a newer identity, those groups
+may require the newer identity instead. Store kits offline (password manager
+attachment, encrypted USB, printed copy in a safe) and practice a restore
+drill before relying on it.
+
 ### Crash detection & emergency settings
 
 Settings → General includes fork safety controls on all platforms: crash

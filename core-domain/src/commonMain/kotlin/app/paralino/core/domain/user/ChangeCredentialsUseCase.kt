@@ -167,6 +167,59 @@ class ChangeCredentialsUseCase(
         oldKeys: GeneratedUserKeys,
         action: (suspend (String, String) -> Unit)?
     ): Flow<ChangeCredentialsStep> {
+        return changeCredentials(
+            userId = userId,
+            oldEmail = oldEmail,
+            newEmail = newEmail,
+            oldPassword = oldPassword,
+            newPassword = newPassword,
+            replaceKey = replaceKey,
+            keepSessions = keepSessions,
+            contactEmail = contactEmail,
+            oldKeys = oldKeys,
+            action = action,
+            extraOldMasterKeys = emptyList(),
+        )
+    }
+
+    /**
+     * Restores an offline recovery kit (or another already-unlocked key bundle)
+     * without knowing the original password that protected the kit. The
+     * recovered identity key is re-encrypted under [newPassword] and the
+     * account's existing master keys are retained as legacy keys.
+     */
+    fun restoreRecoveredKeys(
+        newPassword: String,
+        recoveredKeys: GeneratedUserKeys,
+        extraOldMasterKeys: List<SymmetricCryptoKeyData> = emptyList(),
+        contactEmail: String? = null,
+    ): Flow<ChangeCredentialsStep> {
+        return changeCredentials(
+            userId = appPrefs.userId,
+            oldKey = recoveredKeys,
+            loginKDFAlg = cryptoCore.getDefaultLoginKDFAlg(),
+            newPassword = newPassword,
+            replaceKey = true,
+            keepSessions = true,
+            contactEmail = contactEmail,
+            action = null,
+            extraOldMasterKeys = extraOldMasterKeys,
+        )
+    }
+
+    private fun changeCredentials(
+        userId: String,
+        oldEmail: String,
+        newEmail: String,
+        oldPassword: String,
+        newPassword: String,
+        replaceKey: Boolean,
+        keepSessions: Boolean,
+        contactEmail: String? = null,
+        oldKeys: GeneratedUserKeys,
+        action: (suspend (String, String) -> Unit)?,
+        extraOldMasterKeys: List<SymmetricCryptoKeyData>,
+    ): Flow<ChangeCredentialsStep> {
         return flow {
 
             val oldKey = oldKeys.encryptedKeyData
@@ -233,7 +286,8 @@ class ChangeCredentialsUseCase(
                         }
                     } else {
                         null
-                    }
+                    },
+                    extraOldMasterKeys = extraOldMasterKeys,
                 )
             )
         }
@@ -252,7 +306,8 @@ class ChangeCredentialsUseCase(
         replaceKey: Boolean,
         keepSessions: Boolean,
         contactEmail: String? = null,
-        action: (suspend () -> Unit)?
+        action: (suspend () -> Unit)?,
+        extraOldMasterKeys: List<SymmetricCryptoKeyData> = emptyList(),
     ): Flow<ChangeCredentialsStep> {
         return flow {
 
@@ -279,16 +334,10 @@ class ChangeCredentialsUseCase(
                     }
                 } ?: OldMasterKeys(keys = emptyList())
 
-            val updatedOldMasterKeys = oldMasterKeys.copy(
-                keys = buildList {
-                    addAll(oldMasterKeys.keys)
-                    add(
-                        SymmetricCryptoKeyData(
-                            key = oldKey.userPersonalKey,
-                            version = oldKey.encryptedKeyData.userKeyVersion
-                        )
-                    )
-                }
+            val updatedOldMasterKeys = mergeOldMasterKeys(
+                oldKey = oldKey,
+                existing = oldMasterKeys,
+                extraOldMasterKeys = extraOldMasterKeys,
             )
                 .let {
                     cryptoCore.encryptModel(
@@ -311,7 +360,8 @@ class ChangeCredentialsUseCase(
                 loginAlg = newUserKeys.encryptedKeyData.loginAlg,
                 dataAlg = newUserKeys.encryptedKeyData.dataAlg,
                 dataSalt = newUserKeys.encryptedKeyData.dataSalt,
-                schemeVersion = SchemeVersion.V2_0.key
+                schemeVersion = SchemeVersion.V2_0.key,
+                encryptedContactEmail = newUserKeys.encryptedKeyData.encryptedContactEmail,
             )
 
             // verify everything is correctly done and matches
@@ -405,6 +455,23 @@ class ChangeCredentialsUseCase(
         }.flowOn(Dispatchers.IO)
     }
 }
+
+internal fun mergeOldMasterKeys(
+    oldKey: GeneratedUserKeys,
+    existing: OldMasterKeys,
+    extraOldMasterKeys: List<SymmetricCryptoKeyData> = emptyList(),
+): OldMasterKeys = existing.copy(
+    keys = buildList {
+        add(
+            SymmetricCryptoKeyData(
+                key = oldKey.userPersonalKey,
+                version = oldKey.encryptedKeyData.userKeyVersion,
+            )
+        )
+        addAll(extraOldMasterKeys)
+        addAll(existing.keys)
+    }.distinctBy { it.version }
+)
 
 enum class ChangeCredentialsStep {
     PREPARING,
