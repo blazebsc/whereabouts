@@ -82,8 +82,8 @@ fun MapMarkerContent(
             pinSize = pinSize
         )
         SpeedBubble(
-            tone = speedTone!!,
-            text = speedText!!,
+            tone = speedTone,
+            text = speedText,
             big = isBig,
             modifier = Modifier
                 .align(Alignment.TopStart)
