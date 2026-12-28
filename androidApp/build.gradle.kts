@@ -291,7 +291,7 @@ dependencies {
 
     implementation(platform(libs.okhttp.bom))
     implementation(libs.okhttp)
-    debugImplementation(libs.logging.interceptor)
+    implementation(libs.logging.interceptor)
 
     implementation(libs.sqlcipher.android)
     implementation(libs.network.ktor.client.core)
