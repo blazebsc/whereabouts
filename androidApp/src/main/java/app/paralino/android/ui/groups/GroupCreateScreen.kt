@@ -64,7 +64,7 @@ fun GroupCreateScreen(
     EmojiBottomSheetPicker(
         state = pickerState,
         onClick = {
-            vm.updateImage(it)
+            vm.onImageSelected(it)
             appState.uiScope.launch { pickerState.hide() }
         }
     )

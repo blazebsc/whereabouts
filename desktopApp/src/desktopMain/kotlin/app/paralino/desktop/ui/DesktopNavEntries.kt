@@ -459,7 +459,7 @@ private fun DesktopGroupCreate(appState: DesktopAppState, groupId: String?) {
     EmojiBottomSheetPicker(
         state = pickerState,
         onClick = {
-            vm.updateImage(it)
+            vm.onImageSelected(it)
             appState.uiScope.launch { pickerState.hide() }
         },
     )
@@ -1409,7 +1409,7 @@ private fun DesktopEditProfile(appState: DesktopAppState) {
     EmojiBottomSheetPicker(
         state = pickerState,
         onClick = {
-            vm.onImageChange(it)
+            vm.onImageSelected(it)
             appState.uiScope.launch { pickerState.hide() }
         },
     )

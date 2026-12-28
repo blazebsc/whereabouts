@@ -86,7 +86,7 @@ fun DesktopProfileSetup(appState: DesktopAppState) {
     EmojiBottomSheetPicker(
         state = pickerState,
         onClick = {
-            vm.onImageChange(it)
+            vm.onImageSelected(it)
             appState.uiScope.launch { pickerState.hide() }
         },
     )

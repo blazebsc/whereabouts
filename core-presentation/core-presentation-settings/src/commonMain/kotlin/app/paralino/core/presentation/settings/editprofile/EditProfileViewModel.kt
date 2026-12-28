@@ -73,7 +73,7 @@ class EditProfileViewModel constructor(
         }
     }
 
-    fun onImageChange(image: ImageModel) {
+    fun onImageSelected(image: ImageModel) {
         onImageChange(image.asSelection())
     }
 

@@ -34,7 +34,7 @@ struct GroupCreateScreen: View {
             }
         }
         .photoPickerSheet($bottomSheet) { image in
-            appState.vm.updateImage(image: image)
+            appState.vm.onImageSelected(image: image)
             bottomSheet = nil
         }
     }

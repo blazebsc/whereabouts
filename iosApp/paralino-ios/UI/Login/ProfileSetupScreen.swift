@@ -26,7 +26,7 @@ struct ProfileSetupScreen: View {
             .toolbarTitleDisplayMode(.inline)
         }
         .photoPickerSheet($bottomSheet) { image in
-            appState.vm.onImageChange(image: image)
+            appState.vm.onImageSelected(image: image)
             bottomSheet = nil
         }
     }

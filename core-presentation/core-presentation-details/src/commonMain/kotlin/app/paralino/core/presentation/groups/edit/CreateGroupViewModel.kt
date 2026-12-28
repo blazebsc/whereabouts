@@ -232,7 +232,7 @@ class CreateGroupViewModel(
             .launchIn(coroutineScope)
     }
 
-    fun updateImage(image: ImageModel) {
+    fun onImageSelected(image: ImageModel) {
         updateImage(image.asSelection())
     }
 

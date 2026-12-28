@@ -47,7 +47,7 @@ fun EditProfileScreen(
     EmojiBottomSheetPicker(
         state = pickerState,
         onClick = {
-            vm.onImageChange(it)
+            vm.onImageSelected(it)
             appState.uiScope.launch { pickerState.hide() }
         }
     )
