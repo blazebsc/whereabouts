@@ -1,0 +1,67 @@
+name: iOS unsigned IPAs
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build ${{ matrix.name }} IPA
+    runs-on: macos-26
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - configuration: Debug
+            name: dev
+          - configuration: Release
+            name: release
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: zulu
+          java-version: "21"
+          cache: gradle
+
+      - name: Prepare build config
+        run: |
+          set -euo pipefail
+          touch iosApp/Configuration/production-config.xcconfig
+          sed -i '' 's/-Xmx8g/-Xmx4g/' gradle.properties
+
+      - name: Build unsigned device app
+        run: |
+          set -euo pipefail
+          xcodebuild \
+            -project iosApp/paralino-ios.xcodeproj \
+            -scheme paralino-ios \
+            -configuration "${{ matrix.configuration }}" \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            build
+
+      - name: Package IPA
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/ipa/Payload" out
+          cp -R "$RUNNER_TEMP/DerivedData/Build/Products/${{ matrix.configuration }}-iphoneos/paralino-ios.app" "$RUNNER_TEMP/ipa/Payload/"
+          (cd "$RUNNER_TEMP/ipa" && zip -qry "$GITHUB_WORKSPACE/out/Whereabouts-ios-${{ matrix.name }}-unsigned.ipa" Payload)
+          ls -lh "out/Whereabouts-ios-${{ matrix.name }}-unsigned.ipa"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-${{ matrix.name }}-unsigned-ipa
+          path: out/Whereabouts-ios-${{ matrix.name }}-unsigned.ipa
+          if-no-files-found: error
