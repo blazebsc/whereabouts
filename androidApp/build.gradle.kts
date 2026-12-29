@@ -168,8 +168,8 @@ android {
     productFlavors {
         create("direct") {
             dimension = "version"
-            versionCode = 111
-            versionName = "2.7.4"
+            versionCode = 112
+            versionName = "2.7.5"
             isDefault = true
 
             buildConfigField("String", "revenueCatApiKey", "null")
